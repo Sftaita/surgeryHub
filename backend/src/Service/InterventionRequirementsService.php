@@ -4,8 +4,10 @@ namespace App\Service;
 
 use App\Entity\ChoiceOption;
 use App\Entity\Firm;
+use App\Entity\FirmServiceOffering;
 use App\Entity\InterventionType;
 use App\Entity\MissionIntervention;
+use App\Exception\FirmServiceOfferingInactiveException;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
@@ -45,6 +47,25 @@ final class InterventionRequirementsService
     {
         if ($firm === null) {
             throw new UnprocessableEntityHttpException(self::FIRM_QUESTION . ' La firme est obligatoire pour chaque intervention.');
+        }
+    }
+
+    /**
+     * D-170 — une prestation (firme × type) désactivée chez cette firme n'est plus
+     * proposée à l'encodage : refusée côté serveur, quel que soit le parcours client. Une
+     * firme sans aucune prestation pour ce type n'est pas concernée (le catalogue complet
+     * reste le repli de saisie — voir AddInterventionDialog). Statut propre à
+     * l'association, indépendant du statut global du type (ActiveInterventionTypeResolver).
+     */
+    public function assertOfferingNotDeactivated(?Firm $firm, ?InterventionType $type): void
+    {
+        if ($firm === null || $type === null) {
+            return;
+        }
+
+        $offering = $this->em->getRepository(FirmServiceOffering::class)->findOneBy(['firm' => $firm, 'interventionType' => $type]);
+        if ($offering instanceof FirmServiceOffering && !$offering->isActive()) {
+            throw new FirmServiceOfferingInactiveException(sprintf('La prestation « %s » est désactivée chez %s.', $type->getLabel(), $firm->getName()));
         }
     }
 

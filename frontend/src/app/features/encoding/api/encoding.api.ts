@@ -174,7 +174,9 @@ export async function createMissionInterventionTypeRequest(
  */
 export type FirmServiceOfferingSummary = {
   id: number;
-  interventionType: CatalogInterventionType;
+  /** D-170 — `active` = statut GLOBAL du type dans le référentiel. */
+  interventionType: CatalogInterventionType & { active: boolean };
+  /** Statut propre à la prestation chez cette firme (indépendant du type). */
   active: boolean;
   /** Refonte Catalogue/Prestations (D-092) — voir AddInterventionDialog/EditInterventionDialog. */
   representativePresenceRelevant: boolean;

@@ -233,12 +233,73 @@ final class InterventionTypeController extends AbstractController
         }
 
         if (array_key_exists('active', $data)) {
+            if ((bool) $data['active'] && $type->isMerged()) {
+                return $this->mergedCannotBeReactivated();
+            }
             $type->setActive((bool) $data['active']);
         }
 
         $this->em->flush();
 
         return $this->json($this->serialize($type, null));
+    }
+
+    /**
+     * D-170 — retrait du référentiel opérationnel : même champ `active` que la case
+     * « Intervention active » (PATCH), jamais de suppression physique. Ne touche ni aux
+     * prestations des firmes (statut propre conservé), ni aux matériels suggérés, ni aux
+     * règles tarifaires, ni aux interventions déjà encodées. Idempotent. Tracé par le
+     * journal d'activité (InterventionTypeDescriber, champ « Actif »).
+     */
+    #[Route('/{id}/deactivate', name: 'api_intervention_types_deactivate', methods: ['POST'], requirements: ['id' => '\d+'])]
+    public function deactivate(int $id): JsonResponse
+    {
+        $this->denyAccessUnlessGranted(BillingVoter::MANAGE);
+
+        $type = $this->getTypeOr404($id);
+        if ($type instanceof JsonResponse) {
+            return $type;
+        }
+
+        $type->setActive(false);
+        $this->em->flush();
+
+        return $this->json($this->serialize($type, null));
+    }
+
+    /**
+     * D-170 — réactivation : l'intervention redevient sélectionnable là où ses prestations
+     * sont elles-mêmes actives ; rien n'est recréé. Un type fusionné reste inactif
+     * (Task 11 — son remplaçant est le type cible).
+     */
+    #[Route('/{id}/reactivate', name: 'api_intervention_types_reactivate', methods: ['POST'], requirements: ['id' => '\d+'])]
+    public function reactivate(int $id): JsonResponse
+    {
+        $this->denyAccessUnlessGranted(BillingVoter::MANAGE);
+
+        $type = $this->getTypeOr404($id);
+        if ($type instanceof JsonResponse) {
+            return $type;
+        }
+        if ($type->isMerged()) {
+            return $this->mergedCannotBeReactivated();
+        }
+
+        $type->setActive(true);
+        $this->em->flush();
+
+        return $this->json($this->serialize($type, null));
+    }
+
+    private function mergedCannotBeReactivated(): JsonResponse
+    {
+        return $this->json([
+            'error' => [
+                'status' => 409,
+                'code' => 'INTERVENTION_TYPE_MERGED',
+                'message' => 'Cette intervention a été fusionnée dans une autre : elle ne peut pas être réactivée.',
+            ],
+        ], 409);
     }
 
     #[Route('/{id}', name: 'api_intervention_types_delete', methods: ['DELETE'], requirements: ['id' => '\d+'])]

@@ -725,6 +725,7 @@ défense contre un id arbitraire).
 |---|---|---|
 | `INTERVENTION_TYPE_NOT_FOUND` | 404 | `interventionTypeId` inexistant |
 | `INTERVENTION_TYPE_INACTIVE` | 422 | Type désactivé |
+| `FIRM_SERVICE_OFFERING_INACTIVE` | 422 | D-170 — la prestation (firme × type) existe chez cette firme mais est désactivée (une firme sans prestation pour ce type n'est pas concernée) |
 | `PRIMARY_FIRM_NOT_FOUND` | 404 | `primaryFirmId` inexistant |
 | `PRIMARY_FIRM_INACTIVE` | 422 | Firme désactivée |
 | — (422, message brut) | 422 | `representativePresent` manquant alors que la prestation l'exige — message : "Indiquez si un délégué de {Firme} était présent." |
@@ -746,7 +747,7 @@ défense contre un id arbitraire).
 }
 ```
 
-- `interventionTypeId`, si fourni, ré-dérive aussi le snapshot `code`/`label` depuis le nouveau type (jamais de retrait — un type reste toujours obligatoire).
+- `interventionTypeId`, si fourni, ré-dérive aussi le snapshot `code`/`label` depuis le nouveau type (jamais de retrait — un type reste toujours obligatoire). D-170 : renvoyer le type **actuel** de la ligne n'est pas un changement — accepté même si ce type a été désactivé depuis, snapshot inchangé ; un **autre** type doit être actif (`422 INTERVENTION_TYPE_INACTIVE`). Si le couple firme × type change, la prestation correspondante ne doit pas être désactivée chez cette firme (`422 FIRM_SERVICE_OFFERING_INACTIVE`).
 - `primaryFirmId` supporte le **tri-état** : clé absente = inchangé ; `null` explicite = retrait ; valeur = définit/remplace.
 - `representativePresent` supporte le même tri-état (D-101) : clé absente = inchangé ; `null` explicite = efface une réponse devenue obsolète (ex: changement vers une firme/prestation non pertinente — voir `EditInterventionDialog.tsx`) ; `true`/`false` = répond.
 - `selectedChoiceOptionId` supporte le même tri-état (D-111) : clé absente = inchangé ; `null` explicite = retire la sélection ; valeur = nouvelle option.
@@ -5620,7 +5621,26 @@ dans le body de `PATCH`). `POST` : `{ code, label, specialty? }`.
 
 ### `PATCH /api/intervention-types/{id}`
 
-`{ label?, specialty?, active? }` — jamais `code`.
+`{ label?, specialty?, active? }` — jamais `code`. `active: true` sur un type fusionné
+(`mergedIntoId` non nul) → `409 INTERVENTION_TYPE_MERGED` (D-170).
+
+### `POST /api/intervention-types/{id}/deactivate` · `POST /api/intervention-types/{id}/reactivate` (D-170)
+
+`MANAGER`/`ADMIN` uniquement (`BillingVoter::MANAGE`), sans corps. Transitions dédiées du même
+champ `active` que la case « Intervention active » (`PATCH`) : jamais de suppression physique.
+Idempotentes. Réponse : le type sérialisé (`{ id, code, label, specialty, active, mergedIntoId }`).
+Ne modifient ni les `FirmServiceOffering` (chacune garde son propre `active`), ni les
+`SuggestedMaterial`, ni les `PricingRule`, ni les `MissionIntervention` déjà encodées, ni
+aucun calcul ou document financier. `reactivate` sur un type fusionné → `409
+INTERVENTION_TYPE_MERGED`. Changement tracé dans le journal d'activité
+(`INTERVENTION_TYPE_UPDATED`, champ « Actif »).
+
+Effet côté encodage : le type disparaît de `catalog.interventionTypes`
+(`GET /api/missions/{id}/encoding`) ; `POST /api/missions/{id}/interventions` et un `PATCH`
+qui change le type vers lui → `422 INTERVENTION_TYPE_INACTIVE`. Une ligne existante (brouillon
+compris) qui le porte déjà reste lisible et modifiable : renvoyer son `interventionTypeId`
+actuel n'est pas un changement de type (pas de contrôle d'activité, instantané `code`/`label`
+non re-dérivé).
 
 ### `DELETE /api/intervention-types/{id}`
 
@@ -5679,6 +5699,12 @@ mélangée, uniquement la documentation et un endpoint additif isolé.)*
 « Prestations » à l'écran (nom technique `FirmServiceOffering`). `POST` :
 `{ interventionTypeId, label? }`. `409` si une prestation existe déjà pour ce couple
 firme + type d'intervention (`UNIQUE(firm_id, intervention_type_id)`).
+
+**D-170 — deux statuts indépendants** : `active` est le statut propre de la prestation chez
+cette firme ; `interventionType.active` est le statut global du type dans le référentiel. Le
+`GET` liste toutes les prestations de la firme, y compris celles dont le type est inactif
+(badge « Inactif » côté manager) ; l'encodage instrumentiste ne propose que celles où les deux
+valent `true`, et le serveur refuse les autres.
 
 **D-101 — réponse enrichie** de 4 indicateurs de politique commerciale "présence d'un
 délégué", **jamais des montants** : `representativePresenceRelevant` (la question

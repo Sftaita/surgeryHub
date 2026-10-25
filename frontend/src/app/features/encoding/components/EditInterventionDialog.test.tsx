@@ -275,3 +275,17 @@ describe("EditInterventionDialog — tarification firme conditionnée à un choi
     expect(screen.queryByText(CHOICE_GROUP.question)).not.toBeInTheDocument();
   });
 });
+
+describe("EditInterventionDialog — intervention désactivée depuis l'encodage (D-170)", () => {
+  it("garde le type de la ligne affiché (inactif) et le renvoie tel quel, sans le proposer ailleurs", async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderDialog({
+      interventionTypes: [TYPES[1]],
+      intervention: makeIntervention({ interventionType: TYPES[0] }),
+    });
+
+    expect(await screen.findByText("LCA — Ligamentoplastie croisé antérieur (inactif)")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ interventionTypeId: 1, primaryFirmId: 10 }));
+  });
+});

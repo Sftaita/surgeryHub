@@ -86,6 +86,12 @@ export default function EditInterventionDialog({
   };
 
   const typeOptions = interventionTypes.map((t) => ({ value: t.id, label: `${t.code} — ${t.label}` }));
+  // D-170 — type désactivé depuis l'encodage : absent du catalogue actif, il reste affiché
+  // pour CETTE ligne (le backend accepte qu'on la garde) sans être proposé ailleurs.
+  const currentType = intervention?.interventionType ?? null;
+  if (currentType && !interventionTypes.some((t) => t.id === currentType.id)) {
+    typeOptions.push({ value: currentType.id, label: `${currentType.code} — ${currentType.label} (inactif)` });
+  }
   const firmOptions = [
     { value: NO_FIRM, label: "— Aucune" },
     ...firms.map((f) => ({ value: f.id, label: f.name })),

@@ -138,10 +138,18 @@ export default function AddInterventionDialog({
     enabled: firmId != null && open,
   });
 
-  const firmTypes = (offeringsQuery.data ?? [])
-    .filter((o) => o.active !== false)
+  // D-170 — une prestation n'est proposée que si elle est active chez cette firme ET que
+  // son intervention est active dans le référentiel (statuts fournis par le backend, qui
+  // refuse de toute façon l'un ou l'autre). Le repli « catalogue complet » n'inclut jamais
+  // un type dont la prestation est désactivée chez cette firme.
+  const firmOfferings = offeringsQuery.data ?? [];
+  const firmTypes = firmOfferings
+    .filter((o) => o.active !== false && o.interventionType.active !== false)
     .map((o) => o.interventionType);
-  const typesToShow = firmId != null && firmTypes.length > 0 ? firmTypes : interventionTypes;
+  const deactivatedTypeIds = new Set(firmOfferings.filter((o) => o.active === false).map((o) => o.interventionType.id));
+  const typesToShow = firmId != null && firmTypes.length > 0
+    ? firmTypes
+    : interventionTypes.filter((t) => !deactivatedTypeIds.has(t.id));
 
   function pickFirm(firm: CatalogFirm) {
     setSelectedFirm(firm);

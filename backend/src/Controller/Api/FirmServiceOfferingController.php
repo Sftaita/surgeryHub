@@ -564,6 +564,9 @@ final class FirmServiceOfferingController extends AbstractController
                 'id' => $o->getInterventionType()->getId(),
                 'code' => $o->getInterventionType()->getCode(),
                 'label' => $o->getInterventionType()->getLabel(),
+                // D-170 — statut GLOBAL du référentiel, distinct de `active` ci-dessous
+                // (statut propre à la prestation chez cette firme).
+                'active' => $o->getInterventionType()->isActive(),
             ],
             'label' => $o->getLabel(),
             'active' => $o->isActive(),

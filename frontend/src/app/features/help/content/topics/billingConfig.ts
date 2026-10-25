@@ -65,6 +65,7 @@ export const billingConfig: HelpTopic = {
         "Le tableau du Référentiel liste toutes les interventions cliniques : code, libellé, nombre de firmes utilisatrices, statut. Cliquer sur une ligne ouvre son détail — jamais une modale, toujours dans le même espace.",
         "« Modifier » depuis le Référentiel ne touche qu'aux champs globaux (libellé, spécialité, statut) — le code est immuable, et aucun tarif ni firme n'apparaît sur ce formulaire.",
         "Le détail d'une intervention liste les firmes qui l'utilisent avec leur forfait respectif, et « Ouvrir chez cette firme → » bascule directement vers sa configuration dans l'espace Firmes.",
+        "« Désactiver » retire une intervention des nouvelles sélections des instrumentistes sans rien supprimer : interventions déjà encodées, prestations des firmes, matériels et tarifs sont conservés. Chez chaque firme, la prestation reste affichée avec le badge « Inactif ». « Réactiver » la rend de nouveau disponible ; chaque prestation garde son propre statut (« Prestation inactive » chez une firme reste inactive).",
       ],
     },
     {

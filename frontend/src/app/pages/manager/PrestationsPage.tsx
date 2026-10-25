@@ -54,6 +54,8 @@ import {
   getInterventionTypes,
   createInterventionType,
   updateInterventionType,
+  deactivateInterventionType,
+  reactivateInterventionType,
   findSimilarInterventionTypes,
   getInterventionTypeOfferings,
   type InterventionType,
@@ -191,6 +193,49 @@ function NewInterventionModal({
 }
 
 // ── Modale : modifier une intervention du référentiel (champs globaux uniquement) ──
+/** D-170 — le statut global d'une intervention apparaît aussi sur les prestations des firmes. */
+function invalidateInterventionTypeStatus(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ["intervention-types"] });
+  qc.invalidateQueries({ queryKey: ["service-offerings"] });
+  qc.invalidateQueries({ queryKey: ["firmServiceOfferings"] });
+}
+
+// ── Modale : désactiver une intervention du référentiel (D-170) ──────────────
+// Même champ `active` que la case « Intervention active » — jamais de suppression.
+function DeactivateInterventionModal({
+  intervention, onClose,
+}: {
+  intervention: InterventionType;
+  onClose: () => void;
+}) {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: () => deactivateInterventionType(intervention.id),
+    onSuccess: () => { toast.success("Intervention désactivée"); invalidateInterventionTypeStatus(qc); onClose(); },
+    onError: (e) => toast.error(extractError(e)),
+  });
+
+  return (
+    <Modal title="Désactiver cette intervention ?" onClose={onClose} width={440}>
+      <div className={styles.formStack}>
+        <p className={styles.panelIntroText} style={{ margin: 0 }}>
+          Cette intervention ne sera plus disponible dans les nouvelles sélections des instrumentistes.
+        </p>
+        <p className={styles.panelIntroText} style={{ margin: 0 }}>
+          Les interventions déjà encodées, les prestations associées aux firmes, les matériels utilisés et les données financières historiques seront conservés.
+        </p>
+      </div>
+      <div style={{ marginTop: 20, display: "flex", gap: 10, justifyContent: "flex-end" }}>
+        <Btn variant="secondary" disabled={mutation.isPending} onClick={onClose}>Annuler</Btn>
+        <Btn disabled={mutation.isPending} onClick={() => mutation.mutate()}>
+          {mutation.isPending ? <CircularProgress size={16} /> : "Désactiver"}
+        </Btn>
+      </div>
+    </Modal>
+  );
+}
+
 function EditInterventionModal({
   intervention, onClose,
 }: {
@@ -205,7 +250,7 @@ function EditInterventionModal({
 
   const mutation = useMutation({
     mutationFn: () => updateInterventionType(intervention.id, { label: label.trim(), specialty: specialty.trim() || null, active }),
-    onSuccess: () => { toast.success("Intervention mise à jour"); qc.invalidateQueries({ queryKey: ["intervention-types"] }); onClose(); },
+    onSuccess: () => { toast.success("Intervention mise à jour"); invalidateInterventionTypeStatus(qc); onClose(); },
     onError: (e) => toast.error(extractError(e)),
   });
 
@@ -1141,20 +1186,31 @@ function OfferingDetailDialog({
 }
 
 // ── Référentiel — table (liste triée alphabétiquement + recherche dynamique) ──
+type ReferentielStatusFilter = "all" | "active" | "inactive";
+const REFERENTIEL_STATUS_FILTERS: { value: ReferentielStatusFilter; label: string }[] = [
+  { value: "all", label: "Toutes" },
+  { value: "active", label: "Actives" },
+  { value: "inactive", label: "Inactives" },
+];
+
 function ReferentielTableView({
-  types, isLoading, query, onQueryChange, onOpenDetail, onCreate,
+  types, isLoading, query, onQueryChange, statusFilter, onStatusFilterChange, onOpenDetail, onCreate,
 }: {
   types: InterventionType[];
   isLoading: boolean;
   query: string;
   onQueryChange: (q: string) => void;
+  statusFilter: ReferentielStatusFilter;
+  onStatusFilterChange: (f: ReferentielStatusFilter) => void;
   onOpenDetail: (t: InterventionType) => void;
   onCreate: () => void;
 }) {
   const q = query.trim().toLowerCase();
   const rows = [...types]
+    .filter((t) => statusFilter === "all" || (statusFilter === "active") === t.active)
     .filter((t) => !q || t.label.toLowerCase().includes(q) || t.code.toLowerCase().includes(q))
     .sort((a, b) => a.label.localeCompare(b.label, "fr"));
+  const countFor = (f: ReferentielStatusFilter) => (f === "all" ? types.length : types.filter((t) => (f === "active") === t.active).length);
 
   return (
     <div>
@@ -1164,6 +1220,21 @@ function ReferentielTableView({
           <input placeholder="Rechercher un code ou une intervention…" value={query} onChange={(e) => onQueryChange(e.target.value)} />
         </div>
         <Btn onClick={onCreate}><PlusIcon size={16} /> Nouvelle intervention</Btn>
+      </div>
+
+      <div className={styles.tabs} role="tablist" aria-label="Statut" style={{ marginTop: 14 }}>
+        {REFERENTIEL_STATUS_FILTERS.map((f) => (
+          <button
+            key={f.value}
+            type="button"
+            role="tab"
+            aria-selected={statusFilter === f.value}
+            className={[styles.tab, statusFilter === f.value ? styles.tabActive : ""].filter(Boolean).join(" ")}
+            onClick={() => onStatusFilterChange(f.value)}
+          >
+            {f.label} <span className={styles.tabCount}>{countFor(f.value)}</span>
+          </button>
+        ))}
       </div>
 
       <div className={styles.refTable}>
@@ -1201,13 +1272,21 @@ function ReferentielTableView({
 
 // ── Référentiel — détail d'une intervention (firmes utilisatrices) ─────────
 function ReferentielDetailView({
-  intervention, onBack, onEdit, onOpenFirm,
+  intervention, onBack, onEdit, onDeactivate, onOpenFirm,
 }: {
   intervention: InterventionType;
   onBack: () => void;
   onEdit: () => void;
+  onDeactivate: () => void;
   onOpenFirm: (firmId: number, offeringId: number) => void;
 }) {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const reactivateMutation = useMutation({
+    mutationFn: () => reactivateInterventionType(intervention.id),
+    onSuccess: () => { toast.success("Intervention réactivée"); invalidateInterventionTypeStatus(qc); },
+    onError: (e) => toast.error(extractError(e)),
+  });
   const offeringsQuery = useQuery({
     queryKey: ["intervention-type-offerings", intervention.id],
     queryFn: () => getInterventionTypeOfferings(intervention.id),
@@ -1226,6 +1305,13 @@ function ReferentielDetailView({
           <h2 className={styles.refDetailTitle}>{intervention.label}</h2>
         </div>
         <div className={styles.refDetailActions}>
+          {intervention.active ? (
+            <Btn variant="outline" onClick={onDeactivate}>Désactiver</Btn>
+          ) : !intervention.mergedIntoId && (
+            <Btn variant="outline" disabled={reactivateMutation.isPending} onClick={() => reactivateMutation.mutate()}>
+              {reactivateMutation.isPending ? <CircularProgress size={16} /> : "Réactiver"}
+            </Btn>
+          )}
           <Btn variant="secondary" onClick={onEdit}>Modifier</Btn>
         </div>
       </div>
@@ -1245,7 +1331,7 @@ function ReferentielDetailView({
                   title={row.feeApplicable && hasPricingConflict(row.pricingConflictRuleIds) ? pricingConflictTooltip(row.pricingConflictRuleIds) : undefined}
                 >
                   {formatOfferingForfait(row)}
-                  {!row.active && " · inactive"}
+                  {!row.active && " · prestation inactive"}
                 </div>
               </div>
               <button type="button" className={styles.refUsageLink} onClick={() => onOpenFirm(row.firm.id, row.offeringId)}>Ouvrir chez cette firme →</button>
@@ -1278,8 +1364,10 @@ export default function PrestationsPage() {
   const [regularisationTargetId, setRegularisationTargetId] = React.useState<number | null>(null);
   const [referentielDetailId, setReferentielDetailId] = React.useState<number | null>(null);
   const [refQuery, setRefQuery] = React.useState("");
+  const [refStatusFilter, setRefStatusFilter] = React.useState<ReferentielStatusFilter>("all");
   const [newInterventionOpen, setNewInterventionOpen] = React.useState(false);
   const [editInterventionTarget, setEditInterventionTarget] = React.useState<InterventionType | null>(null);
+  const [deactivateInterventionTarget, setDeactivateInterventionTarget] = React.useState<InterventionType | null>(null);
   const [logoDialogOpen, setLogoDialogOpen] = React.useState(false);
 
   const [selectedFirmId, setSelectedFirmId] = React.useState<number | null>(null);
@@ -1460,6 +1548,7 @@ export default function PrestationsPage() {
               intervention={referentielDetailType}
               onBack={() => setReferentielDetailId(null)}
               onEdit={() => setEditInterventionTarget(referentielDetailType)}
+              onDeactivate={() => setDeactivateInterventionTarget(referentielDetailType)}
               onOpenFirm={(firmId, offeringId) => {
                 goToFirm(firmId);
                 setDetailTargetId(offeringId);
@@ -1471,6 +1560,8 @@ export default function PrestationsPage() {
               isLoading={interventionTypesQuery.isLoading}
               query={refQuery}
               onQueryChange={setRefQuery}
+              statusFilter={refStatusFilter}
+              onStatusFilterChange={setRefStatusFilter}
               onOpenDetail={(t) => setReferentielDetailId(t.id)}
               onCreate={() => setNewInterventionOpen(true)}
             />
@@ -1551,7 +1642,11 @@ export default function PrestationsPage() {
                                 <div className={styles.prestaCardNameRow}>
                                   <span className={styles.prestaCardType}>{o.interventionType.label}</span>
                                   <span className={styles.prestaCardCode}>{o.interventionType.code}</span>
-                                  {!o.active && <StatusPill active={false} />}
+                                  {/* D-170 — deux statuts indépendants : l'intervention (référentiel global) et la prestation (cette firme). */}
+                                  {!o.interventionType.active && (
+                                    <span className={[styles.statusPill, styles.statusPillWarning].join(" ")} title="Intervention désactivée dans le référentiel global">Inactif</span>
+                                  )}
+                                  {!o.active && <StatusPill active={false} inactiveLabel="Prestation inactive" />}
                                   {o.representativePresenceRelevant && <Tag>Délégué</Tag>}
                                 </div>
                                 <div className={styles.prestaCardMeta}>
@@ -1640,6 +1735,9 @@ export default function PrestationsPage() {
       )}
       {editInterventionTarget && (
         <EditInterventionModal intervention={editInterventionTarget} onClose={() => setEditInterventionTarget(null)} />
+      )}
+      {deactivateInterventionTarget && (
+        <DeactivateInterventionModal intervention={deactivateInterventionTarget} onClose={() => setDeactivateInterventionTarget(null)} />
       )}
 
       {selectedFirmId !== null && (

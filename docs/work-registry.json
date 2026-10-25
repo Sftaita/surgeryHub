@@ -19,6 +19,28 @@
   },
   "items": [
     {
+      "id": "D-170",
+      "title": "Référentiel : désactiver une intervention sans perte d'historique",
+      "description": "Endpoints dédiés deactivate/reactivate sur InterventionType.active (aucune migration), filtre Toutes/Actives/Inactives et action Désactiver/Réactiver dans le Référentiel, badge « Inactif » sur les prestations des firmes, refus serveur d'une prestation désactivée chez la firme (FIRM_SERVICE_OFFERING_INACTIVE), brouillon dont le type est désactivé toujours modifiable.",
+      "kind": "feature",
+      "priority": "P2",
+      "userImpact": "Manager : retirer une intervention des sélections instrumentistes en quelques clics, sans toucher aux missions, prestations, matériels ni tarifs.",
+      "status": "teste",
+      "statusSince": "2026-10-25",
+      "refs": {
+        "decision": "D-170",
+        "branches": [
+          "feat/intervention-type-deactivation"
+        ],
+        "worktrees": [
+          "SurgicalHub-intervention-inactive"
+        ]
+      },
+      "validationNeeded": "Validation fonctionnelle manager (Référentiel + fiche firme) et instrumentiste (encodage) ; accord avant PR et déploiement.",
+      "nextAction": "Relecture utilisateur, puis PR et déploiement sur accord.",
+      "lastReviewed": "2026-10-25"
+    },
+    {
       "id": "D-157",
       "title": "Sessions persistantes : fin des déconnexions répétées",
       "description": "Le JWT expiré était envoyé à /api/auth/refresh (authentificateur JWT avant refresh_jwt) : 426/429 refresh en 401 en production depuis juin, déconnexion à chaque expiration. Correctif : firewall auth_session, sessions par appareil avec rotation, fenêtre glissante, révocation effective (claim sid), une session par navigateur partagée par ses onglets, login Google durci. Déployé v2026.10.24-prod-2.",

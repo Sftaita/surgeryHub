@@ -27,7 +27,7 @@ vi.mock("../../ui/toast/useToast", () => ({
 const FIRMS = [{ id: 10, name: "Smith & Nephew" }, { id: 11, name: "ConMed" }];
 
 function makeOffering(overrides: Partial<{
-  id: number; firmId: number; interventionType: { id: number; code: string; label: string };
+  id: number; firmId: number; interventionType: { id: number; code: string; label: string; active?: boolean };
   active: boolean; representativePresenceRelevant: boolean; representativeSuppressesInterventionFee: boolean;
   representativeSuppressesOwnMaterialFees: boolean; feeApplicable: boolean; suggestedMaterials: unknown[]; pricingConflictRuleIds: number[] | null;
 }> = {}) {
@@ -685,6 +685,91 @@ describe("PrestationsPage", () => {
     expect(await screen.findByText("CONFIGURATION FIRME")).toBeInTheDocument();
     await waitFor(() => expect(screen.getAllByText("ConMed").length).toBeGreaterThan(0));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  // ── D-170 — désactivation d'une intervention du référentiel ───────────
+
+  const REF_TYPES = [
+    { id: 1, code: "LCA", label: "Ligamentoplastie du LCA", specialty: null, active: true, firmsCount: 1, mergedIntoId: null },
+    { id: 2, code: "MEN", label: "Méniscectomie", specialty: null, active: false, firmsCount: 1, mergedIntoId: null },
+  ];
+
+  it("D-170 — le référentiel affiche Actif/Inactif et filtre Toutes / Actives / Inactives", async () => {
+    const user = userEvent.setup();
+    apiGetMock.mockImplementation((url: string) => (url === "/api/intervention-types" ? Promise.resolve({ data: REF_TYPES }) : mockGet(url, [], [], [])));
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /Référentiel/ }));
+
+    expect(await screen.findByText("Méniscectomie")).toBeInTheDocument();
+    expect(screen.getByText("Ligamentoplastie du LCA")).toBeInTheDocument();
+    expect(screen.getByText("Inactif")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /Inactives/ }));
+    expect(screen.getByText("Méniscectomie")).toBeInTheDocument();
+    expect(screen.queryByText("Ligamentoplastie du LCA")).toBeNull();
+
+    await user.click(screen.getByRole("tab", { name: /^Actives/ }));
+    expect(screen.getByText("Ligamentoplastie du LCA")).toBeInTheDocument();
+    expect(screen.queryByText("Méniscectomie")).toBeNull();
+  });
+
+  it("D-170 — « Désactiver » demande confirmation puis appelle l'endpoint dédié, jamais un DELETE", async () => {
+    const user = userEvent.setup();
+    apiGetMock.mockImplementation((url: string) => (url === "/api/intervention-types" ? Promise.resolve({ data: REF_TYPES }) : mockGet(url, [], [], [])));
+    apiPostMock.mockResolvedValue({ data: { ...REF_TYPES[0], active: false } });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /Référentiel/ }));
+    await user.click(await screen.findByText("Ligamentoplastie du LCA"));
+
+    await user.click(await screen.findByRole("button", { name: "Désactiver" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Désactiver cette intervention ?")).toBeInTheDocument();
+    expect(within(dialog).getByText(/ne sera plus disponible dans les nouvelles sélections des instrumentistes/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/données financières historiques seront conservés/)).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Annuler" }));
+    expect(apiPostMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Désactiver" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Désactiver" }));
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledWith("/api/intervention-types/1/deactivate"));
+    expect(apiDeleteMock).not.toHaveBeenCalled();
+    expect(apiPatchMock).not.toHaveBeenCalled();
+  });
+
+  it("D-170 — une intervention inactive se réactive depuis sa fiche", async () => {
+    const user = userEvent.setup();
+    apiGetMock.mockImplementation((url: string) => (url === "/api/intervention-types" ? Promise.resolve({ data: REF_TYPES }) : mockGet(url, [], [], [])));
+    apiPostMock.mockResolvedValue({ data: { ...REF_TYPES[1], active: true } });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /Référentiel/ }));
+    await user.click(await screen.findByText("Méniscectomie"));
+
+    expect(screen.queryByRole("button", { name: "Désactiver" })).toBeNull();
+    await user.click(await screen.findByRole("button", { name: "Réactiver" }));
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledWith("/api/intervention-types/2/reactivate"));
+  });
+
+  it("D-170 — chez la firme, badge « Inactif » (référentiel) distinct de « Prestation inactive », tarif toujours visible", async () => {
+    const user = userEvent.setup();
+    const offerings = [
+      makeOffering({ id: 100, interventionType: { id: 1, code: "LCA", label: "LCA primaire", active: false } }),
+      makeOffering({ id: 101, interventionType: { id: 2, code: "MEN", label: "Méniscectomie", active: true }, active: false }),
+    ];
+    const rules = [{ id: 900, ruleType: "INTERVENTION_FEE", interventionType: { id: 1 }, materialItem: null, choiceOption: null, unitPrice: "180.00", currency: "EUR", validFrom: "2026-01-01", validTo: null }];
+    apiGetMock.mockImplementation((url: string) => mockGet(url, offerings, rules, []));
+    renderPage();
+    await selectFirm(user);
+
+    const lcaCard = (await screen.findByText("LCA primaire")).closest("div[class*='_prestaCard_']") as HTMLElement;
+    expect(within(lcaCard).getByText("Inactif")).toBeInTheDocument();
+    expect(within(lcaCard).getByText("Inactif")).toHaveAttribute("title", "Intervention désactivée dans le référentiel global");
+    expect(within(lcaCard).queryByText("Prestation inactive")).toBeNull();
+    expect(within(lcaCard).getByText(/180\.00/)).toBeInTheDocument();
+
+    const menCard = screen.getByText("Méniscectomie").closest("div[class*='_prestaCard_']") as HTMLElement;
+    expect(within(menCard).getByText("Prestation inactive")).toBeInTheDocument();
+    expect(within(menCard).queryByText("Inactif")).toBeNull();
   });
   // ── D-142 — Matériel à régulariser ─────────────────────────────────────
 

@@ -67,8 +67,10 @@ export interface ChoiceGroupConfigDto {
 export interface FirmServiceOffering {
   id: number;
   firmId: number;
-  interventionType: { id: number; code: string; label: string };
+  /** D-170 — `active` = statut GLOBAL du type dans le référentiel. */
+  interventionType: { id: number; code: string; label: string; active: boolean };
   label: string | null;
+  /** Statut propre à la prestation chez cette firme (indépendant du type). */
   active: boolean;
   representativePresenceRelevant: boolean;
   representativeSuppressesInterventionFee: boolean;

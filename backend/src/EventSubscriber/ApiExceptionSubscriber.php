@@ -4,6 +4,7 @@ namespace App\EventSubscriber;
 
 use App\Exception\InstrumentistIneligibleException;
 use App\Exception\InterventionTypeInactiveException;
+use App\Exception\FirmServiceOfferingInactiveException;
 use App\Exception\InterventionTypeNotFoundException;
 use App\Enum\EligibilityReason;
 use App\Exception\MissionClaimIneligibleException;
@@ -228,6 +229,10 @@ final class ApiExceptionSubscriber implements EventSubscriberInterface
             $status = 422;
             $code = 'INTERVENTION_TYPE_INACTIVE';
             $message = $e->getMessage() ?: 'Ce type d\'intervention est désactivé.';
+        } elseif ($e instanceof FirmServiceOfferingInactiveException) {
+            $status = 422;
+            $code = 'FIRM_SERVICE_OFFERING_INACTIVE';
+            $message = $e->getMessage() ?: 'Cette prestation est désactivée pour cette firme.';
         } elseif ($e instanceof PrimaryFirmNotFoundException) {
             $status = 404;
             $code = 'PRIMARY_FIRM_NOT_FOUND';

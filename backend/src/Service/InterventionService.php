@@ -57,6 +57,7 @@ class InterventionService
         $type = $this->interventionTypeResolver->resolveActive((int) $dto->interventionTypeId);
         $firm = $dto->primaryFirmId !== null ? $this->firmResolver->resolveActive($dto->primaryFirmId) : null;
         $this->requirements->assertFirmProvided($firm);
+        $this->requirements->assertOfferingNotDeactivated($firm, $type);
         $representativePresent = $dto->representativePresent;
         $selectedChoiceOption = $dto->selectedChoiceOptionId !== null
             ? $this->resolveChoiceOption($dto->selectedChoiceOptionId, $firm, $type)
@@ -95,7 +96,13 @@ class InterventionService
      */
     public function update(MissionIntervention $intervention, MissionInterventionUpdateRequest $dto): void
     {
-        $type = $dto->interventionTypeId !== null
+        // D-170 — renvoyer le type déjà porté par la ligne n'est pas un changement de type :
+        // une ligne de brouillon dont le type a été désactivé depuis reste modifiable
+        // (firme, délégué, choix) sans pouvoir être re-sélectionnée ailleurs, et son
+        // instantané code/libellé n'est pas re-dérivé du référentiel.
+        $typeChanged = $dto->interventionTypeId !== null
+            && $dto->interventionTypeId !== $intervention->getInterventionType()?->getId();
+        $type = $typeChanged
             ? $this->interventionTypeResolver->resolveActive($dto->interventionTypeId)
             : $intervention->getInterventionType();
 
@@ -107,6 +114,12 @@ class InterventionService
         // intervention déjà sans firme reste modifiable tant qu'on ne touche pas ce champ).
         if ($dto->primaryFirmIdProvided) {
             $this->requirements->assertFirmProvided($firm);
+        }
+
+        // D-170 — même règle qu'à la création, seulement si le couple firme × type change.
+        $firmChanged = $dto->primaryFirmIdProvided && $firm?->getId() !== $intervention->getPrimaryFirm()?->getId();
+        if ($typeChanged || $firmChanged) {
+            $this->requirements->assertOfferingNotDeactivated($firm, $type);
         }
 
         $representativePresent = $dto->representativePresentProvided
@@ -145,8 +158,8 @@ class InterventionService
             }
         }
 
-        $this->em->wrapInTransaction(function () use ($intervention, $dto, $type, $firm, $selectedChoiceOption, $choiceChanged, $linesToRemove): void {
-            if ($dto->interventionTypeId !== null) {
+        $this->em->wrapInTransaction(function () use ($intervention, $dto, $type, $typeChanged, $firm, $selectedChoiceOption, $choiceChanged, $linesToRemove): void {
+            if ($typeChanged) {
                 $intervention->setInterventionType($type);
                 $intervention->setCode($type->getCode());
                 $intervention->setLabel($type->getLabel());

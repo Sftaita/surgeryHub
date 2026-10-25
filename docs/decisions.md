@@ -15249,3 +15249,68 @@ mission…), non couvertes par la maquette. Aucun changement backend.
 `ManagerMissionDrawer.test.tsx` (reprend les cas de l'ancienne fiche et de
 `FinancialCalculationCard.test.tsx`), `MissionDrawer.test.tsx` (recette maquette, mission #1084),
 `ManagerMissionRedirect.test.tsx`, `MissionsListPage.test.tsx` (ouverture / fermeture du tiroir).
+
+## D-170 — Référentiel : désactiver une intervention sans rien perdre (2026-10-25)
+
+### Contexte
+
+Le manager doit pouvoir retirer une intervention du référentiel opérationnel sans supprimer
+d'historique. Le champ `InterventionType.active` existait déjà (case « Intervention active »,
+`PATCH`), ainsi que son rejet à l'encodage (`ActiveInterventionTypeResolver`,
+`INTERVENTION_TYPE_INACTIVE`, D-068) et l'instantané `code`/`label` des
+`MissionIntervention`. Aucune migration.
+
+Trous constatés :
+
+- l'encodage instrumentiste (`AddInterventionDialog`) proposait encore, chez une firme, une
+  prestation active dont le type était désactivé (le statut du type n'était pas exposé sur
+  `GET /api/firms/{id}/service-offerings`) → refus 422 à l'enregistrement ;
+- `PATCH .../interventions/{id}` re-validait le type même inchangé : `EditInterventionDialog`
+  renvoyant toujours le type de la ligne, un brouillon dont le type avait été désactivé
+  n'était plus modifiable (firme, délégué, choix) ; le même renvoi re-dérivait l'instantané
+  depuis le référentiel ;
+- une prestation désactivée chez une firme n'était refusée que par le frontend ;
+- aucune action explicite ni filtre Actives / Inactives dans le Référentiel ; le badge de
+  prestation inactive ne distinguait pas les deux statuts.
+
+### Décision
+
+1. **Transitions dédiées** `POST /api/intervention-types/{id}/deactivate` et `/reactivate`
+   (`BillingVoter::MANAGE`), sur le même champ `active` que la case du formulaire, qui reste
+   fonctionnelle. Jamais de suppression physique. Un type fusionné (Task 11) ne peut pas être
+   réactivé (`409 INTERVENTION_TYPE_MERGED`, aussi via `PATCH`). Traçabilité : journal
+   d'activité existant (`InterventionTypeDescriber`, champ « Actif »).
+2. **Deux statuts indépendants** : `InterventionType.active` (global) et
+   `FirmServiceOffering.active` (chez une firme). Désactiver ou réactiver un type ne touche à
+   aucune prestation, matériel suggéré, règle tarifaire, encodage, calcul ou document.
+   `GET /api/firms/{id}/service-offerings` expose `interventionType.active`.
+3. **Encodage** : un nouvel encodage refuse un type inactif (existant) et, nouveau, une
+   prestation désactivée chez la firme choisie
+   (`InterventionRequirementsService::assertOfferingNotDeactivated`,
+   `422 FIRM_SERVICE_OFFERING_INACTIVE`) — à la création, et à la modification seulement si le
+   couple firme × type change. Une firme sans prestation pour ce type n'est pas concernée
+   (repli « catalogue complet » inchangé).
+4. **Lignes existantes** : renvoyer le type actuel d'une ligne n'est pas un changement de type
+   (aucun contrôle d'activité, instantané non re-dérivé). L'historique se lit sans filtre
+   `active` (rechargement de l'encodage, suivi, calcul financier : inchangés).
+5. **UI manager** (page Prestations) : filtre Toutes / Actives / Inactives, bouton
+   « Désactiver » (confirmation) / « Réactiver » sur la fiche ; chez la firme, badge
+   « Inactif » (référentiel) distinct de « Prestation inactive ».
+
+### Hors périmètre / risques connus
+
+- La résolution manager d'une demande d'intervention vers une prestation existante mais
+  désactivée (`MissionInterventionDraftService::resolveRequest`) n'est pas bloquée : décision
+  manager explicite, inchangée.
+- La création manager d'une prestation sur un type inactif reste possible par l'API (l'écran
+  ne propose que les types actifs).
+- Ancienne page `/app/m/intervention-types` : bascule actif/inactif via `PATCH`, inchangée.
+
+### Tests
+
+`InterventionTypeControllerTest` (désactivation/réactivation avec prestations, statuts propres,
+matériel suggéré et tarif conservés ; idempotence et synchronisation avec `PATCH` ; type
+fusionné ; droits), `InterventionControllerLot5Test` (catalogue d'encodage, rejet API,
+réactivation, prestation désactivée chez une firme, brouillon dont le type est désactivé),
+`AddInterventionDialog.test.tsx`, `EditInterventionDialog.test.tsx`,
+`PrestationsPage.test.tsx`.

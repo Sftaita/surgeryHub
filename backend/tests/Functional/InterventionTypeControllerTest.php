@@ -27,6 +27,7 @@ final class InterventionTypeControllerTest extends WebTestCase
     private array $createdFirmIds = [];
     private array $createdOfferingIds = [];
     private array $createdRuleIds = [];
+    private array $createdItemIds = [];
 
     protected function setUp(): void
     {
@@ -44,6 +45,11 @@ final class InterventionTypeControllerTest extends WebTestCase
             $this->em->flush();
             foreach ($this->createdOfferingIds as $id) {
                 $e = $this->em->find(FirmServiceOffering::class, $id);
+                if ($e !== null) { $this->em->remove($e); }
+            }
+            $this->em->flush();
+            foreach ($this->createdItemIds as $id) {
+                $e = $this->em->find(\App\Entity\MaterialItem::class, $id);
                 if ($e !== null) { $this->em->remove($e); }
             }
             $this->em->flush();
@@ -481,6 +487,147 @@ final class InterventionTypeControllerTest extends WebTestCase
         $noForfaitRow = $rows[$firmNoForfait->getName()];
         self::assertFalse($noForfaitRow['feeApplicable']);
         self::assertNull($noForfaitRow['forfait'], 'feeApplicable=false ne doit jamais déclencher de résolution de tarif.');
+    }
+
+    // ── D-170 — désactivation / réactivation dédiées ──────────────────
+
+    private function makeFirm(): Firm
+    {
+        $firm = new Firm();
+        $firm->setName('D170-' . bin2hex(random_bytes(3)));
+        $this->em->persist($firm);
+        $this->em->flush();
+        $this->createdFirmIds[] = $firm->getId();
+        return $firm;
+    }
+
+    private function makeOffering(Firm $firm, InterventionType $type, bool $active): FirmServiceOffering
+    {
+        $o = new FirmServiceOffering();
+        $o->setFirm($firm);
+        $o->setInterventionType($type);
+        $o->setActive($active);
+        $this->em->persist($o);
+        $this->em->flush();
+        $this->createdOfferingIds[] = $o->getId();
+        return $o;
+    }
+
+    public function test_deactivate_then_reactivate_keeps_offerings_statuses_rules_and_suggested_materials(): void
+    {
+        $client = $this->boot();
+        $manager = $this->createUser('ROLE_MANAGER');
+        $token = $this->login($client, $manager);
+
+        $type = $this->makeType('D170-' . bin2hex(random_bytes(3)));
+        $globus = $this->makeFirm();
+        $other = $this->makeFirm();
+        $activeOffering = $this->makeOffering($globus, $type, true);
+        $inactiveOffering = $this->makeOffering($other, $type, false);
+
+        $item = new \App\Entity\MaterialItem();
+        $item->setFirm($globus);
+        $item->setLabel('Vis D170');
+        $item->setUnit('pièce');
+        $item->setReferenceCode(bin2hex(random_bytes(4)));
+        $this->em->persist($item);
+        $this->em->flush();
+        $this->createdItemIds[] = $item->getId();
+        $suggestion = new \App\Entity\SuggestedMaterial();
+        $suggestion->setFirmServiceOffering($activeOffering);
+        $suggestion->setFirm($globus);
+        $suggestion->setMaterialItem($item);
+        $this->em->persist($suggestion);
+
+        $rule = new \App\Entity\PricingRule();
+        $rule->setFirm($globus);
+        $rule->setRuleType(\App\Enum\PricingRuleType::INTERVENTION_FEE);
+        $rule->setInterventionType($type);
+        $rule->setUnitPrice('190.00');
+        $this->em->persist($rule);
+        $this->em->flush();
+        $this->createdRuleIds[] = $rule->getId();
+        $suggestionId = $suggestion->getId();
+
+        $response = $this->request($client, 'POST', "/api/intervention-types/{$type->getId()}/deactivate", $token);
+        self::assertSame(Response::HTTP_OK, $response->getStatusCode(), $response->getContent());
+        self::assertFalse(json_decode($response->getContent(), true)['active']);
+
+        // Les prestations restent listées chez la firme, avec le statut global ET le leur.
+        $listed = json_decode($this->request($client, 'GET', "/api/firms/{$globus->getId()}/service-offerings", $token)->getContent(), true);
+        $row = array_values(array_filter($listed, fn ($o) => $o['id'] === $activeOffering->getId()))[0];
+        self::assertFalse($row['interventionType']['active'], 'statut global du référentiel exposé');
+        self::assertTrue($row['active'], 'le statut propre de la prestation ne change pas');
+        self::assertCount(1, $row['suggestedMaterials']);
+
+        // Le tarif reste résolu pour le manager (aucune règle supprimée ni modifiée).
+        $offerings = json_decode($this->request($client, 'GET', "/api/intervention-types/{$type->getId()}/offerings", $token)->getContent(), true);
+        self::assertCount(2, $offerings);
+        $byId = array_column($offerings, null, 'offeringId');
+        self::assertSame('190.00', $byId[$activeOffering->getId()]['forfait']['amount']);
+
+        $response = $this->request($client, 'POST', "/api/intervention-types/{$type->getId()}/reactivate", $token);
+        self::assertSame(Response::HTTP_OK, $response->getStatusCode(), $response->getContent());
+        self::assertTrue(json_decode($response->getContent(), true)['active']);
+
+        $this->em->clear();
+        self::assertTrue($this->em->find(FirmServiceOffering::class, $activeOffering->getId())->isActive());
+        self::assertFalse($this->em->find(FirmServiceOffering::class, $inactiveOffering->getId())->isActive(), 'une prestation inactive le reste après réactivation du type');
+        self::assertNotNull($this->em->find(\App\Entity\SuggestedMaterial::class, $suggestionId));
+        $reloadedRule = $this->em->find(\App\Entity\PricingRule::class, $rule->getId());
+        self::assertSame('190.00', $reloadedRule->getUnitPrice());
+        self::assertNull($reloadedRule->getValidTo(), 'aucune règle tarifaire clôturée');
+    }
+
+    public function test_deactivate_is_idempotent_and_patch_checkbox_stays_in_sync(): void
+    {
+        $client = $this->boot();
+        $manager = $this->createUser('ROLE_MANAGER');
+        $token = $this->login($client, $manager);
+        $type = $this->makeType('D170B-' . bin2hex(random_bytes(3)));
+
+        self::assertSame(Response::HTTP_OK, $this->request($client, 'POST', "/api/intervention-types/{$type->getId()}/deactivate", $token)->getStatusCode());
+        self::assertSame(Response::HTTP_OK, $this->request($client, 'POST', "/api/intervention-types/{$type->getId()}/deactivate", $token)->getStatusCode());
+
+        $list = json_decode($this->request($client, 'GET', '/api/intervention-types?active=false', $token)->getContent(), true);
+        self::assertContains($type->getId(), array_column($list, 'id'), 'une intervention inactive reste retrouvable');
+
+        // La case « Intervention active » (PATCH) réactive le même champ.
+        $response = $this->request($client, 'PATCH', "/api/intervention-types/{$type->getId()}", $token, ['active' => true]);
+        self::assertTrue(json_decode($response->getContent(), true)['active']);
+    }
+
+    public function test_merged_type_cannot_be_reactivated(): void
+    {
+        $client = $this->boot();
+        $manager = $this->createUser('ROLE_MANAGER');
+        $token = $this->login($client, $manager);
+        $source = $this->makeType('SRC4-' . bin2hex(random_bytes(3)));
+        $target = $this->makeType('TGT4-' . bin2hex(random_bytes(3)));
+        $this->request($client, 'POST', "/api/intervention-types/{$source->getId()}/merge", $token, ['targetId' => $target->getId()]);
+
+        $response = $this->request($client, 'POST', "/api/intervention-types/{$source->getId()}/reactivate", $token);
+        self::assertSame(Response::HTTP_CONFLICT, $response->getStatusCode(), $response->getContent());
+        self::assertSame('INTERVENTION_TYPE_MERGED', json_decode($response->getContent(), true)['error']['code']);
+
+        $response = $this->request($client, 'PATCH', "/api/intervention-types/{$source->getId()}", $token, ['active' => true]);
+        self::assertSame(Response::HTTP_CONFLICT, $response->getStatusCode());
+
+        $this->em->clear();
+        self::assertFalse($this->em->find(InterventionType::class, $source->getId())->isActive());
+    }
+
+    public function test_instrumentist_cannot_deactivate_or_reactivate(): void
+    {
+        $client = $this->boot();
+        $instr = $this->createUser('ROLE_INSTRUMENTIST');
+        $token = $this->login($client, $instr);
+        $type = $this->makeType('D170C-' . bin2hex(random_bytes(3)));
+
+        self::assertSame(Response::HTTP_FORBIDDEN, $this->request($client, 'POST', "/api/intervention-types/{$type->getId()}/deactivate", $token)->getStatusCode());
+        self::assertSame(Response::HTTP_FORBIDDEN, $this->request($client, 'POST', "/api/intervention-types/{$type->getId()}/reactivate", $token)->getStatusCode());
+        $this->em->clear();
+        self::assertTrue($this->em->find(InterventionType::class, $type->getId())->isActive());
     }
 
     public function test_instrumentist_cannot_merge(): void

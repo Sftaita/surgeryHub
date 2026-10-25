@@ -184,6 +184,43 @@ describe("AddInterventionDialog — parcours firme puis intervention", () => {
     expect(screen.queryByText("PTG — Prothèse totale de genou")).not.toBeInTheDocument();
     expect(screen.getByText("Intervention absente du catalogue")).toBeInTheDocument();
   });
+
+  it("D-170 — n'affiche jamais une prestation dont l'intervention est désactivée dans le référentiel", async () => {
+    const user = userEvent.setup();
+    apiGetMock.mockImplementation((url: string) => {
+      if (url.includes("/service-offerings")) {
+        return Promise.resolve({ data: [
+          { id: 501, interventionType: { ...TYPES[0], active: false }, active: true },
+          { id: 502, interventionType: { ...TYPES[1], active: true }, active: true },
+        ] });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    renderDialog();
+
+    await user.click(screen.getByRole("button", { name: "Arthrex" }));
+    await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith("/api/firms/10/service-offerings"));
+    await user.click(screen.getByLabelText(/type d'intervention/i));
+    expect(await screen.findByText("PTG — Prothèse totale de genou")).toBeInTheDocument();
+    expect(screen.queryByText("LCA — Ligamentoplastie croisé antérieur")).not.toBeInTheDocument();
+  });
+
+  it("D-170 — le repli catalogue complet exclut un type dont la prestation est désactivée chez cette firme", async () => {
+    const user = userEvent.setup();
+    apiGetMock.mockImplementation((url: string) => {
+      if (url.includes("/service-offerings")) {
+        return Promise.resolve({ data: [{ id: 501, interventionType: { ...TYPES[0], active: true }, active: false }] });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    renderDialog();
+
+    await user.click(screen.getByRole("button", { name: "Arthrex" }));
+    await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith("/api/firms/10/service-offerings"));
+    await user.click(screen.getByLabelText(/type d'intervention/i));
+    expect(await screen.findByText("PTG — Prothèse totale de genou")).toBeInTheDocument();
+    expect(screen.queryByText("LCA — Ligamentoplastie croisé antérieur")).not.toBeInTheDocument();
+  });
 });
 
 describe("AddInterventionDialog — intervention absente du catalogue (draft)", () => {

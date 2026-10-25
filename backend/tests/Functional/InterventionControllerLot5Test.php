@@ -707,6 +707,121 @@ final class InterventionControllerLot5Test extends WebTestCase
         self::assertNotEmpty($body['catalog']['interventionTypes']);
     }
 
+    // ── D-170 — intervention retirée du référentiel ───────────────────
+
+    private function managerToken(KernelBrowser $client): string
+    {
+        return $this->login($client, $this->createUser('ROLE_MANAGER'));
+    }
+
+    private function catalogTypeIds(KernelBrowser $client, Mission $mission, string $token): array
+    {
+        $body = json_decode($this->request($client, 'GET', "/api/missions/{$mission->getId()}/encoding", $token)->getContent(), true);
+        return array_column($body['catalog']['interventionTypes'], 'id');
+    }
+
+    public function test_deactivated_type_leaves_selection_is_rejected_by_api_and_returns_after_reactivation(): void
+    {
+        [$client, $mission, $token] = $this->bootMissionScenario();
+        $type = $this->makeType();
+        $firm = $this->makeFirm();
+        $managerToken = $this->managerToken($client);
+
+        self::assertContains($type->getId(), $this->catalogTypeIds($client, $mission, $token));
+
+        $this->request($client, 'POST', "/api/intervention-types/{$type->getId()}/deactivate", $managerToken);
+        self::assertNotContains($type->getId(), $this->catalogTypeIds($client, $mission, $token), 'plus proposée aux nouvelles sélections');
+
+        $response = $this->request($client, 'POST', "/api/missions/{$mission->getId()}/interventions", $token, [
+            'interventionTypeId' => $type->getId(), 'primaryFirmId' => $firm->getId(),
+        ]);
+        self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $response->getStatusCode(), $response->getContent());
+        self::assertSame('INTERVENTION_TYPE_INACTIVE', json_decode($response->getContent(), true)['error']['code']);
+
+        $this->request($client, 'POST', "/api/intervention-types/{$type->getId()}/reactivate", $managerToken);
+        self::assertContains($type->getId(), $this->catalogTypeIds($client, $mission, $token));
+        $response = $this->request($client, 'POST', "/api/missions/{$mission->getId()}/interventions", $token, [
+            'interventionTypeId' => $type->getId(), 'primaryFirmId' => $firm->getId(),
+        ]);
+        self::assertSame(Response::HTTP_CREATED, $response->getStatusCode(), $response->getContent());
+    }
+
+    public function test_offering_deactivated_for_a_firm_is_rejected_for_that_firm_only(): void
+    {
+        [$client, $mission, $token] = $this->bootMissionScenario();
+        $type = $this->makeType();
+        $firmOff = $this->makeFirm();
+        $firmOn = $this->makeFirm();
+        $offering = $this->makeOffering($firmOff, $type, false);
+        $offering->setActive(false);
+        $this->em->flush();
+        $this->makeOffering($firmOn, $type, false);
+
+        $response = $this->request($client, 'POST', "/api/missions/{$mission->getId()}/interventions", $token, [
+            'interventionTypeId' => $type->getId(), 'primaryFirmId' => $firmOff->getId(),
+        ]);
+        self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $response->getStatusCode(), $response->getContent());
+        self::assertSame('FIRM_SERVICE_OFFERING_INACTIVE', json_decode($response->getContent(), true)['error']['code']);
+
+        $response = $this->request($client, 'POST', "/api/missions/{$mission->getId()}/interventions", $token, [
+            'interventionTypeId' => $type->getId(), 'primaryFirmId' => $firmOn->getId(),
+        ]);
+        self::assertSame(Response::HTTP_CREATED, $response->getStatusCode(), $response->getContent());
+        $id = json_decode($response->getContent(), true)['id'];
+
+        // Basculer une ligne existante vers la firme où la prestation est désactivée : refusé.
+        $response = $this->request($client, 'PATCH', "/api/missions/{$mission->getId()}/interventions/{$id}", $token, [
+            'primaryFirmId' => $firmOff->getId(),
+        ]);
+        self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $response->getStatusCode(), $response->getContent());
+    }
+
+    public function test_draft_line_with_since_deactivated_type_stays_visible_and_editable_but_type_cannot_be_reselected(): void
+    {
+        [$client, $mission, $token] = $this->bootMissionScenario();
+        $type = $this->makeType();
+        $otherInactive = $this->makeType(false);
+        $firmA = $this->makeFirm();
+        $firmB = $this->makeFirm();
+        $created = $this->request($client, 'POST', "/api/missions/{$mission->getId()}/interventions", $token, [
+            'interventionTypeId' => $type->getId(), 'primaryFirmId' => $firmA->getId(),
+        ]);
+        self::assertSame(Response::HTTP_CREATED, $created->getStatusCode(), $created->getContent());
+        $id = json_decode($created->getContent(), true)['id'];
+        $snapshotLabel = $type->getLabel();
+
+        $this->request($client, 'POST', "/api/intervention-types/{$type->getId()}/deactivate", $this->managerToken($client));
+
+        // Toujours visible dans la mission (instantané + référence au type).
+        $encoding = json_decode($this->request($client, 'GET', "/api/missions/{$mission->getId()}/encoding", $token)->getContent(), true);
+        self::assertSame($snapshotLabel, $encoding['interventions'][0]['label']);
+        self::assertSame($type->getId(), $encoding['interventions'][0]['interventionType']['id']);
+
+        // Le dialogue d'édition renvoie le type courant : ce n'est pas un changement de type.
+        $response = $this->request($client, 'PATCH', "/api/missions/{$mission->getId()}/interventions/{$id}", $token, [
+            'interventionTypeId' => $type->getId(), 'primaryFirmId' => $firmB->getId(),
+        ]);
+        self::assertSame(Response::HTTP_NO_CONTENT, $response->getStatusCode(), $response->getContent());
+
+        // Choisir un AUTRE type inactif reste refusé.
+        $response = $this->request($client, 'PATCH', "/api/missions/{$mission->getId()}/interventions/{$id}", $token, [
+            'interventionTypeId' => $otherInactive->getId(),
+        ]);
+        self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $response->getStatusCode());
+
+        // Une nouvelle ligne sur le type désactivé reste refusée, même sur une mission qui l'a déjà.
+        $response = $this->request($client, 'POST', "/api/missions/{$mission->getId()}/interventions", $token, [
+            'interventionTypeId' => $type->getId(), 'primaryFirmId' => $firmA->getId(),
+        ]);
+        self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $response->getStatusCode());
+
+        $this->em->clear();
+        $intervention = $this->em->find(MissionIntervention::class, $id);
+        self::assertSame($type->getId(), $intervention->getInterventionType()?->getId());
+        self::assertSame($firmB->getId(), $intervention->getPrimaryFirm()?->getId());
+        self::assertSame($snapshotLabel, $intervention->getLabel());
+    }
+
     // ── Demande de nouveau type (Lot 5, D-068) ─────────────────────────
 
     public function test_instrumentist_can_submit_intervention_type_request(): void

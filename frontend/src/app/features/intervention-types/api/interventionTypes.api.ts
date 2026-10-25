@@ -76,6 +76,22 @@ export async function updateInterventionType(
   return res.data;
 }
 
+/**
+ * D-170 — retrait du référentiel opérationnel (même champ `active` que la case
+ * « Intervention active »), jamais une suppression : prestations, matériels, tarifs et
+ * encodages existants sont conservés.
+ */
+export async function deactivateInterventionType(id: number): Promise<InterventionType> {
+  const res = await apiClient.post(`/api/intervention-types/${id}/deactivate`);
+  return res.data;
+}
+
+/** D-170 — réactivation : rien n'est recréé, chaque prestation garde son propre statut. */
+export async function reactivateInterventionType(id: number): Promise<InterventionType> {
+  const res = await apiClient.post(`/api/intervention-types/${id}/reactivate`);
+  return res.data;
+}
+
 export async function deleteInterventionType(id: number): Promise<void> {
   await apiClient.delete(`/api/intervention-types/${id}`);
 }
