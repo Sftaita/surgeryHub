@@ -15297,13 +15297,25 @@ Trous constatés :
    « Désactiver » (confirmation) / « Réactiver » sur la fiche ; chez la firme, badge
    « Inactif » (référentiel) distinct de « Prestation inactive ».
 
+### Exceptions administratives conservées
+
+- **Prestation créée sur un type inactif** (`POST /api/firms/{id}/service-offerings`) :
+  autorisée au manager (l'écran ne propose que les types actifs). Elle ne réactive pas le
+  type et reste indisponible pour les nouveaux encodages tant qu'il est inactif (catalogue
+  d'encodage et `422 INTERVENTION_TYPE_INACTIVE`).
+- **Demande catalogue résolue vers une prestation désactivée**
+  (`MissionInterventionDraftService::resolveRequest`) : décision manager explicite,
+  acceptée. Elle ne réactive ni la prestation ni le type, ne crée ni prestation ni règle
+  tarifaire et ne modifie pas la politique de forfait ; la ligne créée suit les règles des
+  lignes existantes, et l'instrumentiste ne peut toujours pas encoder de nouvelle ligne sur
+  ce couple (`422 FIRM_SERVICE_OFFERING_INACTIVE`). Une résolution vers un type globalement
+  inactif reste refusée (`422 INTERVENTION_TYPE_INACTIVE`, demande laissée en attente).
+- Le calcul d'une ligne ne lit aucun des deux statuts (`FinancialCalculationService` : règles
+  tarifaires et `feeApplicable` de la prestation) : aucune de ces exceptions ne change un
+  calcul.
+
 ### Hors périmètre / risques connus
 
-- La résolution manager d'une demande d'intervention vers une prestation existante mais
-  désactivée (`MissionInterventionDraftService::resolveRequest`) n'est pas bloquée : décision
-  manager explicite, inchangée.
-- La création manager d'une prestation sur un type inactif reste possible par l'API (l'écran
-  ne propose que les types actifs).
 - Ancienne page `/app/m/intervention-types` : bascule actif/inactif via `PATCH`, inchangée.
 
 ### Tests
@@ -15311,6 +15323,7 @@ Trous constatés :
 `InterventionTypeControllerTest` (désactivation/réactivation avec prestations, statuts propres,
 matériel suggéré et tarif conservés ; idempotence et synchronisation avec `PATCH` ; type
 fusionné ; droits), `InterventionControllerLot5Test` (catalogue d'encodage, rejet API,
-réactivation, prestation désactivée chez une firme, brouillon dont le type est désactivé),
+réactivation, prestation désactivée chez une firme, brouillon dont le type est désactivé,
+prestation créée sur un type inactif, demande résolue vers une prestation désactivée),
 `AddInterventionDialog.test.tsx`, `EditInterventionDialog.test.tsx`,
 `PrestationsPage.test.tsx`.

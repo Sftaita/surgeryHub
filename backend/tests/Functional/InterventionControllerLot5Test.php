@@ -822,6 +822,99 @@ final class InterventionControllerLot5Test extends WebTestCase
         self::assertSame($snapshotLabel, $intervention->getLabel());
     }
 
+    public function test_manager_offering_created_on_inactive_type_stays_unavailable_for_new_encodings(): void
+    {
+        [$client, $mission, $token] = $this->bootMissionScenario();
+        $type = $this->makeType(false);
+        $firm = $this->makeFirm();
+        $managerToken = $this->managerToken($client);
+
+        // Exception administrative conservée : le manager peut préparer la prestation.
+        $response = $this->request($client, 'POST', "/api/firms/{$firm->getId()}/service-offerings", $managerToken, [
+            'interventionTypeId' => $type->getId(),
+        ]);
+        self::assertSame(Response::HTTP_CREATED, $response->getStatusCode(), $response->getContent());
+        $offering = json_decode($response->getContent(), true);
+        $this->createdIds['offerings'][] = $offering['id'];
+        self::assertTrue($offering['active']);
+        self::assertFalse($offering['interventionType']['active'], 'statut global exposé distinctement');
+
+        // Elle ne rouvre pas l'intervention : ni catalogue, ni création directe par API.
+        self::assertNotContains($type->getId(), $this->catalogTypeIds($client, $mission, $token));
+        $response = $this->request($client, 'POST', "/api/missions/{$mission->getId()}/interventions", $token, [
+            'interventionTypeId' => $type->getId(), 'primaryFirmId' => $firm->getId(),
+        ]);
+        self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $response->getStatusCode(), $response->getContent());
+        self::assertSame('INTERVENTION_TYPE_INACTIVE', json_decode($response->getContent(), true)['error']['code']);
+
+        $this->em->clear();
+        self::assertFalse($this->em->find(InterventionType::class, $type->getId())->isActive());
+    }
+
+    public function test_manager_resolving_request_to_inactive_offering_reactivates_nothing(): void
+    {
+        [$client, $mission, $token] = $this->bootMissionScenario();
+        $type = $this->makeType();
+        $firm = $this->makeFirm();
+        $offering = $this->makeOffering($firm, $type, false);
+        $offering->setActive(false);
+        $offering->setFeeApplicable(true);
+        $this->em->flush();
+        $managerToken = $this->managerToken($client);
+
+        $created = $this->request($client, 'POST', "/api/missions/{$mission->getId()}/intervention-type-requests", $token, [
+            'label' => 'Demande D-170', 'proposedFirmName' => 'Firme proposée (test D-170)',
+        ]);
+        $requestId = json_decode($created->getContent(), true)['id'];
+        $this->createdIds['requests'][] = $requestId;
+
+        // Résolution explicite vers la prestation désactivée : acceptée, sans décision de prestation.
+        $resolve = $this->request($client, 'POST', "/api/intervention-type-requests/{$requestId}/resolve", $managerToken, [
+            'interventionTypeId' => $type->getId(), 'firmId' => $firm->getId(),
+        ]);
+        self::assertSame(Response::HTTP_OK, $resolve->getStatusCode(), $resolve->getContent());
+        $body = json_decode($resolve->getContent(), true);
+        self::assertFalse($body['createdOffering']);
+        $lineId = $body['missionInterventionId'];
+
+        $this->em->clear();
+        $offerings = $this->em->getRepository(FirmServiceOffering::class)->findBy(['firm' => $firm->getId(), 'interventionType' => $type->getId()]);
+        self::assertCount(1, $offerings, 'aucune prestation dupliquée');
+        self::assertFalse($offerings[0]->isActive(), 'la prestation reste désactivée');
+        self::assertTrue($offerings[0]->isFeeApplicable(), 'politique tarifaire inchangée');
+        self::assertTrue($this->em->find(InterventionType::class, $type->getId())->isActive());
+        self::assertCount(0, $this->em->getRepository(\App\Entity\PricingRule::class)->findBy(['firm' => $firm->getId()]), 'aucune règle tarifaire créée');
+
+        // La ligne résolue reste modifiable dans ses droits existants…
+        $response = $this->request($client, 'PATCH', "/api/missions/{$mission->getId()}/interventions/{$lineId}", $token, [
+            'interventionTypeId' => $type->getId(), 'primaryFirmId' => $firm->getId(),
+        ]);
+        self::assertSame(Response::HTTP_NO_CONTENT, $response->getStatusCode(), $response->getContent());
+
+        // …mais l'instrumentiste ne peut pas s'en servir pour encoder de nouvelles lignes.
+        $response = $this->request($client, 'POST', "/api/missions/{$mission->getId()}/interventions", $token, [
+            'interventionTypeId' => $type->getId(), 'primaryFirmId' => $firm->getId(),
+        ]);
+        self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $response->getStatusCode(), $response->getContent());
+        self::assertSame('FIRM_SERVICE_OFFERING_INACTIVE', json_decode($response->getContent(), true)['error']['code']);
+
+        // Une intervention GLOBALEMENT inactive reste refusée à la résolution, et le reste.
+        $this->request($client, 'POST', "/api/intervention-types/{$type->getId()}/deactivate", $managerToken);
+        $second = $this->request($client, 'POST', "/api/missions/{$mission->getId()}/intervention-type-requests", $token, [
+            'label' => 'Demande D-170 bis', 'proposedFirmName' => 'Firme proposée (test D-170)',
+        ]);
+        $secondId = json_decode($second->getContent(), true)['id'];
+        $this->createdIds['requests'][] = $secondId;
+        $resolve = $this->request($client, 'POST', "/api/intervention-type-requests/{$secondId}/resolve", $managerToken, [
+            'interventionTypeId' => $type->getId(), 'firmId' => $firm->getId(),
+        ]);
+        self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $resolve->getStatusCode(), $resolve->getContent());
+        self::assertSame('INTERVENTION_TYPE_INACTIVE', json_decode($resolve->getContent(), true)['error']['code']);
+        $this->em->clear();
+        self::assertFalse($this->em->find(InterventionType::class, $type->getId())->isActive());
+        self::assertSame(InterventionTypeRequest::STATUS_PENDING, $this->em->find(InterventionTypeRequest::class, $secondId)->getStatus());
+    }
+
     // ── Demande de nouveau type (Lot 5, D-068) ─────────────────────────
 
     public function test_instrumentist_can_submit_intervention_type_request(): void
