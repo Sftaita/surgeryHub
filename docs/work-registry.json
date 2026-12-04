@@ -1314,6 +1314,49 @@
       },
       "nextAction": "Relecture utilisateur des PDF et de la page ; PR puis fusion et déploiement uniquement sur accord explicite.",
       "lastReviewed": "2026-11-10"
+    },
+    {
+      "id": "D-191",
+      "title": "Encodage : If-Match autorisé par la politique CORS (incident #1151)",
+      "description": "Depuis D-154, PATCH / DELETE d'une intervention ou d'une ligne de matériel envoient If-Match ; nelmio_cors.yaml ne l'autorisait pas : preflight 400, requête jamais envoyée, « Network Error » pour tous les rôles. If-Match ajouté à allow_headers (défaut et ^/api/). Protection D-154 inchangée. Présence du délégué : aucune anomalie de code (PTG × Smith & Nephew non pertinente au catalogue). Aucune migration.",
+      "kind": "fix",
+      "priority": "P1",
+      "userImpact": "Instrumentistes, managers et administrateurs ne pouvaient plus corriger ni supprimer une intervention ou un matériel encodé depuis le 2026-10-19 (83 tentatives refusées), d'où des doublons sur la mission #1151.",
+      "status": "deploye",
+      "statusSince": "2026-12-04",
+      "refs": {
+        "branches": [
+          "fix/encodage-cors-delegue"
+        ],
+        "decision": "D-191",
+        "worktrees": [
+          "SurgicalHub-encodage-cors"
+        ],
+        "prs": [
+          95
+        ],
+        "issues": [
+          96,
+          97,
+          98
+        ],
+        "commits": [
+          "4d17fb1830f9c07b90896816ca30571f60b09869",
+          "fb82cd47aa357e0fc61304bf3f02c09aae96e940"
+        ]
+      },
+      "nextAction": "Officialisé v2026.12.04-prod (fb82cd4). Régularisation de la mission #1151 par l'utilisateur via l'interface (doublons PTG #447, LCA #453 / #454, lignes associées), puis revalidation et recalcul explicite du calcul #94 (obsolète). Rollback : deploy/deploy.sh rollback 1ce2f01bc0229100e52c55bdf8f0dc9d46ad4873.",
+      "lastReviewed": "2026-12-04",
+      "validationNeeded": "Tests locaux et recette navigateur cross-origin (instrumentiste, administrateur) validés ; en production, contrôles sans écriture (preflight, requêtes If-Match sur identifiants inexistants) ; aucune suppression réelle exercée en production.",
+      "prodEvidence": "v2026.12.04-prod (fb82cd4) : 0 migration (99/99) ; activate 2026-12-04 13:17 UTC ; mark OFFICIAL ; preflight if-match 400 → 200 (intervention et matériel, PATCH et DELETE), en-tête inconnu 400 ; PATCH / DELETE If-Match sur identifiants inexistants → 404 avec CORS pour #35, #7, #1 ; voir docs/production.md.",
+      "pendingOps": [
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "utilisateur",
+          "description": "Régularisation de la mission #1151 depuis l'interface par l'utilisateur (aucune écriture directe), revalidation de l'encodage puis recalcul explicite du calcul financier #94 (obsolète, 382 € de forfaits PTG dont 191 € pour le doublon #447)."
+        }
+      ]
     }
   ]
 }
