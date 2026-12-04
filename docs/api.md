@@ -1021,6 +1021,9 @@ défense contre un id arbitraire).
 en `If-Match: "N"`. Version différente → `409 ENCODING_CONCURRENT_MODIFICATION` (rien
 n'est écrit, relire l'encodage) ; `If-Match` absent → `428 ENCODING_VERSION_REQUIRED` pour
 le chirurgien de la mission (facultatif pour l'instrumentiste et le manager, compatibilité).
+**D-191 — CORS :** `If-Match` figure dans `allow_headers` (`nelmio_cors.yaml`) ; sans lui, le
+preflight du navigateur (front et API sur deux origines) est refusé (400) et la requête n'est
+jamais envoyée (« Network Error »). Tout nouvel en-tête client doit y être ajouté.
 
 ### `DELETE /api/missions/{missionId}/interventions/{interventionId}`
 

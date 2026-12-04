@@ -17261,3 +17261,50 @@ regarder si la mission était déjà terminée.
 
 **Limites.** Les notifications déjà envoyées pour #1129 ne sont pas retirées. Le texte de la
 fenêtre peut être dépassé si la mission se termine pendant qu'elle est ouverte (cf. 4 ter).
+
+
+## D-191 — Encodage : `If-Match` autorisé par la politique CORS (incident #1151, 2026-12-03)
+
+**Constat.** Mission #1151 (30/11/2026) : la suppression ou la modification d'une intervention ou
+d'une ligne de matériel affichait « Network Error », pour l'instrumentiste comme pour le manager /
+l'administrateur. Le front (`surgicalhub.be`) appelle l'API (`api.surgicalhub.be`) en
+cross-origin ; depuis D-154 (déployé le 2026-10-19), `PATCH` / `DELETE` d'une intervention ou
+d'une ligne de matériel envoient la version lue en `If-Match`. `nelmio_cors.yaml` n'autorisait que
+`Content-Type` et `Authorization` : le preflight `OPTIONS` répondait **400**, le navigateur
+n'envoyait jamais la requête (axios : « Network Error »), rien n'atteignait Symfony.
+
+**Preuves (production, lecture seule).** Preflight annonçant `if-match` → 400, sans → 200
+(`curl`). Journal Traefik du 2026-10-20 au 2026-12-03 : **83 preflights refusés** sur
+`/api/missions/{id}/(interventions|material-lines)/{id}` (11 le 03/12 sur #1151 : intervention 447,
+448, matériel 748), aucun `PATCH` / `DELETE` correspondant reçu. Ni Traefik (`secure-headers`,
+`compress`) ni nginx ne traitent CORS : nelmio est le seul point de décision.
+
+**Décision.** `If-Match` ajouté à `allow_headers` (défaut et `^/api/`). Rien d'autre : un en-tête
+que l'application n'envoie pas reste refusé (test). La protection D-154 est inchangée :
+`EncodingVersionGuard`, `409 ENCODING_CONCURRENT_MODIFICATION`, `428` pour le chirurgien, verrou
+optimiste Doctrine. Le 409 est désormais lisible par le navigateur (en-têtes CORS présents) : le
+client affiche son message et recharge l'encodage au lieu de « Network Error ».
+
+**Présence du délégué (vérifiée, aucun changement).** Instrumentiste et manager / administrateur
+partagent `AddInterventionDialog` / `EditInterventionDialog` ; la question n'est posée que si l'offre
+firme × type a `representativePresenceRelevant` — même règle côté serveur
+(`RepresentativePolicyResolver`, `InterventionRequirementsService`). Production : PTG × Smith &
+Nephew (offre #17) = **non pertinente** (Medacta #18 = pertinente) — l'absence de question pour
+#1151 est conforme au catalogue, pas une anomalie de code ; la rendre pertinente est une décision
+de catalogue (Prestations), à prendre par le manager. Les trois états de correction (présent,
+absent, « information non renseignée » = `null` + `representativePresenceUnknown`, manager /
+admin seulement, D-172) sont conservés ; aucune réponse par défaut.
+
+**Tests.** `EncodingCrossOriginWriteTest` (fonctionnel) : preflight `PATCH` / `DELETE` × intervention
+/ matériel (échoue sur l'ancienne configuration : 400) ; en-tête inconnu toujours refusé ;
+instrumentiste, manager et administrateur modifient, déplacent et suppriment avec `If-Match` et
+`Origin` ; version périmée → 409 lisible, rien supprimé ; délégué : prestation non pertinente sans
+réponse pour tous, pertinente → 422 sans réponse, « non renseignée » interdite à l'instrumentiste
+(403), correction administrateur absent → inconnu → présent enregistrée telle quelle. Recette
+navigateur cross-origin (front `127.0.0.1:5181`, API `127.0.0.1:8091`, données fictives) :
+« Network Error » reproduit avant, parcours complet instrumentiste et administrateur après.
+
+**Hors périmètre.** Les données de #1151 (doublon PTG #447, LCA #448, bouton Arthrex #748 rattaché
+à la PTG #422) se corrigent par l'interface après déploiement, par le manager ; aucune écriture
+directe. 8 `DELETE` d'intervention en 500 (août – 15 octobre, avant D-154) relevés dans le journal,
+non analysés ici.
