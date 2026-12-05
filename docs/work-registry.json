@@ -1314,6 +1314,51 @@
       },
       "nextAction": "Relecture utilisateur des PDF et de la page ; PR puis fusion et déploiement uniquement sur accord explicite.",
       "lastReviewed": "2026-11-10"
+    },
+    {
+      "id": "D-192",
+      "title": "Encodage : suppression d'une intervention avec son matériel sans toucher à l'historique financier",
+      "description": "DELETE d'une intervention → 500 (MySQL 1451) : matériel rattaché non traité et lignes de calcul historiques en NO ACTION (incident #1151, issue #96). Suppression avec le matériel dans une transaction ; fcl.mission_intervention_id / material_line_id ON DELETE SET NULL avec source_* conservés ; contrôles financiers (verrouillé, approuvé actif, facture, relevé, snapshot, demandes liées) en 409 ; If-Match revérifié sous verrou ; approve() / lock() relisent l'état sous verrou ; audit de suppression ; statistiques sans perte. Migration Version20261204150000.",
+      "kind": "fix",
+      "priority": "P0",
+      "userImpact": "Les managers et administrateurs ne pouvaient pas corriger un encodage contenant du matériel (500), notamment le doublon PTG #447 de la mission #1151 ; 8 erreurs historiques identiques (missions 496, 1051, 1068).",
+      "status": "deploye",
+      "statusSince": "2026-12-05",
+      "refs": {
+        "branches": [
+          "fix/encodage-suppression-intervention",
+          "rollback/fb82cd4-d192-compat"
+        ],
+        "decision": "D-192",
+        "worktrees": [
+          "SurgicalHub-encodage-cors"
+        ],
+        "prs": [
+          100
+        ],
+        "commits": [
+          "65f4d6ff1cca20e17ab4abdf5f75cca29ac29b98",
+          "8c0400f9b22fbd2354a4471e1007e55d70246777",
+          "e2f93d15439e551cd7a2e6bd069e66fdcb5958c4",
+          "0e5f22f76270d83d4af9d2e4e58deea96c3a057b",
+          "ae04c57a444bc128df49f224ad50417123ac5458"
+        ],
+        "migrations": [
+          "Version20261204150000"
+        ]
+      },
+      "nextAction": "Officialisé v2026.12.05-prod (0e5f22f). Régularisation de #1151 par l'utilisateur via l'interface (suppression des doublons, correction du matériel, revalidation, nouveau calcul ; #94 reste consultable, obsolète, non facturable). Suite : issue #101 (demandes liées). Rollback : release compatible ae04c57 (jamais fb82cd4 seul, jamais down).",
+      "lastReviewed": "2026-12-05",
+      "validationNeeded": "Tests locaux, migration et rollback testés sur copie de production, recette trois rôles sur copie migrée avec le code déployé ; aucune suppression réelle exercée en production (régularisation #1151 par l'utilisateur).",
+      "prodEvidence": "v2026.12.05-prod (0e5f22f) : migration Version20261204150000 appliquée (100/100) ; empreintes financières identiques avant / après ; source_* 281/70/70 ; FK SET NULL ; 0 5xx ; mark OFFICIAL ; #1151 : #447 supprimable (ligne 424 du calcul #94 obsolète) ; voir docs/production.md.",
+      "pendingOps": [
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "utilisateur",
+          "description": "Régularisation de la mission #1151 par l'utilisateur depuis l'interface (doublons PTG #447, LCA #453 / #454, matériel, revalidation, nouveau calcul)."
+        }
+      ]
     }
   ]
 }
