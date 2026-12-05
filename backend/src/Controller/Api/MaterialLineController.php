@@ -47,6 +47,7 @@ class MaterialLineController extends AbstractController
         // D-171 — every encoding write runs under the mission lock (MissionEncodingLock).
         private readonly MissionEncodingLock $encodingLock,
         private readonly PrestationContentGuard $prestationContent,
+        private readonly \App\Service\FinancialReferenceDeletionGuard $financialGuard,
     ) {}
 
     #[Route('', name: 'api_material_lines_create', methods: ['POST'])]
@@ -144,6 +145,7 @@ class MaterialLineController extends AbstractController
         EncodingVersionGuard::assertCurrent($request, $mission, $user, $line->getVersion(), EncodingConcurrencyException::SUBJECT_MATERIAL_LINE);
 
         $this->encodingLock->run($mission, function () use ($line): void {
+            $this->financialGuard->assertNotReferenced([], [(int) $line->getId()]);
             $this->em->remove($line);
             $this->em->flush();
         });

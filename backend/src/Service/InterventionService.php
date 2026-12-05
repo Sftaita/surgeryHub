@@ -33,6 +33,7 @@ class InterventionService
         private readonly RequiredChoiceGroupResolver $choiceGroupResolver,
         private readonly ChoiceMaterialExclusivityService $exclusivityService,
         private readonly InterventionRequirementsService $requirements,
+        private readonly FinancialReferenceDeletionGuard $financialGuard,
     ) {}
 
     /**
@@ -206,6 +207,7 @@ class InterventionService
             }
 
             if ($choiceChanged) {
+                $this->financialGuard->assertNotReferenced([], array_map(static fn (MaterialLine $l) => (int) $l->getId(), $linesToRemove));
                 foreach ($linesToRemove as $line) {
                     $this->em->remove($line);
                 }
@@ -236,6 +238,8 @@ class InterventionService
 
     public function delete(MissionIntervention $intervention): void
     {
+        $lineIds = array_map(static fn (MaterialLine $l) => (int) $l->getId(), $this->em->getRepository(MaterialLine::class)->findBy(['missionIntervention' => $intervention]));
+        $this->financialGuard->assertNotReferenced([(int) $intervention->getId()], $lineIds);
         $this->em->remove($intervention);
         $this->em->flush();
     }
