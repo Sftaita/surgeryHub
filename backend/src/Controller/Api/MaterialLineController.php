@@ -143,10 +143,8 @@ class MaterialLineController extends AbstractController
         }
         EncodingVersionGuard::assertCurrent($request, $mission, $user, $line->getVersion(), EncodingConcurrencyException::SUBJECT_MATERIAL_LINE);
 
-        $this->encodingLock->run($mission, function () use ($line): void {
-            $this->em->remove($line);
-            $this->em->flush();
-        });
+        // D-192 — contrôles financiers et journal de suppression : EncodingDeletionService.
+        $this->encodingLock->run($mission, fn () => $this->service->deleteMaterialLine($line));
         $this->surgeonChanges->afterWrite($mission, $user);
 
         return $this->json(null, Response::HTTP_NO_CONTENT);

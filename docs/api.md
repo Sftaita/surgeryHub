@@ -1029,6 +1029,15 @@ jamais envoyée (« Network Error »). Tout nouvel en-tête client doit y être 
 
 _(Inchangé, sauf **D-154** : même `If-Match` / `409` / `428` que le `PATCH`.)_
 
+**D-192 :** supprime aussi le matériel de l'intervention, dans la même transaction. Une ligne de calcul
+financier historique qui la référence est conservée (référence libérée, `sourceMissionInterventionId`
+conservé). Refus `409` (rien supprimé), `error.code` :
+`ENCODING_DELETION_FINANCIAL_DOCUMENT` (facture / relevé), `ENCODING_DELETION_FINANCIAL_LOCKED`,
+`ENCODING_DELETION_FINANCIAL_ACTIVE` (calcul approuvé non invalidé : rouvrir), `ENCODING_DELETION_SNAPSHOT_INCOMPLETE`,
+`ENCODING_DELETION_LINKED_REQUESTS` (`error.linked` : demandes catalogue, signalements, demandes résolues),
+`ENCODING_DELETION_BUSY`, `ENCODING_DELETION_REFERENCED`. Un calcul provisoire (`CALCULATED`) non invalidé
+qui la contient est invalidé.
+
 ### Champs Lot 6 (D-069) dans chaque intervention de `GET .../encoding`
 
 ```json
@@ -1203,6 +1212,8 @@ le chirurgien de la mission (facultatif pour l'instrumentiste et le manager, com
 **AuthZ :** `MissionVoter::EDIT_ENCODING`
 
 Supprimer une ligne matériel. **D-154 :** même `If-Match` / `409` / `428` que le `PATCH`.
+
+**D-192 :** mêmes contrôles financiers et mêmes codes `409` que la suppression d'une intervention.
 
 **Réponse — 204 :** Pas de corps
 

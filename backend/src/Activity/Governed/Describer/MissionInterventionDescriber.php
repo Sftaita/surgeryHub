@@ -44,6 +44,6 @@ final class MissionInterventionDescriber extends AbstractGovernedDescriber
         return $this->record($type, $c, 'Mission', sprintf('Mission #%d', (int) $mission?->getId()), $summary, [
             'missionId' => $mission?->getId(), 'missionInterventionId' => $c->entityId, 'interventionTypeId' => $i->getInterventionType()?->getId(),
             'firmId' => $i->getPrimaryFirm()?->getId(), 'firmName' => $i->getPrimaryFirm()?->getName(),
-        ], siteId: $mission?->getSite()?->getId(), missionId: $mission?->getId(), causeAnchors: $mission !== null ? ['mission:' . $mission->getId()] : []);
+        ] + ($c->action === GovernedChange::DELETED && $i->getDeletionAudit() !== [] ? ['deletion' => $i->getDeletionAudit()] : []), siteId: $mission?->getSite()?->getId(), missionId: $mission?->getId(), causeAnchors: $mission !== null ? ['mission:' . $mission->getId()] : []);
     }
 }

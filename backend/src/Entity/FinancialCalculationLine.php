@@ -61,14 +61,36 @@ class FinancialCalculationLine
     #[ORM\Column(name: 'source_type', enumType: FinancialLineSourceType::class, length: 30)]
     private ?FinancialLineSourceType $sourceType = null;
 
-    /** Navigation uniquement — voir docblock de la classe. */
+    /**
+     * Navigation uniquement — voir docblock de la classe. D-192 : ON DELETE SET NULL — supprimer
+     * une intervention ou un matériel mal encodé ne supprime ni ne bloque jamais une ligne
+     * historique ; l'identifiant d'origine reste dans $sourceMissionInterventionId /
+     * $sourceMaterialLineId et le reste (libellés, firme, règle, présence du délégué) dans le
+     * snapshot et les colonnes de montant.
+     */
     #[ORM\ManyToOne]
-    #[ORM\JoinColumn(name: 'mission_intervention_id', nullable: true)]
+    #[ORM\JoinColumn(name: 'mission_intervention_id', nullable: true, onDelete: 'SET NULL')]
     private ?MissionIntervention $missionIntervention = null;
 
     #[ORM\ManyToOne]
-    #[ORM\JoinColumn(name: 'material_line_id', nullable: true)]
+    #[ORM\JoinColumn(name: 'material_line_id', nullable: true, onDelete: 'SET NULL')]
     private ?MaterialLine $materialLine = null;
+
+    /** D-192 — identifiant de l'intervention source au moment du calcul, jamais remis à NULL (pas de clé étrangère). */
+    #[ORM\Column(name: 'source_mission_intervention_id', nullable: true)]
+    private ?int $sourceMissionInterventionId = null;
+
+    /** D-192 — identifiant de la ligne de matériel source au moment du calcul, jamais remis à NULL (pas de clé étrangère). */
+    #[ORM\Column(name: 'source_material_line_id', nullable: true)]
+    private ?int $sourceMaterialLineId = null;
+
+    /**
+     * D-192 — type de l'intervention à laquelle le matériel source était rattaché (ligne
+     * FIRM_MATERIAL_FEE) : les statistiques par intervention gardent ce rattachement si le
+     * matériel est supprimé depuis. Pas de clé étrangère.
+     */
+    #[ORM\Column(name: 'source_intervention_type_id', nullable: true)]
+    private ?int $sourceInterventionTypeId = null;
 
     #[ORM\ManyToOne]
     #[ORM\JoinColumn(name: 'pricing_rule_id', nullable: true)]
@@ -176,10 +198,36 @@ class FinancialCalculationLine
     public function setSourceType(FinancialLineSourceType $sourceType): static { $this->sourceType = $sourceType; return $this; }
 
     public function getMissionIntervention(): ?MissionIntervention { return $this->missionIntervention; }
-    public function setMissionIntervention(?MissionIntervention $missionIntervention): static { $this->missionIntervention = $missionIntervention; return $this; }
+    public function setMissionIntervention(?MissionIntervention $missionIntervention): static
+    {
+        $this->missionIntervention = $missionIntervention;
+        if ($missionIntervention?->getId() !== null) {
+            $this->sourceMissionInterventionId = $missionIntervention->getId();
+        }
+        return $this;
+    }
 
     public function getMaterialLine(): ?MaterialLine { return $this->materialLine; }
-    public function setMaterialLine(?MaterialLine $materialLine): static { $this->materialLine = $materialLine; return $this; }
+    public function setMaterialLine(?MaterialLine $materialLine): static
+    {
+        $this->materialLine = $materialLine;
+        if ($materialLine?->getId() !== null) {
+            $this->sourceMaterialLineId = $materialLine->getId();
+            $this->sourceInterventionTypeId = $materialLine->getMissionIntervention()?->getInterventionType()?->getId();
+        }
+        return $this;
+    }
+
+    public function getSourceMissionInterventionId(): ?int { return $this->sourceMissionInterventionId; }
+    public function getSourceMaterialLineId(): ?int { return $this->sourceMaterialLineId; }
+    public function getSourceInterventionTypeId(): ?int { return $this->sourceInterventionTypeId; }
+
+    /** D-192 — l'élément d'encodage d'origine a été supprimé depuis le calcul (référence libérée). */
+    public function isSourceDeleted(): bool
+    {
+        return ($this->sourceMissionInterventionId !== null && $this->missionIntervention === null)
+            || ($this->sourceMaterialLineId !== null && $this->materialLine === null);
+    }
 
     public function getPricingRule(): ?PricingRule { return $this->pricingRule; }
     public function setPricingRule(?PricingRule $pricingRule): static { $this->pricingRule = $pricingRule; return $this; }

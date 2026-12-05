@@ -238,6 +238,36 @@ final class ActivityPayloadPolicy
         'outboundNotificationId' => 'scalar', 'generatedDocumentId' => 'scalar', 'sha256' => 'scalar',
         'communicationId' => 'scalar', 'communicationType' => 'scalar', 'revision' => 'scalar',
         'deliveryCount' => 'scalar', 'occurrenceCount' => 'scalar', 'sourceRef' => 'scalar',
+        // D-192 — suppression d'une intervention / d'un matériel d'encodage : snapshot de l'élément
+        // et lignes financières historiques dont la référence est libérée (ids, libellés, montants).
+        'deletion' => ['object' => self::ENCODING_DELETION_SPEC],
+    ];
+
+    private const ENCODING_INTERVENTION_SNAPSHOT = [
+        'id' => 'scalar', 'missionId' => 'scalar', 'interventionTypeId' => 'scalar', 'code' => 'scalar', 'label' => 'scalar',
+        'firmId' => 'scalar', 'firmName' => 'scalar', 'representativePresent' => 'scalar',
+        'selectedChoiceOptionId' => 'scalar', 'selectedChoiceOptionLabel' => 'scalar', 'version' => 'scalar',
+    ];
+
+    private const ENCODING_MATERIAL_SNAPSHOT = [
+        'id' => 'scalar', 'missionId' => 'scalar', 'missionInterventionId' => 'scalar', 'materialItemId' => 'scalar',
+        'materialItemLabel' => 'scalar', 'materialItemReference' => 'scalar', 'firmId' => 'scalar', 'firmName' => 'scalar',
+        'quantity' => 'scalar', 'version' => 'scalar',
+    ];
+
+    private const ENCODING_DELETION_SPEC = [
+        'reason' => 'scalar', 'deletedWithInterventionId' => 'scalar',
+        'intervention' => ['object' => self::ENCODING_INTERVENTION_SNAPSHOT],
+        'materialLine' => ['object' => self::ENCODING_MATERIAL_SNAPSHOT],
+        'materialLinesDeleted' => ['list' => self::ENCODING_MATERIAL_SNAPSHOT],
+        'financialReferences' => ['list' => [
+            'financialCalculationId' => 'scalar', 'financialCalculationVersion' => 'scalar', 'financialCalculationStatus' => 'scalar',
+            'financialCalculationObsolete' => 'scalar', 'calculatedAt' => 'scalar', 'financialCalculationLineId' => 'scalar',
+            'lineType' => 'scalar', 'description' => 'scalar', 'quantity' => 'scalar', 'unitAmount' => 'scalar',
+            'totalAmount' => 'scalar', 'currency' => 'scalar', 'effectiveAt' => 'scalar',
+            'sourceMissionInterventionId' => 'scalar', 'sourceMaterialLineId' => 'scalar',
+        ]],
+        'invalidatedFinancialCalculationIds' => 'scalar_list',
     ];
 
     private static function isH5bType(\BackedEnum $type): bool

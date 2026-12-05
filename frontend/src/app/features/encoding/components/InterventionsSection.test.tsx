@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import InterventionsSection from "./InterventionsSection";
+import InterventionsSection, { interventionDeletionMessage } from "./InterventionsSection";
 import type {
   EncodingIntervention,
   MissionEncodingEntry,
@@ -934,5 +934,21 @@ describe("InterventionsSection — écrasements concurrents (D-154)", () => {
     await user.click(within(confirm).getByRole("button", { name: "Supprimer" }));
 
     await waitFor(() => expect(apiDeleteMock).toHaveBeenCalledWith(`/api/missions/${MISSION_ID}/interventions/1`, { headers: { "If-Match": '"4"' } }));
+  });
+
+  it("D-192 — la confirmation annonce que le matériel encodé est supprimé avec l'intervention", async () => {
+    const user = userEvent.setup();
+    renderSection([versioned()]);
+
+    await user.click(await screen.findByRole("button", { name: /supprimer l'intervention/i }));
+    const confirm = (await screen.findByText(/Supprimer l'intervention/i, { selector: "h2, h2 *" })).closest('[role="dialog"]') as HTMLElement;
+    expect(within(confirm).getByText(/le matériel encodé sur cette intervention \(1 ligne\) sera également supprimé/)).toBeInTheDocument();
+  });
+
+  it("D-192 — message de confirmation selon le matériel encodé", () => {
+    expect(interventionDeletionMessage({ label: "PTG", materialLines: [] })).toBe("PTG");
+    expect(interventionDeletionMessage({ label: "PTG", materialLines: [{}, {}] as never })).toBe(
+      "PTG — le matériel encodé sur cette intervention (2 lignes) sera également supprimé.",
+    );
   });
 });

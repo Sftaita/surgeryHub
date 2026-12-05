@@ -45,6 +45,6 @@ final class MaterialLineDescriber extends AbstractGovernedDescriber
         return $this->record($type, $c, 'Mission', sprintf('Mission #%d', (int) $mission?->getId()), $summary, [
             'missionId' => $mission?->getId(), 'missionInterventionId' => $l->getMissionIntervention()?->getId(),
             'materialItemId' => $l->getItem()?->getId(), 'materialItemLabel' => $l->getItem()?->getLabel(), 'quantity' => $l->getQuantity(),
-        ], siteId: $mission?->getSite()?->getId(), missionId: $mission?->getId(), causeAnchors: $mission !== null ? ['mission:' . $mission->getId()] : []);
+        ] + ($c->action === GovernedChange::DELETED && $l->getDeletionAudit() !== [] ? ['deletion' => $l->getDeletionAudit()] : []), siteId: $mission?->getSite()?->getId(), missionId: $mission?->getId(), causeAnchors: $mission !== null ? ['mission:' . $mission->getId()] : []);
     }
 }
