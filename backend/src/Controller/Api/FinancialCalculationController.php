@@ -196,6 +196,10 @@ final class FinancialCalculationController extends AbstractController
             'effectiveAt' => $l->getEffectiveAt()?->format('Y-m-d'),
             'snapshot' => $l->getSnapshot(),
             'warnings' => $l->getWarnings(),
+            // D-192 — identifiant de l'élément d'encodage d'origine, conservé s'il a été supprimé depuis.
+            'sourceMissionInterventionId' => $l->getSourceMissionInterventionId(),
+            'sourceMaterialLineId' => $l->getSourceMaterialLineId(),
+            'sourceDeleted' => $l->isSourceDeleted(),
         ];
     }
 }

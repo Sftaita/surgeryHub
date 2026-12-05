@@ -33,6 +33,7 @@ class InterventionService
         private readonly RequiredChoiceGroupResolver $choiceGroupResolver,
         private readonly ChoiceMaterialExclusivityService $exclusivityService,
         private readonly InterventionRequirementsService $requirements,
+        private readonly EncodingDeletionService $deletion,
     ) {}
 
     /**
@@ -206,9 +207,8 @@ class InterventionService
             }
 
             if ($choiceChanged) {
-                foreach ($linesToRemove as $line) {
-                    $this->em->remove($line);
-                }
+                // D-192 — mêmes contrôles financiers et même journal qu'une suppression de matériel.
+                $this->deletion->removeMaterialLines($linesToRemove, 'CHOICE_OPTION_CHANGED');
                 $intervention->setSelectedChoiceOption($selectedChoiceOption);
             }
 
@@ -234,10 +234,10 @@ class InterventionService
         $this->requirements->assertChoiceAnswered($firm, $type, $selected);
     }
 
+    /** D-192 — l'intervention et son matériel, sans jamais toucher à l'historique financier (EncodingDeletionService). */
     public function delete(MissionIntervention $intervention): void
     {
-        $this->em->remove($intervention);
-        $this->em->flush();
+        $this->deletion->deleteIntervention($intervention);
     }
 
     // ---------------------------------------------------------------------
@@ -314,9 +314,9 @@ class InterventionService
         $this->em->flush();
     }
 
+    /** D-192 — voir EncodingDeletionService. */
     public function deleteMaterialLine(MaterialLine $line): void
     {
-        $this->em->remove($line);
-        $this->em->flush();
+        $this->deletion->deleteMaterialLine($line);
     }
 }

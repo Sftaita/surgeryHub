@@ -292,4 +292,27 @@ class MissionIntervention implements MaterialAttachmentTarget
     {
         return MaterialLineBillingState::CATALOGUED;
     }
+
+    /**
+     * D-192 — contexte d'audit d'une suppression (snapshot de l'élément, matériel supprimé avec
+     * lui, lignes financières historiques dont la référence est libérée), posé par
+     * EncodingDeletionService juste avant remove() et repris par le journal d'activité. Non
+     * persisté : la trace durable est l'événement d'activité.
+     *
+     * @var array<string,mixed>
+     */
+    private array $deletionAudit = [];
+
+    /** @return array<string,mixed> */
+    public function getDeletionAudit(): array
+    {
+        return $this->deletionAudit;
+    }
+
+    /** @param array<string,mixed> $audit */
+    public function setDeletionAudit(array $audit): static
+    {
+        $this->deletionAudit = $audit;
+        return $this;
+    }
 }

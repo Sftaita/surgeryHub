@@ -189,14 +189,15 @@ final class FinancialCalculationService
         $this->assertNotObsolete($calculation);
         $this->assertTariffStillApplicable($calculation);
 
-        // D-156 — a calculation valued on a shared presence is approved only if that presence
-        // did not change since (checked under the presence's lock, in the same transaction).
-        if (!$this->hasSharedPresenceLine($calculation)) {
-            return $this->doApprove($calculation, $actor);
-        }
-
         return $this->em->wrapInTransaction(function () use ($calculation, $actor): FinancialCalculation {
-            $this->assertSharedPresenceStillCurrent($calculation);
+            // D-192 — décision sur l'état COURANT du calcul, sous verrou (jamais sur une lecture
+            // périmée : une suppression d'encodage peut l'avoir invalidé entre-temps).
+            $this->assertCurrentStateUnderLock($calculation, FinancialCalculationStatus::CALCULATED);
+            // D-156 — a calculation valued on a shared presence is approved only if that presence
+            // did not change since (checked under the presence's lock, in the same transaction).
+            if ($this->hasSharedPresenceLine($calculation)) {
+                $this->assertSharedPresenceStillCurrent($calculation);
+            }
 
             return $this->doApprove($calculation, $actor);
         });
@@ -234,13 +235,17 @@ final class FinancialCalculationService
         $this->assertNotObsolete($calculation);
         $this->assertTariffStillApplicable($calculation);
 
-        $calculation->setStatus(FinancialCalculationStatus::LOCKED);
-        $calculation->setLockedAt(new \DateTimeImmutable());
+        return $this->em->wrapInTransaction(function () use ($calculation, $actor): FinancialCalculation {
+            $this->assertCurrentStateUnderLock($calculation, FinancialCalculationStatus::APPROVED); // D-192
 
-        $this->audit->record($calculation->getMission(), $actor, AuditEventType::FINANCIAL_CALCULATION_LOCKED, $this->summaryPayload($calculation));
-        $this->em->flush();
+            $calculation->setStatus(FinancialCalculationStatus::LOCKED);
+            $calculation->setLockedAt(new \DateTimeImmutable());
 
-        return $calculation;
+            $this->audit->record($calculation->getMission(), $actor, AuditEventType::FINANCIAL_CALCULATION_LOCKED, $this->summaryPayload($calculation));
+            $this->em->flush();
+
+            return $calculation;
+        });
     }
 
     /** Annulation explicite, jamais un remplacement — voir recalculate() pour ce cas. Jamais sur un calcul LOCKED. */
@@ -284,6 +289,26 @@ final class FinancialCalculationService
     public const OBSOLETE_MESSAGE = "Ce calcul est obsolète : l'encodage de la mission a été rouvert depuis. Recalculez-le après revalidation de l'encodage.";
 
     /** D-153 — un calcul rendu obsolète par une réouverture n'avance plus dans le workflow. */
+    /**
+     * D-192 — relecture COURANTE (SELECT … FOR UPDATE) du statut et de l'invalidation : une
+     * suppression d'encodage (EncodingDeletionService, qui verrouille les mêmes lignes) ou une
+     * réouverture validée après la lecture de l'entité est vue ici — l'approbation / le
+     * verrouillage d'un calcul invalidé entre-temps sont refusés, jamais rendus facturables.
+     */
+    private function assertCurrentStateUnderLock(FinancialCalculation $calculation, FinancialCalculationStatus $expected): void
+    {
+        $row = $this->em->getConnection()->fetchAssociative(
+            'SELECT status, encoding_reopened_at FROM financial_calculation WHERE id = ? FOR UPDATE',
+            [$calculation->getId()],
+        );
+        if (!is_array($row) || $row['status'] !== $expected->value) {
+            throw new FinancialCalculationIneligibleException("Ce calcul a été modifié entre-temps : rechargez-le avant de recommencer.");
+        }
+        if ($row['encoding_reopened_at'] !== null) {
+            throw new FinancialCalculationIneligibleException(self::OBSOLETE_MESSAGE);
+        }
+    }
+
     private function assertNotObsolete(FinancialCalculation $calculation): void
     {
         if ($calculation->isObsolete()) {

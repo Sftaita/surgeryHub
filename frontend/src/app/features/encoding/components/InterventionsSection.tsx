@@ -226,6 +226,18 @@ function WarnIcon() {
   );
 }
 
+/**
+ * D-192 — la suppression d'une intervention supprime aussi son matériel (côté serveur, dans la
+ * même transaction) : la confirmation l'annonce, avec le nombre de lignes encodées.
+ */
+export function interventionDeletionMessage(entry: Pick<MissionEncodingInterventionEntry, "label" | "materialLines">): string {
+  const count = entry.materialLines?.length ?? 0;
+  if (count === 0) return entry.label;
+  return count === 1
+    ? `${entry.label} — le matériel encodé sur cette intervention (1 ligne) sera également supprimé.`
+    : `${entry.label} — le matériel encodé sur cette intervention (${count} lignes) sera également supprimé.`;
+}
+
 export default function InterventionsSection({ missionId, canEdit, entries, legacyInterventions, catalog, onSaved, canSubmit, onValidate, submitLabel = "Valider", progress, managerCorrection = false, surgeonId = null, prestationSize, allowAdd = true, addNotice = null, heading = "Matériel par intervention", encodingQueryKey }: Props) {
   const encodingKey = React.useMemo(() => encodingQueryKey ?? ["missionEncoding", missionId], [encodingQueryKey, missionId]);
   const toast = useToast();
@@ -910,7 +922,7 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
         open={!!deleteInterventionTarget}
         loading={deleteInterventionMutation.isPending}
         title="Supprimer l'intervention ?"
-        message={deleteInterventionTarget?.label ?? ""}
+        message={deleteInterventionTarget ? interventionDeletionMessage(deleteInterventionTarget) : ""}
         onClose={() => (isBusy ? null : setDeleteInterventionTarget(null))}
         onConfirm={() => { if (!deleteInterventionTarget) return; deleteInterventionMutation.mutate(deleteInterventionTarget.id); }}
         helpTopicId="mission-encoding"

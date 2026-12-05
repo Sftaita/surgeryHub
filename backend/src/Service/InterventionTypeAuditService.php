@@ -62,12 +62,16 @@ final class InterventionTypeAuditService
                 ->andWhere('pr.interventionType = :t')->setParameter('t', $type)
                 ->getQuery()->getSingleScalarResult();
 
-            $financialLinesCount = (int) $this->em->createQueryBuilder()
-                ->select('COUNT(fcl.id)')
-                ->from('App\\Entity\\FinancialCalculationLine', 'fcl')
-                ->join('fcl.missionIntervention', 'mi2')
-                ->andWhere('mi2.interventionType = :t')->setParameter('t', $type)
-                ->getQuery()->getSingleScalarResult();
+            // D-192 — une ligne dont l'intervention source a été supprimée compte toujours, par
+            // le type figé dans son snapshot.
+            $financialLinesCount = (int) $this->em->getConnection()->fetchOne(
+                "SELECT COUNT(fcl.id) FROM financial_calculation_line fcl
+                 LEFT JOIN mission_intervention mi2 ON mi2.id = fcl.mission_intervention_id
+                 WHERE mi2.intervention_type_id = :t
+                    OR (fcl.mission_intervention_id IS NULL AND fcl.source_mission_intervention_id IS NOT NULL
+                        AND CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(fcl.snapshot, '$.interventionTypeId')), 'null') AS UNSIGNED) = :t)",
+                ['t' => $type->getId()],
+            );
 
             $candidates = [];
             if (!$type->isMerged() && $type->isActive()) {

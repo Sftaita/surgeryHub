@@ -296,10 +296,12 @@ final class FinancialStatisticsRankingService
         $params = $missionParams + $currencyParams + ['fDate' => $this->dateParam($filter->from), 'tDate' => $this->dateParam($filter->to)];
         $types = $missionTypes + $currencyTypes + ['fDate' => ParameterType::STRING, 'tDate' => ParameterType::STRING];
 
+        // D-192 — LEFT JOIN + repli sur le snapshot : une ligne dont l'intervention source a été
+        // supprimée depuis le calcul garde son type et son montant (jamais retirée du classement).
         $interventionRows = $this->connection->fetchAllAssociative("SELECT
-                    mi.intervention_type_id AS interventionTypeId, fcl.currency,
+                    COALESCE(mi.intervention_type_id, CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(fcl.snapshot, '$.interventionTypeId')), 'null') AS UNSIGNED)) AS interventionTypeId, fcl.currency,
                     COUNT(DISTINCT fc.mission_id) AS missionCount,
-                    COUNT(DISTINCT fcl.mission_intervention_id) AS interventionCount,
+                    COUNT(DISTINCT COALESCE(fcl.mission_intervention_id, fcl.source_mission_intervention_id)) AS interventionCount,
                     SUM(fcl.total_amount) AS interventionRevenue,
                     " . $this->latestSnapshotExpr('fcl.snapshot', '$.interventionCodeSnapshot', 'fcl.effective_at') . " AS codeSnapshot,
                     " . $this->latestSnapshotExpr('fcl.snapshot', '$.interventionLabelSnapshot', 'fcl.effective_at') . " AS labelSnapshot,
@@ -307,25 +309,25 @@ final class FinancialStatisticsRankingService
                 FROM financial_calculation_line fcl
                 INNER JOIN financial_calculation fc ON fc.id = fcl.financial_calculation_id AND fc.status IN ('CALCULATED','APPROVED','LOCKED')
                 INNER JOIN mission m ON m.id = fc.mission_id
-                INNER JOIN mission_intervention mi ON mi.id = fcl.mission_intervention_id
+                LEFT JOIN mission_intervention mi ON mi.id = fcl.mission_intervention_id
                 LEFT JOIN mission_execution me ON me.mission_id = m.id
                 WHERE fcl.line_type = 'FIRM_INTERVENTION_FEE'
                   AND fcl.effective_at >= :fDate AND fcl.effective_at < :tDate
                   $missionWhere $currencyWhere
-                GROUP BY mi.intervention_type_id, fcl.currency", $params, $types);
+                GROUP BY interventionTypeId, fcl.currency", $params, $types);
 
         $materialRows = $this->connection->fetchAllAssociative("SELECT
-                    mi2.intervention_type_id AS interventionTypeId, fcl.currency,
+                    COALESCE(mi2.intervention_type_id, CASE WHEN fcl.material_line_id IS NULL THEN fcl.source_intervention_type_id END) AS interventionTypeId, fcl.currency,
                     SUM(fcl.total_amount) AS materialRevenue
                 FROM financial_calculation_line fcl
                 INNER JOIN financial_calculation fc ON fc.id = fcl.financial_calculation_id AND fc.status IN ('CALCULATED','APPROVED','LOCKED')
                 INNER JOIN mission m ON m.id = fc.mission_id
-                INNER JOIN material_line ml ON ml.id = fcl.material_line_id
+                LEFT JOIN material_line ml ON ml.id = fcl.material_line_id
                 LEFT JOIN mission_intervention mi2 ON mi2.id = ml.mission_intervention_id
                 WHERE fcl.line_type = 'FIRM_MATERIAL_FEE'
                   AND fcl.effective_at >= :fDate AND fcl.effective_at < :tDate
                   $missionWhere $currencyWhere
-                GROUP BY mi2.intervention_type_id, fcl.currency", $params, $types);
+                GROUP BY interventionTypeId, fcl.currency", $params, $types);
 
         // Coût TOTAL de chaque mission associée (une fois par mission et par groupe, même si
         // la mission comporte ce type plusieurs fois) — jamais une fraction de mission.
@@ -333,11 +335,11 @@ final class FinancialStatisticsRankingService
                     x.interventionTypeId, x.currency, COUNT(*) AS associatedMissionCount,
                     SUM(COALESCE(c.comp, 0)) AS associatedMissionCost
                 FROM (
-                    SELECT DISTINCT mi.intervention_type_id AS interventionTypeId, fcl.currency, fc.id AS calcId
+                    SELECT DISTINCT COALESCE(mi.intervention_type_id, CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(fcl.snapshot, '$.interventionTypeId')), 'null') AS UNSIGNED)) AS interventionTypeId, fcl.currency, fc.id AS calcId
                     FROM financial_calculation_line fcl
                     INNER JOIN financial_calculation fc ON fc.id = fcl.financial_calculation_id AND fc.status IN ('CALCULATED','APPROVED','LOCKED')
                     INNER JOIN mission m ON m.id = fc.mission_id
-                    INNER JOIN mission_intervention mi ON mi.id = fcl.mission_intervention_id
+                    LEFT JOIN mission_intervention mi ON mi.id = fcl.mission_intervention_id
                     WHERE fcl.line_type = 'FIRM_INTERVENTION_FEE'
                       AND fcl.effective_at >= :fDate AND fcl.effective_at < :tDate
                       $missionWhere $currencyWhere
@@ -506,8 +508,9 @@ final class FinancialStatisticsRankingService
             default => 'generatedRevenue',
         };
 
+        // D-192 — LEFT JOIN + repli sur le snapshot (matériel source supprimé depuis le calcul).
         $sql = "SELECT
-                    ml.item_id AS materialId, fcl.currency,
+                    COALESCE(ml.item_id, CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(fcl.snapshot, '$.materialItemId')), 'null') AS UNSIGNED)) AS materialId, fcl.currency,
                     SUM(fcl.quantity) AS quantity,
                     COUNT(DISTINCT fc.mission_id) AS missionCount,
                     SUM(fcl.total_amount) AS generatedRevenue,
@@ -517,13 +520,13 @@ final class FinancialStatisticsRankingService
                 FROM financial_calculation_line fcl
                 INNER JOIN financial_calculation fc ON fc.id = fcl.financial_calculation_id AND fc.status IN ('CALCULATED','APPROVED','LOCKED')
                 INNER JOIN mission m ON m.id = fc.mission_id
-                INNER JOIN material_line ml ON ml.id = fcl.material_line_id
-                LEFT JOIN material_item mi2 ON mi2.id = ml.item_id
+                LEFT JOIN material_line ml ON ml.id = fcl.material_line_id
+                LEFT JOIN material_item mi2 ON mi2.id = COALESCE(ml.item_id, CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(fcl.snapshot, '$.materialItemId')), 'null') AS UNSIGNED))
                 WHERE fcl.line_type = 'FIRM_MATERIAL_FEE'
                   AND fcl.effective_at >= :fDate AND fcl.effective_at < :tDate
                   $missionWhere $currencyWhere
-                GROUP BY ml.item_id, fcl.currency, mi2.reference_code
-                ORDER BY $sortColumn " . ($sortDirection === 'ASC' ? 'ASC' : 'DESC') . ", ml.item_id IS NULL, ml.item_id, fcl.currency
+                GROUP BY materialId, fcl.currency, mi2.reference_code
+                ORDER BY $sortColumn " . ($sortDirection === 'ASC' ? 'ASC' : 'DESC') . ", materialId IS NULL, materialId, fcl.currency
                 LIMIT :limit OFFSET :offset";
 
         $rows = $this->connection->fetchAllAssociative($sql, $missionParams + $currencyParams + [
@@ -565,11 +568,11 @@ final class FinancialStatisticsRankingService
                     FROM financial_calculation_line fcl
                     INNER JOIN financial_calculation fc ON fc.id = fcl.financial_calculation_id AND fc.status IN ('CALCULATED','APPROVED','LOCKED')
                     INNER JOIN mission m ON m.id = fc.mission_id
-                    INNER JOIN material_line ml ON ml.id = fcl.material_line_id
+                    LEFT JOIN material_line ml ON ml.id = fcl.material_line_id
                     WHERE fcl.line_type = 'FIRM_MATERIAL_FEE'
                       AND fcl.effective_at >= :fDate AND fcl.effective_at < :tDate
                       $missionWhere $currencyWhere
-                    GROUP BY ml.item_id, fcl.currency
+                    GROUP BY COALESCE(ml.item_id, CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(fcl.snapshot, '$.materialItemId')), 'null') AS UNSIGNED)), fcl.currency
                 ) g", $missionParams + $currencyParams + [
             'fDate' => $this->dateParam($filter->from), 'tDate' => $this->dateParam($filter->to),
         ], $missionTypes + $currencyTypes + ['fDate' => ParameterType::STRING, 'tDate' => ParameterType::STRING]);

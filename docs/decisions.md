@@ -17308,3 +17308,94 @@ navigateur cross-origin (front `127.0.0.1:5181`, API `127.0.0.1:8091`, données 
 à la PTG #422) se corrigent par l'interface après déploiement, par le manager ; aucune écriture
 directe. 8 `DELETE` d'intervention en 500 (août – 15 octobre, avant D-154) relevés dans le journal,
 non analysés ici.
+
+
+## D-192 — Encodage : supprimer une intervention avec son matériel sans toucher à l'historique financier (incident #1151, issue #96, 2026-12-04)
+
+**Constat.** Après D-191, la suppression de la PTG en doublon #447 de la mission #1151 répondait
+**500** (04/12, 14:57 UTC, deux essais). Exception : `ForeignKeyConstraintViolationException`
+(MySQL 1451) sur `material_line.FK_857CD9C3B86F7406` — l'intervention portait la prothèse #767.
+`InterventionService::delete()` faisait `remove()` + `flush()` sans traiter le matériel, alors que
+l'interface propose la suppression sans avertissement. Seconde dépendance, indépendante : la ligne
+424 du calcul #94 (approuvé, obsolète depuis la réouverture) référence #447
+(`fk_fcl_mission_intervention`, NO ACTION) — une intervention ou un matériel compris dans un calcul,
+même obsolète ou remplacé, ne pouvait jamais être supprimé. Transaction entièrement annulée
+(#447 et #767 intacts, aucun audit). Les 8 `DELETE` en 500 de l'issue #96 (missions 496, 1051,
+1068) suivent la même séquence (matériel ajouté sur l'intervention, puis `DELETE` → 500) : même
+cause. Reproduit sur base jetable pour l'instrumentiste, le manager et l'administrateur (intervention
+avec matériel, après soumission, après validation + calcul approuvé + réouverture) ; une
+intervention vide et une ligne de matériel seule passaient.
+
+**Principe (décision utilisateur, 2026-12-04).** L'encodage représente la réalité opératoire
+actuelle ; un calcul financier représente la situation au moment où il a été établi. Un élément mal
+encodé ne devient pas insupprimable parce qu'il a participé à un calcul obsolète ou remplacé.
+
+**Décision.**
+- Supprimer une intervention supprime son matériel, dans la même transaction (sous
+  `MissionEncodingLock`, `If-Match` inchangé). La confirmation de l'interface l'annonce (« le
+  matériel encodé sur cette intervention (N lignes) sera également supprimé »).
+- `financial_calculation_line.mission_intervention_id` / `material_line_id` : **ON DELETE SET NULL**
+  (migration `Version20261204150000`). Montants, quantités, tarif, libellés, firme, règle, politique
+  et présence du délégué, date restent dans les colonnes et le snapshot de la ligne ; l'identifiant
+  d'origine est conservé dans `source_mission_intervention_id` / `source_material_line_id`, et le
+  type d'intervention de rattachement d'un matériel dans `source_intervention_type_id` (statistiques).
+  La migration recopie les valeurs **actuelles** des références (jamais reconstruites depuis le
+  catalogue). Production au 04/12 : snapshots homogènes (281 forfaits, 70 matériels, 96 horaires),
+  seul l'identifiant source manquait.
+- `EncodingDeletionService`, avant toute écriture, sur **tous** les calculs de la mission (relus
+  `FOR UPDATE`, ordre d'id) — 409 avec code stable et message en français, jamais 500 :
+  - facture firme ou relevé instrumentiste reprenant l'élément → `ENCODING_DELETION_FINANCIAL_DOCUMENT` ;
+  - calcul `LOCKED` → `ENCODING_DELETION_FINANCIAL_LOCKED` ;
+  - calcul `APPROVED` non invalidé → `ENCODING_DELETION_FINANCIAL_ACTIVE` (rouvrir d'abord) ;
+  - calcul `CALCULATED` non invalidé (provisoire) → autorisé, le calcul est invalidé dans la même
+    transaction (`encodingReopenedAt`, mécanisme D-148 : plus jamais approuvable ni facturable) ;
+  - `SUPERSEDED`, `CANCELLED`, calcul invalidé → autorisé ;
+  - snapshot incomplet → `ENCODING_DELETION_SNAPSHOT_INCOMPLETE` (jamais complété) ;
+  - demande d'ajout au catalogue, signalement de matériel manquant ou demande d'intervention
+    résolue rattachés → `ENCODING_DELETION_LINKED_REQUESTS` (comportement à décider, non tranché) ;
+  - calcul tenu par une autre transaction → `ENCODING_DELETION_BUSY` ; dépendance inconnue
+    détectée par la base → `ENCODING_DELETION_REFERENCED` (rollback complet).
+  Le changement d'option de choix obligatoire (suppression du matériel incompatible) passe par les
+  mêmes contrôles.
+- `If-Match` revérifié sous le verrou : la version de l'intervention et de chaque ligne de matériel
+  est relue `FOR UPDATE` juste avant la suppression (Doctrine ne contrôle pas `#[ORM\Version]` sur
+  un `DELETE`) — une modification validée entre le contrôle `If-Match` et le verrou de mission, ou
+  une double suppression, répond `409 ENCODING_CONCURRENT_MODIFICATION` (revue finale, 2026-12-05). Les couches existantes refusent déjà plus tôt une mission validée ou
+  financièrement verrouillée (voter, 403) ; ces contrôles en sont la défense en profondeur.
+- Audit : les événements `MISSION_INTERVENTION_REMOVED` / `MISSION_MATERIAL_LINE_REMOVED` du
+  journal d'activité (auteur, date, mission, identifiant ; même transaction) portent `deletion` :
+  snapshot de l'élément, matériel supprimé avec l'intervention, lignes financières historiques
+  concernées (calcul, version, statut, montant), calculs invalidés. Consultable après la disparition
+  de l'entité. Aucune nouvelle valeur d'énumération (rollback compatible).
+- Lectures : `GET /api/financial-calculations/{id}` sert `sourceMissionInterventionId`,
+  `sourceMaterialLineId`, `sourceDeleted` ; statistiques par intervention / matériel et audit des
+  types en jointure externe avec repli sur le snapshot — aucun montant historique ne disparaît ni
+  ne change de groupe.
+
+**Jamais.** Supprimer une ligne de calcul historique ; désactiver une contrainte ; recalculer
+implicitement.
+
+**Concurrence financière (revue finale).** `approve()` et `lock()` décidaient sur l'entité lue en
+début de requête : un calcul provisoire invalidé entre-temps par une suppression pouvait être
+approuvé puis verrouillé (reproduit par test). Ils relisent désormais statut et invalidation sous
+verrou (`SELECT … FOR UPDATE`) dans leur transaction — refus `FinancialCalculationIneligibleException`.
+Ordre inverse (approbation d'abord) : la suppression est refusée (`ENCODING_DELETION_FINANCIAL_ACTIVE`).
+
+**Rollback.** Jamais `down` en production. Testé sur une copie de la production migrée après une
+suppression D-192 : `fb82cd4` seul fonctionne (aucun 500) mais **perd un montant** dans les
+statistiques par intervention (ligne dont la source est supprimée, jointure interne) et, la base ne
+bloquant plus, supprimerait sans contrôle financier un élément référencé par un calcul. Repli
+retenu : **release compatible** `rollback/fb82cd4-d192-compat` (jamais fusionnée) = `fb82cd4` +
+statistiques / audit des types de D-192 + refus 409 de toute suppression d'un élément référencé
+par une ligne de calcul + fichier de migration ; statistiques identiques à D-192 sur la copie.
+`down` (seulement hors production) remet NO ACTION et supprime les colonnes source.
+
+**Tests.** `EncodingDeletionD192Test` (17) : par l'API réelle (encodage, soumission, validation,
+calcul, approbation, réouverture, suppression, revalidation, recalcul) pour les trois rôles ;
+scénario #1151 (doublon PTG + prothèse après calcul approuvé puis invalidé : lignes, montants,
+snapshot et statut historiques identiques, référence libérée, statistiques identiques, nouveau
+calcul sans le doublon) ; calcul provisoire invalidé, calcul remplacé conservé ; refus verrouillé,
+actif, facture, demande liée, `If-Match` périmé ; concurrence (calcul tenu par une autre
+transaction → 409, rien supprimé ; modification validée après le contrôle If-Match → 409 ;
+approbation / verrouillage d'un calcul invalidé entre-temps → refusés) ; rollback
+complet après la suppression du matériel.

@@ -61,6 +61,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use App\Exception\MissionCreatedNotDispatchedException;
 use App\Exception\PrestationConflictException;
+use App\Exception\EncodingDeletionException;
 use App\Exception\MissionReassignmentException;
 use App\Exception\MissionCancellationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -344,6 +345,12 @@ final class ApiExceptionSubscriber implements EventSubscriberInterface
             $extra = $e->getExtra();
         } elseif ($e instanceof MissionCancellationException) {
             // D-182 — annulation refusée par un manager, avec un code stable et son contexte.
+            $status = 409;
+            $code = $e->getErrorCode();
+            $message = $e->getMessage();
+            $extra = $e->getExtra();
+        } elseif ($e instanceof EncodingDeletionException) {
+            // D-192 — suppression d'encodage refusée, code stable et éléments concernés.
             $status = 409;
             $code = $e->getErrorCode();
             $message = $e->getMessage();
