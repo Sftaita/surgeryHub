@@ -17356,7 +17356,11 @@ encodé ne devient pas insupprimable parce qu'il a participé à un calcul obsol
   - calcul tenu par une autre transaction → `ENCODING_DELETION_BUSY` ; dépendance inconnue
     détectée par la base → `ENCODING_DELETION_REFERENCED` (rollback complet).
   Le changement d'option de choix obligatoire (suppression du matériel incompatible) passe par les
-  mêmes contrôles. Les couches existantes refusent déjà plus tôt une mission validée ou
+  mêmes contrôles.
+- `If-Match` revérifié sous le verrou : la version de l'intervention et de chaque ligne de matériel
+  est relue `FOR UPDATE` juste avant la suppression (Doctrine ne contrôle pas `#[ORM\Version]` sur
+  un `DELETE`) — une modification validée entre le contrôle `If-Match` et le verrou de mission, ou
+  une double suppression, répond `409 ENCODING_CONCURRENT_MODIFICATION` (revue finale, 2026-12-05). Les couches existantes refusent déjà plus tôt une mission validée ou
   financièrement verrouillée (voter, 403) ; ces contrôles en sont la défense en profondeur.
 - Audit : les événements `MISSION_INTERVENTION_REMOVED` / `MISSION_MATERIAL_LINE_REMOVED` du
   journal d'activité (auteur, date, mission, identifiant ; même transaction) portent `deletion` :
@@ -17378,10 +17382,11 @@ un calcul, mais sans les contrôles ci-dessus — rollback à limiter dans le te
 ACTION (compatible avec des NULL) et supprime les colonnes source (perte de l'identifiant d'origine
 des lignes déjà libérées : les exporter avant).
 
-**Tests.** `EncodingDeletionD192Test` (15) : par l'API réelle (encodage, soumission, validation,
+**Tests.** `EncodingDeletionD192Test` (16) : par l'API réelle (encodage, soumission, validation,
 calcul, approbation, réouverture, suppression, revalidation, recalcul) pour les trois rôles ;
 scénario #1151 (doublon PTG + prothèse après calcul approuvé puis invalidé : lignes, montants,
 snapshot et statut historiques identiques, référence libérée, statistiques identiques, nouveau
 calcul sans le doublon) ; calcul provisoire invalidé, calcul remplacé conservé ; refus verrouillé,
 actif, facture, demande liée, `If-Match` périmé ; concurrence (calcul tenu par une autre
-transaction → 409, rien supprimé) ; rollback complet après la suppression du matériel.
+transaction → 409, rien supprimé ; modification validée après le contrôle If-Match → 409) ; rollback
+complet après la suppression du matériel.

@@ -5,6 +5,7 @@ namespace App\Service;
 use App\Entity\FinancialCalculation;
 use App\Entity\MaterialLine;
 use App\Entity\MissionIntervention;
+use App\Exception\EncodingConcurrencyException;
 use App\Exception\EncodingDeletionException;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
@@ -50,9 +51,13 @@ final class EncodingDeletionService
     public function deleteIntervention(MissionIntervention $intervention): void
     {
         $interventionId = (int) $intervention->getId();
+        $this->assertUnchanged('mission_intervention', $interventionId, $intervention->getVersion(), EncodingConcurrencyException::SUBJECT_INTERVENTION);
         /** @var MaterialLine[] $lines */
         $lines = $this->em->getRepository(MaterialLine::class)->findBy(['missionIntervention' => $intervention], ['id' => 'ASC']);
         $lineIds = array_map(static fn (MaterialLine $l) => (int) $l->getId(), $lines);
+        foreach ($lines as $line) {
+            $this->assertUnchanged('material_line', (int) $line->getId(), $line->getVersion(), EncodingConcurrencyException::SUBJECT_INTERVENTION);
+        }
 
         $this->assertNoLinkedRequests($interventionId);
         $financial = $this->inspectFinancialReferences([$interventionId], $lineIds);
@@ -100,6 +105,9 @@ final class EncodingDeletionService
         if ($lines === []) {
             return;
         }
+        foreach ($lines as $line) {
+            $this->assertUnchanged('material_line', (int) $line->getId(), $line->getVersion(), EncodingConcurrencyException::SUBJECT_MATERIAL_LINE);
+        }
         $financial = $this->inspectFinancialReferences([], array_map(static fn (MaterialLine $l) => (int) $l->getId(), $lines));
         foreach ($lines as $line) {
             $line->setDeletionAudit([
@@ -121,6 +129,20 @@ final class EncodingDeletionService
             // MissionEncodingLock est annulée en entier — jamais un 500, jamais une suppression partielle.
             throw new EncodingDeletionException(EncodingDeletionException::REFERENCED,
                 "Cet élément est encore référencé par d'autres données : rien n'a été supprimé. Contactez un administrateur si le problème persiste.", [], $e);
+        }
+    }
+
+    /**
+     * D-154 sous le verrou : If-Match est comparé à la version lue en début de requête, AVANT le
+     * verrou de mission ; Doctrine ne revérifie pas #[ORM\Version] lors d'un DELETE. La version est
+     * donc relue ici (lecture courante, FOR UPDATE) : une modification ou une suppression validée
+     * entre-temps → 409, jamais la suppression d'un élément modifié, jamais une double suppression.
+     */
+    private function assertUnchanged(string $table, int $id, int $expectedVersion, string $subject): void
+    {
+        $current = $this->connection()->fetchOne(sprintf('SELECT version FROM %s WHERE id = ? FOR UPDATE', $table), [$id]);
+        if ($current === false || (int) $current !== $expectedVersion) {
+            throw EncodingConcurrencyException::modified($subject);
         }
     }
 

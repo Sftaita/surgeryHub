@@ -550,6 +550,36 @@ final class EncodingDeletionD192Test extends WebTestCase
 
     // ── Concurrence et atomicité ──────────────────────────────────────────────
 
+    public function test_a_modification_committed_after_the_if_match_check_still_refuses_the_deletion(): void
+    {
+        $id = $this->mission();
+        $e = $this->encode1151($id);
+        $service = static::getContainer()->get(\App\Service\EncodingDeletionService::class);
+        $c = $this->em->getConnection();
+
+        foreach (['mission_intervention' => $e['duplicate'], 'material_line' => $e['duplicateLine']['id']] as $table => $rowId) {
+            // Version lue (et comparée à If-Match) en début de requête…
+            $this->em->clear();
+            $intervention = $this->em->find(MissionIntervention::class, $e['duplicate']);
+            $this->em->getRepository(MaterialLine::class)->findBy(['missionIntervention' => $intervention]);
+            // … puis une écriture concurrente est validée avant le verrou (Doctrine ne revérifie pas la version d'un DELETE).
+            $c->executeStatement("UPDATE $table SET version = version + 1 WHERE id = ?", [$rowId]);
+
+            $c->beginTransaction();
+            try {
+                $service->deleteIntervention($intervention);
+                self::fail("suppression acceptée malgré la modification concurrente ($table)");
+            } catch (\App\Exception\EncodingConcurrencyException $ex) {
+                self::assertSame(409, $ex->getStatusCode());
+            } finally {
+                $c->rollBack();
+            }
+            self::assertTrue($this->exists('mission_intervention', $e['duplicate']));
+            self::assertTrue($this->exists('material_line', $e['duplicateLine']['id']));
+        }
+    }
+
+
     public function test_deletion_waits_for_a_concurrent_financial_write_and_gives_up_cleanly(): void
     {
         $id = $this->mission();
