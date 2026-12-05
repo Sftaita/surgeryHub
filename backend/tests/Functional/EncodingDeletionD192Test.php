@@ -550,6 +550,82 @@ final class EncodingDeletionD192Test extends WebTestCase
 
     // ── Concurrence et atomicité ──────────────────────────────────────────────
 
+    /**
+     * Concurrence finance : un calcul provisoire est lu par un approbateur, une suppression D-192
+     * l'invalide et valide sa transaction (autre connexion, autre EntityManager), puis l'approbateur
+     * approuve et verrouille à partir de sa lecture périmée. Le calcul ne doit jamais devenir
+     * approuvé ni verrouillé (donc jamais facturable). Ordre inverse : l'approbation validée
+     * d'abord → la suppression est refusée (calcul actif).
+     */
+    public function test_approval_and_locking_never_revive_a_calculation_invalidated_by_a_concurrent_deletion(): void
+    {
+        $id = $this->mission();
+        $e = $this->encode1151($id);
+        $tm = $this->token($this->manager);
+        $calcId = $this->settle($id, approve: false, reopen: false);
+        $this->ok($this->send($tm, 'POST', "/api/missions/$id/encoding/reopen", ['comment' => 'Correction (test D-192)']), 200, 'réouverture');
+        $c = $this->em->getConnection();
+        $c->executeStatement('UPDATE financial_calculation SET encoding_reopened_at = NULL WHERE id = ?', [$calcId]); // provisoire, non invalidé (état hérité)
+
+        $finance = static::getContainer()->get(\App\Service\FinancialCalculationService::class);
+        $approver = $this->em->find(User::class, $this->manager->getId());
+
+        // 1. L'approbateur lit le calcul : CALCULATED, non obsolète.
+        $this->em->clear();
+        $stale = $this->em->find(FinancialCalculation::class, $calcId);
+        $approver = $this->em->find(User::class, $this->manager->getId());
+        self::assertFalse($stale->isObsolete());
+
+        // 2. La suppression s'exécute et valide sa transaction, ailleurs.
+        $other = new \Doctrine\ORM\EntityManager(DriverManager::getConnection($c->getParams(), $c->getConfiguration()), $this->em->getConfiguration(), $this->em->getEventManager());
+        $mission2 = $other->find(Mission::class, $id);
+        (new \App\Service\MissionEncodingLock($other))->run($mission2, fn () => (new \App\Service\EncodingDeletionService($other))->deleteIntervention($other->find(MissionIntervention::class, $e['duplicate'])));
+        $other->getConnection()->close();
+        self::assertFalse($this->exists('mission_intervention', $e['duplicate']));
+        self::assertNotNull($c->fetchOne('SELECT encoding_reopened_at FROM financial_calculation WHERE id = ?', [$calcId]), 'calcul invalidé par la suppression');
+
+        // 3. L'approbateur poursuit avec sa lecture périmée : approbation puis verrouillage refusés.
+        foreach (['approve', 'lock'] as $action) {
+            try {
+                $finance->{$action}($stale, $approver);
+                $refused = false;
+            } catch (\App\Exception\FinancialCalculationIneligibleException) {
+                $refused = true;
+            }
+            $row = $c->fetchAssociative('SELECT status, encoding_reopened_at FROM financial_calculation WHERE id = ?', [$calcId]);
+            self::assertTrue($refused, "$action accepté sur un calcul invalidé entre-temps");
+            self::assertSame('CALCULATED', $row['status'], "$action : statut inchangé en base");
+            self::assertNotNull($row['encoding_reopened_at']);
+        }
+        // Ni facturable : aucune ligne de facture ne peut le reprendre (calcul ni approuvé ni verrouillé).
+        self::assertSame(0, (int) $c->fetchOne('SELECT COUNT(*) FROM firm_invoice_line fil JOIN financial_calculation_line l ON l.id = fil.financial_calculation_line_id WHERE l.financial_calculation_id = ?', [$calcId]));
+        // Le refus a fermé l'EntityManager (wrapInTransaction) : la requête s'arrête là en production.
+        static::getContainer()->get('doctrine')->resetManager();
+        $this->em = static::getContainer()->get(EntityManagerInterface::class);
+        $c = $this->em->getConnection();
+        $finance = static::getContainer()->get(\App\Service\FinancialCalculationService::class);
+
+        // Ordre inverse : approbation validée d'abord, puis suppression → refus explicite, rien supprimé.
+        $id2 = $this->mission();
+        $e2 = $this->encode1151($id2);
+        $calc2 = $this->settle($id2, approve: false, reopen: false);
+        $this->ok($this->send($tm, 'POST', "/api/missions/$id2/encoding/reopen", ['comment' => 'Correction (test D-192)']), 200, 'réouverture');
+        $c->executeStatement('UPDATE financial_calculation SET encoding_reopened_at = NULL WHERE id = ?', [$calc2]);
+        $this->em->clear();
+        $finance->approve($this->em->find(FinancialCalculation::class, $calc2), $this->em->find(User::class, $this->manager->getId()));
+        $other = new \Doctrine\ORM\EntityManager(DriverManager::getConnection($c->getParams(), $c->getConfiguration()), $this->em->getConfiguration(), $this->em->getEventManager());
+        try {
+            (new \App\Service\MissionEncodingLock($other))->run($other->find(Mission::class, $id2), fn () => (new \App\Service\EncodingDeletionService($other))->deleteIntervention($other->find(MissionIntervention::class, $e2['duplicate'])));
+            self::fail('suppression acceptée alors que le calcul vient d\'être approuvé');
+        } catch (\App\Exception\EncodingDeletionException $ex) {
+            self::assertSame('ENCODING_DELETION_FINANCIAL_ACTIVE', $ex->getErrorCode());
+        } finally {
+            $other->getConnection()->close();
+        }
+        self::assertTrue($this->exists('mission_intervention', $e2['duplicate']));
+    }
+
+
     public function test_a_modification_committed_after_the_if_match_check_still_refuses_the_deletion(): void
     {
         $id = $this->mission();

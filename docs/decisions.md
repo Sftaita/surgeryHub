@@ -17375,18 +17375,27 @@ encodé ne devient pas insupprimable parce qu'il a participé à un calcul obsol
 **Jamais.** Supprimer une ligne de calcul historique ; désactiver une contrainte ; recalculer
 implicitement.
 
-**Rollback.** Code seul (`deploy.sh rollback`) sans `down` : le code précédent ignore les colonnes
-ajoutées (nullables) et ses lectures des lignes financières sont protégées contre une référence
-nulle ; les clés restent en SET NULL (une suppression par l'ancien code ne ferait alors plus 500 sur
-un calcul, mais sans les contrôles ci-dessus — rollback à limiter dans le temps). `down` remet NO
-ACTION (compatible avec des NULL) et supprime les colonnes source (perte de l'identifiant d'origine
-des lignes déjà libérées : les exporter avant).
+**Concurrence financière (revue finale).** `approve()` et `lock()` décidaient sur l'entité lue en
+début de requête : un calcul provisoire invalidé entre-temps par une suppression pouvait être
+approuvé puis verrouillé (reproduit par test). Ils relisent désormais statut et invalidation sous
+verrou (`SELECT … FOR UPDATE`) dans leur transaction — refus `FinancialCalculationIneligibleException`.
+Ordre inverse (approbation d'abord) : la suppression est refusée (`ENCODING_DELETION_FINANCIAL_ACTIVE`).
 
-**Tests.** `EncodingDeletionD192Test` (16) : par l'API réelle (encodage, soumission, validation,
+**Rollback.** Jamais `down` en production. Testé sur une copie de la production migrée après une
+suppression D-192 : `fb82cd4` seul fonctionne (aucun 500) mais **perd un montant** dans les
+statistiques par intervention (ligne dont la source est supprimée, jointure interne) et, la base ne
+bloquant plus, supprimerait sans contrôle financier un élément référencé par un calcul. Repli
+retenu : **release compatible** `rollback/fb82cd4-d192-compat` (jamais fusionnée) = `fb82cd4` +
+statistiques / audit des types de D-192 + refus 409 de toute suppression d'un élément référencé
+par une ligne de calcul + fichier de migration ; statistiques identiques à D-192 sur la copie.
+`down` (seulement hors production) remet NO ACTION et supprime les colonnes source.
+
+**Tests.** `EncodingDeletionD192Test` (17) : par l'API réelle (encodage, soumission, validation,
 calcul, approbation, réouverture, suppression, revalidation, recalcul) pour les trois rôles ;
 scénario #1151 (doublon PTG + prothèse après calcul approuvé puis invalidé : lignes, montants,
 snapshot et statut historiques identiques, référence libérée, statistiques identiques, nouveau
 calcul sans le doublon) ; calcul provisoire invalidé, calcul remplacé conservé ; refus verrouillé,
 actif, facture, demande liée, `If-Match` périmé ; concurrence (calcul tenu par une autre
-transaction → 409, rien supprimé ; modification validée après le contrôle If-Match → 409) ; rollback
+transaction → 409, rien supprimé ; modification validée après le contrôle If-Match → 409 ;
+approbation / verrouillage d'un calcul invalidé entre-temps → refusés) ; rollback
 complet après la suppression du matériel.
