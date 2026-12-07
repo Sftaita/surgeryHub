@@ -275,6 +275,9 @@ final class RoomTakeoverConcurrencyTest extends KernelTestCase
         $surgeonB = $this->makeUser('ROLE_SURGEON', 'Bruno');
         $instrX = $this->makeUser('ROLE_INSTRUMENTIST', 'Xena', EmploymentType::FREELANCER);
         $instrY = $this->makeUser('ROLE_INSTRUMENTIST', 'Yann', EmploymentType::FREELANCER);
+        // D-196 — freelancers are no longer exempted from site affiliation.
+        $this->affiliate($instrX, $site, 'INSTRUMENTIST');
+        $this->affiliate($instrY, $site, 'INSTRUMENTIST');
         $slot = $this->makeReleasedSlot($site, $absentA, (new \DateTimeImmutable('today'))->modify('+22 days'));
 
         $this->takeoverServiceFor($this->em)->takeOver($slot, $surgeonB);

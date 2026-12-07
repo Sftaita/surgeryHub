@@ -2,6 +2,7 @@
 
 namespace App\Tests\Functional;
 
+use App\Tests\Support\AffiliatesInstrumentists;
 use App\Doctrine\Type\BusinessDateTimeImmutableType;
 use App\Entity\Hospital;
 use App\Entity\Mission;
@@ -29,6 +30,7 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
  */
 final class MissionConflictWaiverTest extends WebTestCase
 {
+    use AffiliatesInstrumentists;
     private const PASSWORD = 'Waiver91!';
 
     private EntityManagerInterface $em;
@@ -174,6 +176,7 @@ final class MissionConflictWaiverTest extends WebTestCase
         }
         $this->em->persist($m);
         $this->em->flush();
+        $this->affiliateToSite($this->em, $instrumentist, $site); // D-196
         $this->createdMissionIds[] = $m->getId();
         return $m;
     }

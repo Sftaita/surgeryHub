@@ -195,28 +195,19 @@ final class MissionEligibilityServiceTest extends TestCase
      * (D-057). Without this, a freelancer without a formal SiteMembership row could never
      * claim any OPEN pool mission — defeating the point of being freelance.
      */
-    public function test_evaluate_freelancer_bypasses_site_membership_check(): void
+    /** D-196 (B01-5) — a freelancer is no longer exempted: same membership query, same refusal. */
+    public function test_evaluate_freelancer_without_membership_is_ineligible(): void
     {
         $mission   = $this->makeMission();
         $candidate = $this->makeUser();
         $candidate->setEmploymentType(\App\Enum\EmploymentType::FREELANCER);
 
-        // Only 2 DQL queries expected (absence, conflict) — the membership query (Q1) is skipped.
-        $call = 0;
-        $this->em->method('createQuery')
-            ->willReturnCallback(function () use (&$call): Query {
-                $call++;
-                $q = $this->createMock(Query::class);
-                $q->method('setParameter')->willReturnSelf();
-                $q->method('getSingleScalarResult')->willReturn(0);
-                return $q;
-            });
+        $this->setupEvaluateQueries(memberCount: 0, absenceCount: 0, conflictCount: 0);
 
         $result = $this->service->evaluate($mission, $candidate);
 
-        $this->assertTrue($result->eligible);
-        $this->assertNotContains(EligibilityReason::NO_SITE_MEMBERSHIP, $result->reasons);
-        $this->assertSame(2, $call, 'freelancer must skip the site-membership query entirely');
+        $this->assertFalse($result->eligible);
+        $this->assertContains(EligibilityReason::NO_SITE_MEMBERSHIP, $result->reasons);
     }
 
     public function test_evaluate_non_freelancer_without_membership_still_ineligible(): void
@@ -338,7 +329,7 @@ final class MissionEligibilityServiceTest extends TestCase
                 $q = $this->createMock(Query::class);
                 $q->method('setParameter')->willReturnSelf();
                 $q->method('getResult')->willReturn(match ($callCount) {
-                    1 => [$eligible, $absent],  // Q1: candidates
+                    1 => self::memberRows($eligible, $absent),  // Q1: candidates (D-196: with membership)
                     2 => [$absence],             // Q2: absences
                     3 => [],                     // Q3: no conflicts
                     default => [],
@@ -376,7 +367,7 @@ final class MissionEligibilityServiceTest extends TestCase
                 $q = $this->createMock(Query::class);
                 $q->method('setParameter')->willReturnSelf();
                 $q->method('getResult')->willReturn(match ($callCount) {
-                    1 => [$inactive],
+                    1 => self::memberRows($inactive),
                     default => [],
                 });
                 return $q;
@@ -409,7 +400,7 @@ final class MissionEligibilityServiceTest extends TestCase
                 $q = $this->createMock(Query::class);
                 $q->method('setParameter')->willReturnSelf();
                 $q->method('getResult')->willReturn(match ($callCount) {
-                    1 => [$sophie],
+                    1 => self::memberRows($sophie),
                     2 => [$absence],
                     default => [],
                 });
@@ -439,7 +430,7 @@ final class MissionEligibilityServiceTest extends TestCase
                 $q = $this->createMock(Query::class);
                 $q->method('setParameter')->willReturnSelf();
                 $q->method('getResult')->willReturn(match ($callCount) {
-                    1 => [$candidate],
+                    1 => self::memberRows($candidate),
                     3 => [$conflict],
                     default => [],
                 });
@@ -450,6 +441,40 @@ final class MissionEligibilityServiceTest extends TestCase
 
         $this->assertCount(1, $results);
         $this->assertSame($conflict, $results[0]->conflictingMission);
+    }
+
+    /**
+     * D-196 (B01-5) — a non-affiliated instrumentist (here a FREELANCER: no exemption any more)
+     * is listed, greyed with NO_SITE_MEMBERSHIP, blocking under every policy — never hidden.
+     */
+    public function test_evaluate_all_candidates_lists_a_non_affiliated_freelancer_with_no_site_membership(): void
+    {
+        $mission    = $this->makeMission(site: $this->makeSite());
+        $freelancer = $this->makeUser();
+        $freelancer->setEmploymentType(\App\Enum\EmploymentType::FREELANCER);
+
+        $callCount = 0;
+        $this->em->method('createQuery')
+            ->willReturnCallback(function () use (&$callCount, $freelancer): Query {
+                $callCount++;
+                $q = $this->createMock(Query::class);
+                $q->method('setParameter')->willReturnSelf();
+                $q->method('getResult')->willReturn($callCount === 1 ? [['user' => $freelancer, 'membershipId' => null]] : []);
+                return $q;
+            });
+
+        $results = $this->service->evaluateAllCandidates($mission);
+
+        $this->assertCount(1, $results);
+        $this->assertSame([EligibilityReason::NO_SITE_MEMBERSHIP], $results[0]->reasons);
+        $this->assertFalse($results[0]->selectableUnder(\App\Enum\EligibilityEnforcementPolicy::STRICT_ASSIGNMENT));
+        $this->assertFalse($results[0]->selectableUnder(\App\Enum\EligibilityEnforcementPolicy::PLANNING_MODIFICATION));
+    }
+
+    /** @return list<array{user: User, membershipId: int}> evaluateAllCandidates() Q1 rows of site members */
+    private static function memberRows(User ...$users): array
+    {
+        return array_map(static fn (User $u) => ['user' => $u, 'membershipId' => 1], $users);
     }
 
     public function test_evaluate_all_candidates_returns_empty_when_no_site(): void
@@ -479,7 +504,7 @@ final class MissionEligibilityServiceTest extends TestCase
                 $q = $this->createMock(Query::class);
                 $q->method('setParameter')->willReturnSelf();
                 // Q1 must return at least one candidate so Q2 and Q3 are executed
-                $q->method('getResult')->willReturn($queryCount === 1 ? [$candidate] : []);
+                $q->method('getResult')->willReturn($queryCount === 1 ? self::memberRows($candidate) : []);
                 return $q;
             });
 
@@ -611,7 +636,8 @@ final class MissionEligibilityServiceTest extends TestCase
         );
     }
 
-    public function test_find_eligible_by_mission_freelancer_without_membership_is_included(): void
+    /** D-196 (B01-5) — a freelancer without membership is never solicited for the pool any more. */
+    public function test_find_eligible_by_mission_freelancer_without_membership_is_excluded(): void
     {
         $site       = $this->makeSite();
         $mission    = $this->makeMission(site: $site);
@@ -625,7 +651,7 @@ final class MissionEligibilityServiceTest extends TestCase
                 $q = $this->createMock(Query::class);
                 $q->method('setParameter')->willReturnSelf();
                 $q->method('getResult')->willReturn(match ($callCount) {
-                    // Q1: freelancer row with siteId = null — no matching membership.
+                    // Q1 (JOIN on the membership): a row without a site never makes her eligible.
                     1 => [['user' => $freelancer, 'siteId' => null]],
                     2 => [],
                     3 => [],
@@ -636,7 +662,7 @@ final class MissionEligibilityServiceTest extends TestCase
 
         $result = $this->service->findEligibleByMission([$mission]);
 
-        $this->assertContains($freelancer, $result[$mission->getId()]);
+        $this->assertNotContains($freelancer, $result[$mission->getId()]);
     }
 
     public function test_find_eligible_by_mission_isolates_candidates_per_mission(): void
@@ -684,25 +710,24 @@ final class MissionEligibilityServiceTest extends TestCase
 
     // ── evaluateForReassignment() — D-101, single canonical source of truth ────
     //
-    // Only 2 queries (absence, conflict) — unlike evaluate()'s 3 — since
-    // NO_SITE_MEMBERSHIP is deliberately NOT checked here (see the method's own
-    // docblock): a manager assign/reassign has never required formal site affiliation
-    // in this codebase, only claim() self-service does.
+    // D-196 — 3 queries like evaluate(): membership (now required of everyone, managers'
+    // assignments included — amends D-101), absence, conflict.
 
-    /** Set up em->createQuery for evaluateForReassignment() calls: Q1 = absence, Q2 = conflict. */
-    private function setupReassignmentQueries(int $absenceCount, int $conflictCount): void
+    /** Set up em->createQuery for evaluateForReassignment() calls: Q1 = membership, Q2 = absence, Q3 = conflict. */
+    private function setupReassignmentQueries(int $absenceCount, int $conflictCount, int $memberCount = 1): void
     {
         $call = 0;
         $this->em->method('createQuery')
-            ->willReturnCallback(function () use (&$call, $absenceCount, $conflictCount): Query {
+            ->willReturnCallback(function () use (&$call, $absenceCount, $conflictCount, $memberCount): Query {
                 $call++;
                 $q = $this->createMock(Query::class);
                 $q->method('setParameter')->willReturnSelf();
                 $q->method('getSingleScalarResult')->willReturn(match ($call) {
-                    1 => $absenceCount,
+                    1 => $memberCount,
+                    2 => $absenceCount,
                     default => 0,
                 });
-                $q->method('getResult')->willReturn($call === 2 ? $this->conflictRows($conflictCount) : []);
+                $q->method('getResult')->willReturn($call === 3 ? $this->conflictRows($conflictCount) : []);
                 return $q;
             });
     }
@@ -766,36 +791,52 @@ final class MissionEligibilityServiceTest extends TestCase
     }
 
     /**
-     * Explicit regression: confirms the deliberate scope boundary decided for this lot —
-     * a manager assign/reassign is never blocked for lack of site affiliation, even when
-     * the candidate genuinely has none (unlike evaluate()/claim(), see the method's own
-     * docblock). This is a documented, intentional carve-out — not an oversight.
+     * D-196 (B01-5) — the carve-out of D-101 is gone: a manager's assignment of a
+     * non-affiliated instrumentist (employee or freelancer alike) is refused.
      */
-    public function test_evaluate_for_reassignment_never_checks_site_membership(): void
+    public function test_evaluate_for_reassignment_requires_site_membership_of_everyone(): void
     {
-        $mission   = $this->makeMission(status: MissionStatus::ASSIGNED);
-        $candidate = $this->makeUser();
-        $candidate->setEmploymentType(\App\Enum\EmploymentType::EMPLOYEE);
+        foreach ([\App\Enum\EmploymentType::EMPLOYEE, \App\Enum\EmploymentType::FREELANCER] as $type) {
+            $this->setUp();
+            $mission   = $this->makeMission(status: MissionStatus::ASSIGNED);
+            $candidate = $this->makeUser();
+            $candidate->setEmploymentType($type);
 
-        // No SiteMembership query configured at all — if evaluateForReassignment() ever
-        // queried it, the unconfigured mock would return null, and (int) null === 0 would
-        // silently look like "eligible" here too, defeating the point of this test. Assert
-        // directly on the query count instead: exactly 2 DQL (absence, conflict), never 3.
+            $this->setupReassignmentQueries(absenceCount: 0, conflictCount: 0, memberCount: 0);
+
+            $result = $this->service->evaluateForReassignment($mission, $candidate);
+
+            $this->assertSame([EligibilityReason::NO_SITE_MEMBERSHIP], $result->reasons, $type->value);
+        }
+    }
+
+    /**
+     * D-196 (B01-1) — an administrative correction of a mission already over is never blocked
+     * retroactively by today's affiliations: no membership query for it at all.
+     */
+    public function test_evaluate_for_reassignment_does_not_apply_membership_to_a_mission_already_over(): void
+    {
+        $mission = $this->makeMission(status: MissionStatus::VALIDATED);
+        $mission->setStartAt(new \DateTimeImmutable('2026-05-10 08:00:00')); // clock: 2026-06-01
+        $mission->setEndAt(new \DateTimeImmutable('2026-05-10 13:00:00'));
+        $candidate = $this->makeUser();
+
         $queryCount = 0;
         $this->em->method('createQuery')
             ->willReturnCallback(function (string $dql) use (&$queryCount): Query {
                 $queryCount++;
-                self::assertStringNotContainsString('SiteMembership', $dql, 'evaluateForReassignment() must never query SiteMembership');
+                self::assertStringNotContainsString('SiteMembership', $dql);
                 $q = $this->createMock(Query::class);
                 $q->method('setParameter')->willReturnSelf();
                 $q->method('getSingleScalarResult')->willReturn(0);
+                $q->method('getResult')->willReturn([]);
                 return $q;
             });
 
         $result = $this->service->evaluateForReassignment($mission, $candidate);
 
         $this->assertTrue($result->eligible);
-        $this->assertSame(2, $queryCount, 'evaluateForReassignment() must run exactly 2 DQL queries (absence, conflict) — never a site-membership check');
+        $this->assertSame(2, $queryCount, 'absence + conflict only');
     }
 
     public function test_evaluate_for_reassignment_inactive_candidate_returns_inactive_reason(): void
@@ -837,18 +878,19 @@ final class MissionEligibilityServiceTest extends TestCase
             ->willReturnCallback(function (string $dql) use (&$excludedId, $mission): Query {
                 $q = $this->createMock(Query::class);
                 $q->method('setParameter')->willReturnCallback(function (string $name, $value) use (&$excludedId, $q) {
-                    if ($name === 'missionId') {
+                    if ($name === 'excluded') {
                         $excludedId = $value;
                     }
                     return $q;
                 });
-                $q->method('getSingleScalarResult')->willReturn(0);
+                $q->method('getSingleScalarResult')->willReturn(1);
+                $q->method('getResult')->willReturn([]);
                 return $q;
             });
 
         $this->service->evaluateForReassignment($mission, $instrumentist);
 
-        $this->assertSame($mission->getId(), $excludedId, 'a mission must never conflict against itself');
+        $this->assertSame([$mission->getId()], $excludedId, 'a mission must never conflict against itself');
     }
 
     // ── EligibilityResult::selectableUnder() — D-102 (Lot 2) ────────────────────
@@ -1012,7 +1054,8 @@ final class MissionEligibilityServiceTest extends TestCase
         $this->assertContains(EligibilityReason::NO_SITE_MEMBERSHIP, $results[0]->reasons);
     }
 
-    public function test_evaluate_roster_freelancer_bypasses_site_membership(): void
+    /** D-196 (B01-5) — no freelancer exemption in the roster either. */
+    public function test_evaluate_roster_freelancer_without_membership_is_flagged(): void
     {
         $site      = $this->makeSite();
         $candidate = $this->makeUser();
@@ -1027,8 +1070,8 @@ final class MissionEligibilityServiceTest extends TestCase
         );
 
         $this->assertCount(1, $results);
-        $this->assertTrue($results[0]->eligible);
-        $this->assertNotContains(EligibilityReason::NO_SITE_MEMBERSHIP, $results[0]->reasons);
+        $this->assertFalse($results[0]->eligible);
+        $this->assertSame([EligibilityReason::NO_SITE_MEMBERSHIP], $results[0]->reasons);
     }
 
     public function test_evaluate_roster_no_site_given_skips_membership_check(): void
@@ -1076,7 +1119,7 @@ final class MissionEligibilityServiceTest extends TestCase
             ->willReturnCallback(function (string $dql) use (&$excludedId, $candidate): Query {
                 $q = $this->createMock(Query::class);
                 $q->method('setParameter')->willReturnCallback(function (string $name, $value) use (&$excludedId, $q) {
-                    if ($name === 'missionId') {
+                    if ($name === 'excluded') {
                         $excludedId = $value;
                     }
                     return $q;
@@ -1092,6 +1135,6 @@ final class MissionEligibilityServiceTest extends TestCase
             42,
         );
 
-        $this->assertSame(42, $excludedId);
+        $this->assertSame([42], $excludedId);
     }
 }

@@ -222,6 +222,8 @@ class InstrumentistMissionSyncServiceTest extends TestCase
         $site = $this->makeSite();
         $surgeon = $this->makeUser(10, ['ROLE_SURGEON']);
         $me = $this->makeUser(20, ['ROLE_INSTRUMENTIST'], EmploymentType::FREELANCER);
+        // D-196 (B01-5) — claimable only on a site she is affiliated to (freelancer included).
+        $me->addSiteMembership((new \App\Entity\SiteMembership())->setUser($me)->setSite($site)->setSiteRole('INSTRUMENTIST'));
 
         $offer = $this->addPoolPublication(
             $this->makeMission(103, MissionStatus::OPEN, $site, $surgeon)

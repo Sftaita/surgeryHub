@@ -35,6 +35,10 @@ final class MissionPostDeployServiceTest extends TestCase
     protected function setUp(): void
     {
         $this->em                 = $this->createMock(EntityManagerInterface::class);
+        // D-196 — mutations run inside their transaction (InstrumentistScheduleLock / guard).
+        $connection = $this->createMock(\Doctrine\DBAL\Connection::class);
+        $connection->method('isTransactionActive')->willReturn(true);
+        $this->em->method('getConnection')->willReturn($connection);
         $this->bus                = $this->createMock(MessageBusInterface::class);
         $this->audit              = $this->createMock(AuditService::class);
         $this->eligibilityService = $this->createMock(MissionEligibilityService::class);
@@ -854,8 +858,10 @@ final class MissionPostDeployServiceTest extends TestCase
 
         $this->service->claim($mission, $actor);
 
-        $this->assertSame(['evaluate', 'lock'], $callOrder,
-            'Eligibility must be checked before acquiring the pessimistic lock.'
+        // D-196 — a fast pre-check before any lock, then the AUTHORITATIVE check re-read under
+        // the instrumentist's schedule lock, inside the claim's transaction.
+        $this->assertSame(['evaluate', 'lock', 'evaluate'], $callOrder,
+            'Eligibility is pre-checked before the lock and re-checked under it, in the transaction.'
         );
     }
 

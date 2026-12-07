@@ -2,6 +2,7 @@
 
 namespace App\Tests\Functional;
 
+use App\Tests\Support\AffiliatesInstrumentists;
 use App\Doctrine\Type\BusinessDateTimeImmutableType;
 use App\Entity\AuditEvent;
 use App\Entity\Hospital;
@@ -29,6 +30,7 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
  */
 final class PlanningCrossSiteConflictTest extends WebTestCase
 {
+    use AffiliatesInstrumentists;
     private const PASSWORD = 'Conflict91!';
 
     private EntityManagerInterface $em;
@@ -187,6 +189,7 @@ final class PlanningCrossSiteConflictTest extends WebTestCase
         }
         $this->em->persist($m);
         $this->em->flush();
+        $this->affiliateToSite($this->em, $instrumentist, $site); // D-196
         $this->createdMissionIds[] = $m->getId();
         return $m;
     }

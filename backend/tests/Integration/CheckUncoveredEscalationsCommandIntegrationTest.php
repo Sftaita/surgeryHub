@@ -2,6 +2,7 @@
 
 namespace App\Tests\Integration;
 
+use App\Tests\Support\AffiliatesInstrumentists;
 use App\Command\CheckUncoveredEscalationsCommand;
 use App\Entity\AuditEvent;
 use App\Entity\Hospital;
@@ -28,6 +29,7 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
  */
 final class CheckUncoveredEscalationsCommandIntegrationTest extends KernelTestCase
 {
+    use AffiliatesInstrumentists;
     use \App\Tests\Support\PurgesNotificationTraces;
 
     private const TZ = 'Europe/Brussels';
@@ -101,6 +103,7 @@ final class CheckUncoveredEscalationsCommandIntegrationTest extends KernelTestCa
         $this->em->persist($h);
         $this->em->flush();
         $this->createdIds['sites'][] = $h->getId();
+        $this->trackSiteForAffiliation($this->em, $h); // D-196
         return $h;
     }
 
@@ -115,6 +118,7 @@ final class CheckUncoveredEscalationsCommandIntegrationTest extends KernelTestCa
         $this->em->persist($u);
         $this->em->flush();
         $this->createdIds['users'][] = $u->getId();
+        $this->trackInstrumentistForAffiliation($this->em, $u); // D-196
         return $u;
     }
 

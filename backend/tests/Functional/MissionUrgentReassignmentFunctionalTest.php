@@ -2,6 +2,7 @@
 
 namespace App\Tests\Functional;
 
+use App\Tests\Support\AffiliatesInstrumentists;
 use App\Entity\Absence;
 use App\Entity\AuditEvent;
 use App\Entity\Hospital;
@@ -48,6 +49,7 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
  */
 final class MissionUrgentReassignmentFunctionalTest extends WebTestCase
 {
+    use AffiliatesInstrumentists;
     use ClockSensitiveTrait;
 
     private const PASSWORD = 'Reassign181!';
@@ -79,6 +81,10 @@ final class MissionUrgentReassignmentFunctionalTest extends WebTestCase
         $this->jean = $this->user('ROLE_INSTRUMENTIST', 'Jean', 'Martin');
         $this->lea = $this->user('ROLE_INSTRUMENTIST', 'Léa', 'Petit');
         $this->em->flush();
+        // D-196 — instrumentists work only on sites they are affiliated to (managers' assignments too).
+        foreach ([$this->ole, $this->jean, $this->lea] as $instrumentist) {
+            $this->affiliateToSite($this->em, $instrumentist, $this->site);
+        }
         $this->token = $this->login($this->manager);
         $this->transport()->reset();
     }
@@ -286,7 +292,7 @@ final class MissionUrgentReassignmentFunctionalTest extends WebTestCase
 
     public function test_5_an_absent_instrumentist_is_refused(): void
     {
-        $this->em->persist((new SiteMembership())->setUser($this->jean)->setSite($this->site)->setSiteRole('INSTRUMENTIST'));
+        $this->affiliateToSite($this->em, $this->jean, $this->site); // already affiliated in setUp (D-196)
         $m = $this->mission($this->ole, day: '2026-11-20');
         $absence = (new Absence())->setUser($this->jean)->setCreatedBy($this->manager)
             ->setDateStart(new \DateTimeImmutable('2026-11-20'))->setDateEnd(new \DateTimeImmutable('2026-11-20'));

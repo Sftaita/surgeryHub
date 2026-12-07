@@ -119,7 +119,9 @@ final class MissionDispatchFunctionalTest extends WebTestCase
         self::assertTrue($byId[$salve->getId()]['selectable']);
         self::assertFalse($byId[$absent->getId()]['selectable'], 'Shown but disabled, with the backend reason');
         self::assertContains('ABSENT', $byId[$absent->getId()]['reasons']);
-        self::assertArrayNotHasKey($elsewhere->getId(), $byId, 'Only instrumentists of the mission site');
+        // D-196 — an instrumentist of another site is listed greyed, never selectable.
+        self::assertFalse($byId[$elsewhere->getId()]['selectable']);
+        self::assertSame(['NO_SITE_MEMBERSHIP'], $byId[$elsewhere->getId()]['reasons']);
     }
 
     // ── Nominative request (TARGETED) ────────────────────────────────────────

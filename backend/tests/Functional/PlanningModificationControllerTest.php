@@ -2,6 +2,7 @@
 
 namespace App\Tests\Functional;
 
+use App\Tests\Support\AffiliatesInstrumentists;
 use App\Doctrine\Type\BusinessDateTimeImmutableType;
 use App\Entity\Absence;
 use App\Entity\AuditEvent;
@@ -36,6 +37,7 @@ use Symfony\Component\Clock\Test\ClockSensitiveTrait;
  */
 final class PlanningModificationControllerTest extends WebTestCase
 {
+    use AffiliatesInstrumentists;
     // D-151 — "now" is frozen just before the fixture dates: a started mission is no
     // longer claimable (MISSION_ALREADY_STARTED), so the fixtures must stay in the future.
     use ClockSensitiveTrait;
@@ -171,6 +173,7 @@ final class PlanningModificationControllerTest extends WebTestCase
         $this->em->persist($u);
         $this->em->flush();
         $this->createdUserIds[] = $u->getId();
+        $this->trackInstrumentistForAffiliation($this->em, $u); // D-196
         return $u;
     }
 
@@ -192,6 +195,7 @@ final class PlanningModificationControllerTest extends WebTestCase
         $this->em->persist($h);
         $this->em->flush();
         $this->createdSiteIds[] = $h->getId();
+        $this->trackSiteForAffiliation($this->em, $h); // D-196
         return $h;
     }
 
@@ -233,6 +237,7 @@ final class PlanningModificationControllerTest extends WebTestCase
         }
         $this->em->persist($m);
         $this->em->flush();
+        $this->affiliateToSite($this->em, $instrumentist, $site); // D-196
         $this->createdMissionIds[] = $m->getId();
         return $m;
     }

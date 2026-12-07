@@ -317,20 +317,20 @@ final class MissionEligibilityServiceFindEligibleTest extends KernelTestCase
         self::assertNotContains($candidate->getId(), array_map(fn (User $u) => $u->getId(), $result[$busySlot->getId()]));
     }
 
-    public function test_freelancer_without_site_membership_is_eligible(): void
+    public function test_freelancer_without_site_membership_is_not_eligible(): void
     {
-        // RC1-E fix: the candidate pool must match evaluate()'s — a FREELANCER
-        // bypasses the SiteMembership requirement entirely (D-057 single source of truth).
+        // D-196 (B01-5) — no FREELANCER exemption any more: the pool is the affiliated
+        // instrumentists of the mission's site, whatever their employment type.
         $site       = $this->makeSite();
         $surgeon    = $this->makeSurgeon();
         $freelancer = $this->makeInstrumentist(employmentType: EmploymentType::FREELANCER);
-        // No SiteMembership created for the freelancer — must still be eligible.
+        // No SiteMembership created for the freelancer — never solicited.
         $mission = $this->makeOpenMission($site, $surgeon, $surgeon);
 
         $result = $this->service()->findEligibleByMission([$mission]);
 
         $ids = array_map(fn (User $u) => $u->getId(), $result[$mission->getId()]);
-        self::assertContains($freelancer->getId(), $ids);
+        self::assertNotContains($freelancer->getId(), $ids);
     }
 
     public function test_freelancer_with_site_membership_is_still_eligible_and_not_duplicated(): void
@@ -379,13 +379,14 @@ final class MissionEligibilityServiceFindEligibleTest extends KernelTestCase
         self::assertNotContains($freelancer->getId(), $ids);
     }
 
-    public function test_freelancer_is_eligible_at_multiple_sites_simultaneously(): void
+    /** D-196 — without any membership, a freelancer is eligible nowhere. */
+    public function test_freelancer_without_membership_is_eligible_at_no_site(): void
     {
         $siteA      = $this->makeSite();
         $siteB      = $this->makeSite();
         $surgeon    = $this->makeSurgeon();
         $freelancer = $this->makeInstrumentist(employmentType: EmploymentType::FREELANCER);
-        // No membership anywhere — still eligible at both sites, non-overlapping times.
+        // No membership anywhere — eligible at neither site.
         $missionA = $this->makeOpenMission($siteA, $surgeon, $surgeon, '2026-09-01 08:00:00', '2026-09-01 13:00:00');
         $missionB = $this->makeOpenMission($siteB, $surgeon, $surgeon, '2026-09-02 08:00:00', '2026-09-02 13:00:00');
 
@@ -393,8 +394,8 @@ final class MissionEligibilityServiceFindEligibleTest extends KernelTestCase
 
         $idsA = array_map(fn (User $u) => $u->getId(), $result[$missionA->getId()]);
         $idsB = array_map(fn (User $u) => $u->getId(), $result[$missionB->getId()]);
-        self::assertContains($freelancer->getId(), $idsA);
-        self::assertContains($freelancer->getId(), $idsB);
+        self::assertNotContains($freelancer->getId(), $idsA);
+        self::assertNotContains($freelancer->getId(), $idsB);
     }
 
     public function test_employee_with_membership_at_one_site_is_not_eligible_at_another(): void
