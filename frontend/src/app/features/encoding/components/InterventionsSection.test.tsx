@@ -952,3 +952,94 @@ describe("InterventionsSection — écrasements concurrents (D-154)", () => {
     );
   });
 });
+
+describe("InterventionsSection — présence du délégué dans l'en-tête des cartes (D-193)", () => {
+  const ARTHREX = { id: 10, name: "Arthrex" };
+  const LCA = { id: 1, code: "LCA", label: "Ligamentoplastie LCA" };
+  const PTG = { id: 2, code: "PTG", label: "Prothèse totale de genou" };
+  const card = (label: string) => screen.getByText(label, { selector: "button *" }).closest("button") as HTMLElement;
+  const pillOf = (label: string) => within(card(label)).queryByTestId("representative-presence");
+
+  function fixtures(): MissionEncodingEntry[] {
+    return [
+      makeInterventionEntry({ id: 1, orderIndex: 0, label: "LCA Arthrex", interventionType: LCA, firm: ARTHREX, representativePresent: true, representativePresenceState: "PRESENT", version: 1 }),
+      makeInterventionEntry({ id: 2, orderIndex: 1, label: "PTG Medacta", interventionType: PTG, firm: { id: 11, name: "Medacta" }, representativePresent: false, representativePresenceState: "ABSENT", version: 1 }),
+      makeInterventionEntry({ id: 3, orderIndex: 2, label: "PTG Medacta (inconnu)", interventionType: PTG, firm: { id: 11, name: "Medacta" }, representativePresent: null, representativePresenceState: "UNKNOWN", version: 1 }),
+      makeInterventionEntry({ id: 4, orderIndex: 3, label: "PTG Smith & Nephew", interventionType: PTG, firm: { id: 12, name: "Smith & Nephew" }, representativePresent: null, representativePresenceState: "NOT_APPLICABLE", version: 1 }),
+    ];
+  }
+
+  it("affiche les quatre états servis par le backend, sans jamais lire NULL comme une absence", async () => {
+    renderSection(fixtures());
+    await screen.findByText("LCA Arthrex");
+
+    expect(pillOf("LCA Arthrex")).toHaveTextContent("Délégué présent");
+    expect(pillOf("PTG Medacta")).toHaveTextContent("Délégué absent");
+    expect(pillOf("PTG Medacta (inconnu)")).toHaveTextContent("Délégué non renseigné");
+    expect(pillOf("PTG Smith & Nephew")).toHaveTextContent("Délégué non applicable");
+    expect(pillOf("PTG Medacta (inconnu)")).toHaveAttribute("data-state", "UNKNOWN");
+    expect(screen.getAllByTestId("representative-presence").filter((p) => p.textContent === "Délégué absent")).toHaveLength(1);
+  });
+
+  it("visible carte repliée comme dépliée", async () => {
+    const user = userEvent.setup();
+    renderSection(fixtures());
+    await screen.findByText("LCA Arthrex");
+
+    const header = card("PTG Smith & Nephew");
+    const initiallyOpen = header.getAttribute("aria-expanded") === "true";
+    expect(pillOf("PTG Smith & Nephew")).toHaveTextContent("Délégué non applicable");
+    await user.click(header);
+    expect(card("PTG Smith & Nephew")).toHaveAttribute("aria-expanded", String(!initiallyOpen));
+    expect(pillOf("PTG Smith & Nephew")).toHaveTextContent("Délégué non applicable");
+    await user.click(card("PTG Smith & Nephew"));
+    expect(card("PTG Smith & Nephew")).toHaveAttribute("aria-expanded", String(initiallyOpen));
+    expect(pillOf("PTG Smith & Nephew")).toHaveTextContent("Délégué non applicable");
+  });
+
+  it("une donnée enregistrée sur une prestation sans question reste lisible, sans changer l'état", async () => {
+    renderSection([makeInterventionEntry({ id: 5, label: "PTH Zimmer", firm: { id: 13, name: "Zimmer Biomet" }, representativePresent: true, representativePresenceState: "NOT_APPLICABLE" })]);
+    await screen.findByText("PTH Zimmer");
+    const pill = pillOf("PTH Zimmer")!;
+    expect(pill).toHaveTextContent("Délégué non applicable");
+    expect(pill).toHaveAttribute("title", expect.stringContaining("réponse enregistrée : délégué présent, sans effet"));
+  });
+
+  it("aucun indicateur sans état servi (entrée optimiste) ni sur une demande hors catalogue", async () => {
+    renderSection([makeInterventionEntry({ id: 6, label: "Sans état", representativePresent: false }), makeDraftEntry({ label: "Demande LCL" })]);
+    await screen.findByText("Sans état");
+    expect(screen.queryByTestId("representative-presence")).not.toBeInTheDocument();
+  });
+
+  it("se met à jour immédiatement après « Modifier l'intervention »", async () => {
+    const user = userEvent.setup();
+    renderSection([makeInterventionEntry({ id: 1, label: "LCA Arthrex", interventionType: { id: 1, code: "GEN01", label: "LCA Arthrex" }, firm: ARTHREX, representativePresent: true, representativePresenceState: "PRESENT", version: 3 })]);
+    apiGetMock.mockImplementation(((base) => (url: string) =>
+      url.includes("/firms/10/service-offerings")
+        ? Promise.resolve({ data: [{ id: 501, interventionType: CATALOG.interventionTypes[0], active: true, representativePresenceRelevant: true }] })
+        : base(url))(apiGetMock.getMockImplementation()!));
+    // Le faux serveur applique la modification et recalcule l'état comme le backend (prestation pertinente).
+    apiPatchMock.mockImplementation((url: string, body: any) => {
+      const m = url.match(/\/interventions\/(\d+)$/);
+      if (m) {
+        serverEntries = serverEntries.map((e) => e.kind === "INTERVENTION" && e.id === Number(m[1])
+          ? { ...e, representativePresent: body.representativePresent, representativePresenceState: body.representativePresent === true ? "PRESENT" : body.representativePresent === false ? "ABSENT" : "UNKNOWN", version: (e.version ?? 0) + 1 }
+          : e);
+      }
+      return Promise.resolve({ data: undefined });
+    });
+
+    await screen.findByText("LCA Arthrex", { selector: "button *" });
+    expect(pillOf("LCA Arthrex")).toHaveTextContent("Délégué présent");
+    if (card("LCA Arthrex").getAttribute("aria-expanded") !== "true") await user.click(card("LCA Arthrex"));
+    await user.click(screen.getByRole("button", { name: "Modifier l'intervention" }));
+    await screen.findByText("Un délégué de Arthrex était-il présent ?");
+    await user.click(screen.getByRole("button", { name: "Non" }));
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+
+    await waitFor(() => expect(apiPatchMock).toHaveBeenCalledWith(
+      `/api/missions/${MISSION_ID}/interventions/1`, expect.objectContaining({ representativePresent: false }), { headers: { "If-Match": '"3"' } },
+    ));
+    await waitFor(() => expect(pillOf("LCA Arthrex")).toHaveTextContent("Délégué absent"));
+  });
+});

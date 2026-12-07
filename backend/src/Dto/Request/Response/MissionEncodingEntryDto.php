@@ -71,5 +71,11 @@ final class MissionEncodingEntryDto
          * adresse chaque modification à la mission de l'élément, jamais à une autre.
          */
         public readonly ?int $missionId = null,
+        /**
+         * D-193 — état de la présence du délégué calculé par le backend (donnée enregistrée ×
+         * politique de la prestation) : PRESENT, ABSENT, UNKNOWN (pertinente mais non renseignée,
+         * jamais une absence) ou NOT_APPLICABLE. null pour kind=DRAFT. Voir RepresentativePresenceState.
+         */
+        public readonly ?string $representativePresenceState = null,
     ) {}
 }

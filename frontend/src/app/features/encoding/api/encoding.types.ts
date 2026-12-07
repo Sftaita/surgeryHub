@@ -3,6 +3,7 @@
  * Intervention -> Material lines -> Item -> Firm
  * Firm est un référentiel (Manager/Admin) et n'est jamais créé côté instrumentiste.
  */
+import type { RepresentativePresenceState } from "../representativePresence";
 
 export type CatalogFirm = {
   id: number;
@@ -115,6 +116,8 @@ export type EncodingIntervention = {
   /** Tarification firme conditionnée à un choix obligatoire — donnée factuelle, jamais un montant. */
   selectedChoiceOptionId?: number | null;
   selectedChoiceOptionLabel?: string | null;
+  /** D-193 — état calculé par le backend (donnée × politique de la prestation) ; jamais déduit côté client. */
+  representativePresenceState?: RepresentativePresenceState | null;
 };
 
 /** "Demande de nouveau type" (Lot 5, D-068) — pas rattachée à une intervention : elle
@@ -157,6 +160,8 @@ export type MissionEncodingInterventionEntry = {
   /** Tarification firme conditionnée à un choix obligatoire — donnée factuelle, jamais un montant. */
   selectedChoiceOptionId?: number | null;
   selectedChoiceOptionLabel?: string | null;
+  /** D-193 — état calculé par le backend (donnée × politique de la prestation) ; jamais déduit côté client. */
+  representativePresenceState?: RepresentativePresenceState | null;
   /** D-154 — version optimiste servie par le backend, renvoyée en If-Match à chaque modification / suppression. */
   version?: number | null;
   /** D-178 — « Aucune firme » enregistré (légitimement sans firme), distinct d'une firme manquante. */

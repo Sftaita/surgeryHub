@@ -40,5 +40,11 @@ final class MissionEncodingInterventionDto
         public readonly ?string $selectedChoiceOptionLabel = null,
         /** D-178 — « Aucune firme » enregistré (légitimement sans firme). */
         public readonly bool $withoutFirm = false,
+        /**
+         * D-193 — état de la présence du délégué calculé par le backend (donnée enregistrée ×
+         * politique de la prestation) : PRESENT, ABSENT, UNKNOWN (pertinente mais non renseignée,
+         * jamais une absence) ou NOT_APPLICABLE. null pour kind=DRAFT. Voir RepresentativePresenceState.
+         */
+        public readonly ?string $representativePresenceState = null,
     ) {}
 }

@@ -17399,3 +17399,38 @@ actif, facture, demande liée, `If-Match` périmé ; concurrence (calcul tenu pa
 transaction → 409, rien supprimé ; modification validée après le contrôle If-Match → 409 ;
 approbation / verrouillage d'un calcul invalidé entre-temps → refusés) ; rollback
 complet après la suppression du matériel.
+
+## D-193 — Encodage : présence du délégué visible dans l'en-tête des cartes d'intervention (2026-12-07)
+
+**Constat (production, mission #1151).** Dans « Corriger l'encodage », les cartes d'intervention
+montrent le matériel et la complétude, jamais la présence du délégué de firme — information
+nécessaire au contrôle de l'encodage et de la facturation. Les vues de consultation (suivi des
+encodages, tiroir mission, vue chirurgien) n'affichaient que « présent » / « absent » depuis la
+donnée brute : rien pour une réponse manquante, et « Délégué présent » pour 41 interventions
+Zimmer Biomet dont la prestation ne rend pas la présence pertinente (lecture seule du 07/12).
+
+**Décision.** Le backend sert, pour chaque intervention réelle, `representativePresenceState` :
+`PRESENT`, `ABSENT`, `UNKNOWN` (pertinente mais NULL — jamais une absence), `NOT_APPLICABLE`.
+La pertinence vient de `RepresentativePolicyResolver` (même lecture que
+`InterventionRequirementsService`, qui bloque la validation d'une réponse manquante), la réponse
+de la donnée enregistrée. Une réponse enregistrée sur une prestation non pertinente donne
+`NOT_APPLICABLE` ; la donnée brute reste servie et lisible (infobulle « réponse enregistrée … sans
+effet »), jamais effacée.
+
+**Affichage.** `InterventionsSection` (instrumentiste, correction manager / administrateur) : une
+pastille dans l'en-tête de la carte, visible repliée ; seul « non renseigné » est mis en avant
+(ambre), puisqu'il bloque la validation. Les vues de consultation affichent le même libellé
+(`representativePresence.ts`, module partagé). Aucun état servi (entrée optimiste) : rien
+n'est affiché, jamais une déduction locale. La modification reste dans « Modifier
+l'intervention » ; après enregistrement, l'encodage est relu et la pastille suit l'état serveur.
+
+**Jamais.** Déduire la présence côté client ; lire NULL comme une absence ; modifier une règle
+commerciale, un calcul financier ou une donnée.
+
+**Tests.** `RepresentativePresenceStateD193Test` (API réelle, catalogue fictif calqué sur la
+production : LCA × Arthrex et PTG × Medacta pertinents, PTG × Smith & Nephew non) : quatre états
+servis identiquement aux rôles instrumentiste, manager, administrateur et chirurgien ; état suivant
+chaque modification (présent → absent → non renseigné → présent → firme non pertinente) ;
+intervention sans firme. `RepresentativePresenceStateTest` (règle). Frontend : quatre états,
+carte repliée et dépliée, actualisation après « Modifier l'intervention », aucun indicateur sans
+état ni sur un draft, vues de consultation.

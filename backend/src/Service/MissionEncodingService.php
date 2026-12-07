@@ -27,6 +27,7 @@ use App\Entity\MissionIntervention;
 use App\Entity\MissionInterventionDraft;
 use App\Entity\User;
 use App\Enum\MaterialLineBillingState;
+use App\Enum\RepresentativePresenceState;
 use App\Service\Prestation\PrestationContentGuard;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -43,6 +44,8 @@ final class MissionEncodingService
         private readonly ?PrestationContentGuard $prestationContent = null,
         // D-183 — même convention : optionnel pour les tests unitaires simples, toujours injecté.
         private readonly ?InterventionTypeFirmLinkService $firmLinks = null,
+        // D-193 — même convention : optionnel pour les tests unitaires simples, toujours injecté.
+        private readonly ?RepresentativePolicyResolver $representativePolicy = null,
     ) {}
 
     public function buildEncodingDto(Mission $mission, User $viewer): MissionEncodingDto
@@ -495,7 +498,27 @@ final class MissionEncodingService
             selectedChoiceOptionId: $i->getSelectedChoiceOption()?->getId(),
             selectedChoiceOptionLabel: $i->getSelectedChoiceOption()?->getLabel(),
             withoutFirm: $i->isWithoutFirm(),
+            representativePresenceState: $this->representativePresenceState($i),
         );
+    }
+
+    /**
+     * D-193 — état affiché de la présence du délégué : la pertinence vient de la politique de la
+     * prestation (même lecture que InterventionRequirementsService, qui bloque la validation
+     * d'une réponse manquante), la réponse de la donnée enregistrée. null si le résolveur n'est
+     * pas injecté (tests unitaires simples).
+     */
+    private function representativePresenceState(MissionIntervention $i): ?string
+    {
+        if ($this->representativePolicy === null) {
+            return null;
+        }
+        $firm = $i->getPrimaryFirm();
+        $type = $i->getInterventionType();
+        $relevant = $firm !== null && $type !== null
+            && $this->representativePolicy->resolve($firm, $type)->representativePresenceRelevant;
+
+        return RepresentativePresenceState::resolve($relevant, $i->getRepresentativePresent())->value;
     }
 
     /**
@@ -526,6 +549,7 @@ final class MissionEncodingService
             version: $i->getVersion(),
             withoutFirm: $dto->withoutFirm,
             missionId: $i->getMission()?->getId(),
+            representativePresenceState: $dto->representativePresenceState,
         );
     }
 

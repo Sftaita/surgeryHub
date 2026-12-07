@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Box, ToggleButton, ToggleButtonGroup } from "@mui/material";
 import type { EncodingEntryMaterialLine, MissionEncodingEntry } from "../../encoding/api/encoding.types";
+import { representativePresenceLabel } from "../../encoding/representativePresence";
 import { formatMaterialQuantity } from "../../surgeon-encoding/components/ReadOnlyMaterialList";
 
 const GRAY_950 = "#0B1320";
@@ -25,12 +26,6 @@ const VIEW_LABELS: Record<EncodingViewMode, string> = {
   material: "Matériel",
   interventions: "Interventions",
 };
-
-function representativeLabel(value: boolean | null | undefined): string | null {
-  if (value === true) return "Délégué présent";
-  if (value === false) return "Délégué absent";
-  return null;
-}
 
 /**
  * D-138 — éléments visés par une anomalie financière, identifiés par le BACKEND
@@ -152,7 +147,7 @@ function InterventionBlock({ entry, index, total, marks, flashed }: {
   const firmName = firmNameOf(entry);
   const anchor = entry.kind === "INTERVENTION" ? interventionAnchor(entry.id) : undefined;
   const marked = isMarkedIntervention(entry, marks);
-  const repLabel = entry.kind === "INTERVENTION" ? representativeLabel(entry.representativePresent) : null;
+  const repLabel = entry.kind === "INTERVENTION" ? representativePresenceLabel(entry) : null;
   const requests = entry.materialItemRequests ?? [];
 
   return (
@@ -263,6 +258,7 @@ function InterventionsOnlyList({ entries, marks, flashed }: { entries: MissionEn
     <Box component="ol" sx={{ m: 0, p: 0, listStyle: "none", border: "1px solid", borderColor: GRAY_200, borderRadius: "12px", background: "#fff" }}>
       {entries.map((entry, idx) => {
         const firmName = firmNameOf(entry);
+        const repLabel = representativePresenceLabel(entry);
         const refs = entry.materialLines.length;
         const anchor = entry.kind === "INTERVENTION" ? interventionAnchor(entry.id) : undefined;
         // Vue sans matériel : une ligne de matériel en anomalie se signale sur son intervention.
@@ -279,7 +275,7 @@ function InterventionsOnlyList({ entries, marks, flashed }: { entries: MissionEn
             <Box sx={{ flexShrink: 0, width: 22, fontSize: 12, fontWeight: 800, color: GRAY_400, fontVariantNumeric: "tabular-nums" }}>{idx + 1}.</Box>
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Box sx={{ fontSize: 13.5, fontWeight: 700, color: GRAY_950, overflowWrap: "anywhere" }}>{entry.label}</Box>
-              {firmName && <Box sx={{ fontSize: 11.5, color: GRAY_500 }}>{firmName}</Box>}
+              {(firmName || repLabel) && <Box sx={{ fontSize: 11.5, color: GRAY_500 }}>{[firmName, repLabel].filter(Boolean).join(" · ")}</Box>}
             </Box>
             {marked && <AnomalyChip />}
             {entry.kind === "DRAFT" && <DraftChip />}

@@ -1,3 +1,4 @@
+import { representativePresenceLabel } from "../../encoding/representativePresence";
 import type { Mission, UserRef } from "../api/missions.types";
 import type { MissionExecutionInfo } from "../api/missions.api";
 import type { EncodingComment, MissionEncodingCoherenceSummary, MissionEncodingEntry } from "../../encoding/api/encoding.types";
@@ -77,12 +78,6 @@ function buildSteps(status: string, entries: MissionEncodingEntry[], audit: Miss
   ];
 }
 
-function representativeLabel(value: boolean | null | undefined): string | null {
-  if (value === true) return "Délégué présent";
-  if (value === false) return "Délégué absent";
-  return null;
-}
-
 function buildInterventions(entries: MissionEncodingEntry[]): DrawerIntervention[] {
   return entries.map((entry) => {
     const materials = [
@@ -102,7 +97,7 @@ function buildInterventions(entries: MissionEncodingEntry[]): DrawerIntervention
     const firm = entry.firm?.name ?? (entry.kind === "DRAFT" ? entry.requestedFirmNameSnapshot ?? entry.proposedFirmName ?? null : null);
     const meta = [
       firm,
-      entry.kind === "DRAFT" ? "en attente du catalogue" : representativeLabel(entry.representativePresent),
+      entry.kind === "DRAFT" ? "en attente du catalogue" : representativePresenceLabel(entry),
       materials.length ? `${materials.length} référence${materials.length > 1 ? "s" : ""}` : "aucun matériel",
     ].filter((v): v is string => !!v);
     return { id: `${entry.kind}-${entry.id}`, name: entry.label, meta, materials };

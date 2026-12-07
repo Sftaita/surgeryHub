@@ -91,6 +91,7 @@ function interventionEntry(overrides: Record<string, any> = {}) {
     ],
     materialItemRequests: [],
     representativePresent: true,
+    representativePresenceState: "PRESENT",
     ...overrides,
   };
 }
@@ -355,5 +356,20 @@ describe("SurgeonEncodingPage — activité réalisée sans instrumentiste (D-15
     expect(screen.getByTestId("surgeon-encoding-without-instrumentist")).toBeInTheDocument();
     expect(screen.queryByTestId("surgeon-encoding-editable")).toBeNull();
     expect(screen.queryByText(/Heures prestées/i)).toBeNull();
+  });
+});
+
+describe("SurgeonEncodingPage — présence du délégué (D-193)", () => {
+  it("affiche l'état servi par le backend : non renseigné n'est jamais une absence", async () => {
+    mockRoutes(baseMission(), baseEncoding({ entries: [
+      interventionEntry({ id: 1, label: "PTG Medacta", representativePresent: null, representativePresenceState: "UNKNOWN" }),
+      interventionEntry({ id: 2, label: "PTG Smith & Nephew", representativePresent: null, representativePresenceState: "NOT_APPLICABLE" }),
+    ] }));
+    renderPage();
+
+    expect(await screen.findByText("PTG Medacta")).toBeInTheDocument();
+    expect(screen.getByText("Délégué non renseigné")).toBeInTheDocument();
+    expect(screen.getByText("Délégué non applicable")).toBeInTheDocument();
+    expect(screen.queryByText("Délégué absent")).not.toBeInTheDocument();
   });
 });
