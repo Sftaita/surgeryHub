@@ -1,10 +1,10 @@
-import type { RecurrenceFrequency, RecurrenceRuleV2 } from "./planningV2.types";
+import type { RecurrenceFrequency, RecurrenceRuleV2, RecurrenceWeekPattern } from "./planningV2.types";
 
 /**
  * Friendly recurrence presets shown in a single Select (per the handoff spec), mapped
- * onto the model the backend understands. "Semaines paires/impaires" are WEEKLY+interval=2
- * anchored to a fixed-parity reference date; the anchors below match the ones already used
- * by the V1→V2 PAIR/IMPAIR backfill (2024-01-01 = odd ISO week, 2024-01-08 = even ISO week).
+ * onto the model the backend understands. D-195: "Semaines paires / impaires" are ISO 8601
+ * week parity (weekPattern ISO_EVEN / ISO_ODD — never shifted by a 53-week ISO year), distinct
+ * from "Une semaine sur deux" (weekPattern ALTERNATING, counted from the start date).
  *
  * MONTHLY_NTH_WEEKDAY ("Certains jours du mois") generalizes the old fixed MONTHLY_1ST..4TH
  * presets: the backend (Batch 14A/14B) now stores explicit weekdays[] + monthWeeks[] (1-5)
@@ -21,17 +21,17 @@ export type RecurrencePresetKey =
 
 export const RECURRENCE_PRESET_OPTIONS: Array<{ key: RecurrencePresetKey; label: string }> = [
   { key: "WEEKLY", label: "Toutes les semaines" },
-  { key: "EVEN_WEEKS", label: "Semaines paires" },
-  { key: "ODD_WEEKS", label: "Semaines impaires" },
-  { key: "EVERY_OTHER_WEEK", label: "Une semaine sur deux" },
+  { key: "EVEN_WEEKS", label: "Semaines ISO paires" },
+  { key: "ODD_WEEKS", label: "Semaines ISO impaires" },
+  { key: "EVERY_OTHER_WEEK", label: "Une semaine sur deux (à partir de la date de début)" },
   { key: "MONTHLY_NTH_WEEKDAY", label: "Certains jours du mois" },
 ];
 
 /** What the create/edit post form offers. Identical to the full catalogue — nothing is hidden. */
 export const LAUNCH_RECURRENCE_PRESET_OPTIONS = RECURRENCE_PRESET_OPTIONS;
 
-const EVEN_WEEK_ANCHOR = "2024-01-08";
-const ODD_WEEK_ANCHOR = "2024-01-01";
+/** Placeholder anchor when no start date is set yet (ISO rules ignore it; the server normalises). */
+const FALLBACK_ANCHOR = "2024-01-01";
 
 export function presetIsMonthly(key: RecurrencePresetKey): boolean {
   return key.startsWith("MONTHLY_");
@@ -43,6 +43,8 @@ export interface RecurrenceRuleInput {
   weekdays: number[];
   anchorDate: string;
   monthWeeks: number[];
+  /** D-195 — always explicit for WEEKLY presets, null for MONTHLY. */
+  weekPattern: RecurrenceWeekPattern | null;
 }
 
 /**
@@ -54,18 +56,21 @@ export function presetToRecurrence(
   weekdays: number[],
   startDate: string,
   monthWeeks: number[] = [],
+  /** Editing an existing alternation: keep its reference date (never silently re-phase it). */
+  keepAlternationAnchor?: string,
 ): RecurrenceRuleInput {
+  const anchor = startDate || FALLBACK_ANCHOR;
   switch (key) {
     case "WEEKLY":
-      return { frequency: "WEEKLY", interval: 1, weekdays, anchorDate: startDate || ODD_WEEK_ANCHOR, monthWeeks: [] };
+      return { frequency: "WEEKLY", interval: 1, weekdays, anchorDate: anchor, monthWeeks: [], weekPattern: "EVERY_WEEK" };
     case "EVERY_OTHER_WEEK":
-      return { frequency: "WEEKLY", interval: 2, weekdays, anchorDate: startDate || ODD_WEEK_ANCHOR, monthWeeks: [] };
+      return { frequency: "WEEKLY", interval: 2, weekdays, anchorDate: keepAlternationAnchor || anchor, monthWeeks: [], weekPattern: "ALTERNATING" };
     case "EVEN_WEEKS":
-      return { frequency: "WEEKLY", interval: 2, weekdays, anchorDate: EVEN_WEEK_ANCHOR, monthWeeks: [] };
+      return { frequency: "WEEKLY", interval: 2, weekdays, anchorDate: anchor, monthWeeks: [], weekPattern: "ISO_EVEN" };
     case "ODD_WEEKS":
-      return { frequency: "WEEKLY", interval: 2, weekdays, anchorDate: ODD_WEEK_ANCHOR, monthWeeks: [] };
+      return { frequency: "WEEKLY", interval: 2, weekdays, anchorDate: anchor, monthWeeks: [], weekPattern: "ISO_ODD" };
     case "MONTHLY_NTH_WEEKDAY":
-      return { frequency: "MONTHLY", interval: 1, weekdays, anchorDate: startDate || ODD_WEEK_ANCHOR, monthWeeks };
+      return { frequency: "MONTHLY", interval: 1, weekdays, anchorDate: anchor, monthWeeks, weekPattern: null };
   }
 }
 
@@ -74,10 +79,18 @@ export function recurrenceToPreset(rule: RecurrenceRuleV2): RecurrencePresetKey 
   if (rule.frequency === "MONTHLY") {
     return "MONTHLY_NTH_WEEKDAY";
   }
-  if (rule.interval === 2) {
-    if (rule.anchorDate === EVEN_WEEK_ANCHOR) return "EVEN_WEEKS";
-    if (rule.anchorDate === ODD_WEEK_ANCHOR) return "ODD_WEEKS";
-    return "EVERY_OTHER_WEEK";
+  // D-195 — the stored pattern decides; the anchor is never used to guess ISO parity.
+  switch (rule.weekPattern) {
+    case "ISO_EVEN":
+      return "EVEN_WEEKS";
+    case "ISO_ODD":
+      return "ODD_WEEKS";
+    case "ALTERNATING":
+      return "EVERY_OTHER_WEEK";
+    case "EVERY_WEEK":
+      return "WEEKLY";
+    default:
+      // Unclassified legacy rule: shown as an alternation "à confirmer" (summarizeRecurrence).
+      return rule.interval >= 2 ? "EVERY_OTHER_WEEK" : "WEEKLY";
   }
-  return "WEEKLY";
 }

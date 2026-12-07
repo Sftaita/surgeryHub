@@ -9,9 +9,10 @@ describe("summarizeRecurrence()", () => {
     expect(summarizeRecurrence(rule)).toBe("Toutes les semaines · lun, mer");
   });
 
-  it("describes one-week-on-two recurrence", () => {
+  it("describes one-week-on-two recurrence (D-195: unclassified legacy rule flagged « à confirmer »)", () => {
     const rule: RecurrenceRuleV2 = { frequency: "WEEKLY", interval: 2, weekdays: [2], anchorDate: "2026-01-05", monthWeeks: [] };
-    expect(summarizeRecurrence(rule)).toBe("Une semaine sur 2 · mar");
+    expect(summarizeRecurrence(rule)).toBe("Une semaine sur 2 (à confirmer) · mar");
+    expect(summarizeRecurrence({ ...rule, weekPattern: "ALTERNATING" })).toBe("Une semaine sur 2 (depuis le 05/01/2026) · mar");
   });
 
   it("omits the weekday list when none are set", () => {
