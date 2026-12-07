@@ -2,6 +2,7 @@
 
 namespace App\Service;
 
+use App\Service\Availability\InstrumentistCommitmentReader;
 use App\Service\Prestation\PrestationGrouping;
 
 use App\Entity\Hospital;
@@ -80,6 +81,10 @@ class PlanningConflictDetectionService
     // ── Pure detection ───────────────────────────────────────────────────────
 
     /**
+     * D-196 — for the INSTRUMENTIST role the blocking statuses are
+     * InstrumentistCommitmentReader::BLOCKING_MISSION_STATUSES (B01-4: every status but
+     * CANCELLED/REJECTED, CLOSED included); ACTIVE_STATUSES above remains the SURGEON-role set.
+     *
      * Real-time, single-person check. Returns the first other active mission of $person
      * that overlaps [$start, $end), or null. Never filtered by site for the person as a
      * whole — this IS the cross-site check — EXCEPT for the one carve-out $doubleRoomSite
@@ -151,14 +156,16 @@ class PlanningConflictDetectionService
         $qb = $this->em->createQueryBuilder()
             ->select('m')
             ->from(Mission::class, 'm')
-            ->where('(m.surgeon = :person OR m.instrumentist = :person)')
+            // D-196 (B01-4) — as instrumentist, every blocking status of
+            // InstrumentistCommitmentReader (CLOSED included); as surgeon, ACTIVE_STATUSES.
+            ->where('((m.surgeon = :person AND m.status IN (:statuses)) OR (m.instrumentist = :person AND m.status IN (:instrumentistStatuses)))')
             ->andWhere('m.startAt < :end')
             ->andWhere('m.endAt > :start')
-            ->andWhere('m.status IN (:statuses)')
             ->setParameter('person', $person)
             ->setParameter('start', $start)
             ->setParameter('end', $end)
             ->setParameter('statuses', self::ACTIVE_STATUSES)
+            ->setParameter('instrumentistStatuses', InstrumentistCommitmentReader::BLOCKING_MISSION_STATUSES)
             ->orderBy('m.startAt', 'ASC');
 
         if ($excludeMissionId !== null) {
@@ -218,12 +225,13 @@ class PlanningConflictDetectionService
         )
             ->setParameter('from', $fromDt, Types::DATETIME_IMMUTABLE)
             ->setParameter('to', $toDt, Types::DATETIME_IMMUTABLE)
-            ->setParameter('statuses', self::ACTIVE_STATUSES)
+            // D-196 — superset (instrumentist blocking statuses), surgeon side filtered below.
+            ->setParameter('statuses', InstrumentistCommitmentReader::BLOCKING_MISSION_STATUSES)
             ->getResult();
 
         $index = [];
         foreach ($missions as $mission) {
-            if ($mission->getSurgeon() !== null) {
+            if ($mission->getSurgeon() !== null && in_array($mission->getStatus(), self::ACTIVE_STATUSES, true)) {
                 $index[$mission->getSurgeon()->getId()][] = $mission;
             }
             if ($mission->getInstrumentist() !== null) {

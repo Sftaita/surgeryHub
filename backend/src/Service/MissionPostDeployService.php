@@ -39,6 +39,8 @@ use Doctrine\DBAL\LockMode;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
+use App\Service\Availability\InstrumentistEngagementGuard;
+use App\Service\Availability\InstrumentistScheduleLock;
 use App\Service\Prestation\MissionEncodingDataGuard;
 use App\Service\Prestation\PrestationGroupResolver;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -85,11 +87,18 @@ class MissionPostDeployService
         private readonly ?PrestationGroupResolver $prestationGroups = null,
         // D-182 — the encoding correction a submitted / validated mission's cancellation performs first.
         private readonly ?MissionEncodingWorkflowService $encodingWorkflow = null,
+        // D-196 — lock + eligibility re-read in the writing transaction; always autowired.
+        ?InstrumentistEngagementGuard $engagementGuard = null,
     ) {
         // Always autowired; a plain unit test that omits it still gets the real writer (built
         // on the same EntityManager), never a shortcut that would skip the history.
         $this->assignments = $assignments ?? new MissionAssignmentService($em);
+        $this->engagementGuard = $engagementGuard
+            ?? new InstrumentistEngagementGuard($em, $eligibilityService, new InstrumentistScheduleLock($em));
     }
+
+    /** D-196 — the single gate of every affectation written by this service. */
+    private readonly InstrumentistEngagementGuard $engagementGuard;
 
     /**
      * ASSIGNED → OPEN.
@@ -690,8 +699,9 @@ class MissionPostDeployService
      */
     public function claim(Mission $mission, User $actor): void
     {
-        // Pre-lock eligibility gate — fast fail before acquiring a pessimistic lock.
-        // TOCTOU window is acceptable: the inner lock re-validates status + instrumentist.
+        // Pre-lock eligibility gate — fast, friendly failure (with the blocking absence) before
+        // acquiring any lock. NOT authoritative (D-196): claim's transaction re-reads every
+        // rule under InstrumentistScheduleLock below.
         $eligibility = $this->eligibilityService->evaluate($mission, $actor);
         if (!$eligibility->eligible) {
             // BUG A (2026-09-09) — when ABSENT is (one of) the reason(s), resolve which
@@ -739,6 +749,17 @@ class MissionPostDeployService
                 // then raises it as a conflict — never a silent incompatible affectation.
                 if ($mission->getSurgeon() !== null && $this->eligibilityService->isIncompatibleLocked($mission->getSurgeon(), $actor)) {
                     throw new MissionClaimIneligibleException([EligibilityReason::SURGEON_INCOMPATIBILITY], $mission->getStartAt());
+                }
+
+                // D-196 — the AUTHORITATIVE gate: her schedule locked, then the full claim
+                // rules re-read under that lock (overlaps by locking read), in this very
+                // transaction. The pre-check above is only a fast, friendly failure: two
+                // claims of overlapping missions by the same person now run one after the
+                // other and the second sees the first.
+                $this->engagementGuard->lock($actor);
+                $locked = $this->eligibilityService->evaluate($mission, $actor, lockedRead: true);
+                if (!$locked->eligible) {
+                    throw new MissionClaimIneligibleException($locked->reasons, $mission->getStartAt());
                 }
 
                 // D-059 (architecture freeze): MissionClaim is an append-only historical
@@ -1198,52 +1219,59 @@ class MissionPostDeployService
         $fromSite    = $mission->getSite();
         $fromType    = $mission->getType();
 
-        if ($startAt !== null) {
-            $mission->setStartAt($startAt);
-        }
-        if ($endAt !== null) {
-            $mission->setEndAt($endAt);
-        }
-        if ($site !== null) {
-            $mission->setSite($site);
-        }
-        if ($type !== null) {
-            $mission->setType($type);
-        }
-
-        // D-101 — a schedule/site change can introduce a new incompatibility (the
-        // instrumentist wasn't absent/conflicted for the OLD slot but is for the NEW one).
-        // Revalidate the current instrumentist (if any) against the mission's now-updated
-        // fields; revert before throwing so nothing incompatible is ever left staged.
-        $currentInstrumentist = $mission->getInstrumentist();
-        if ($currentInstrumentist !== null) {
-            try {
-                $this->guardEligibility($mission, $currentInstrumentist, $policy);
-            } catch (InstrumentistIneligibleException $e) {
-                $mission->setStartAt($fromStartAt);
-                $mission->setEndAt($fromEndAt);
-                $mission->setSite($fromSite);
-                $mission->setType($fromType);
-                throw $e;
+        // D-196 — B01-1: a future schedule change re-runs the full eligibility (affiliation,
+        // active account, absences, engagements) of the current instrumentist, under her
+        // schedule lock, in the transaction that writes it (joins the caller's one).
+        $payload = $this->engagementGuard->transactional(function () use ($mission, $actor, $startAt, $endAt, $site, $type, $policy, $fromStartAt, $fromEndAt, $fromSite, $fromType): array {
+            if ($startAt !== null) {
+                $mission->setStartAt($startAt);
             }
-        }
+            if ($endAt !== null) {
+                $mission->setEndAt($endAt);
+            }
+            if ($site !== null) {
+                $mission->setSite($site);
+            }
+            if ($type !== null) {
+                $mission->setType($type);
+            }
 
-        $payload = [
-            'fromStartAt' => $fromStartAt?->format(\DateTimeInterface::ATOM),
-            'fromEndAt'   => $fromEndAt?->format(\DateTimeInterface::ATOM),
-            'toStartAt'   => $mission->getStartAt()?->format(\DateTimeInterface::ATOM),
-            'toEndAt'     => $mission->getEndAt()?->format(\DateTimeInterface::ATOM),
-            'fromSiteId'  => $fromSite?->getId(),
-            'toSiteId'    => $mission->getSite()?->getId(),
-            'fromType'    => $fromType?->value,
-            'toType'      => $mission->getType()?->value,
-            'actorId'     => $actor->getId(),
-            'actorName'   => $this->displayName($actor),
-        ];
+            // D-101 — a schedule/site change can introduce a new incompatibility (the
+            // instrumentist wasn't absent/conflicted for the OLD slot but is for the NEW one).
+            // Revalidate the current instrumentist (if any) against the mission's now-updated
+            // fields; revert before throwing so nothing incompatible is ever left staged.
+            $currentInstrumentist = $mission->getInstrumentist();
+            if ($currentInstrumentist !== null) {
+                try {
+                    $this->guardEligibility($mission, $currentInstrumentist, $policy);
+                } catch (InstrumentistIneligibleException $e) {
+                    $mission->setStartAt($fromStartAt);
+                    $mission->setEndAt($fromEndAt);
+                    $mission->setSite($fromSite);
+                    $mission->setType($fromType);
+                    throw $e;
+                }
+            }
 
-        $this->audit->record($mission, $actor, AuditEventType::MISSION_TIME_CHANGED_POST_DEPLOY, $payload);
+            $payload = [
+                'fromStartAt' => $fromStartAt?->format(\DateTimeInterface::ATOM),
+                'fromEndAt'   => $fromEndAt?->format(\DateTimeInterface::ATOM),
+                'toStartAt'   => $mission->getStartAt()?->format(\DateTimeInterface::ATOM),
+                'toEndAt'     => $mission->getEndAt()?->format(\DateTimeInterface::ATOM),
+                'fromSiteId'  => $fromSite?->getId(),
+                'toSiteId'    => $mission->getSite()?->getId(),
+                'fromType'    => $fromType?->value,
+                'toType'      => $mission->getType()?->value,
+                'actorId'     => $actor->getId(),
+                'actorName'   => $this->displayName($actor),
+            ];
 
-        $this->em->flush();  // R-05: flush before dispatch
+            $this->audit->record($mission, $actor, AuditEventType::MISSION_TIME_CHANGED_POST_DEPLOY, $payload);
+
+            $this->em->flush();  // R-05: flush before dispatch
+
+            return $payload;
+        });
 
         if (!$notify) {
             return;
@@ -1300,15 +1328,6 @@ class MissionPostDeployService
             ->setStartAt($startAt)
             ->setEndAt($endAt);
 
-        // D-101 — "ajout post-deploy" is still a real affectation.
-        if ($instrumentist !== null) {
-            $this->guardEligibility($mission, $instrumentist, $policy);
-            $this->assignments->assign($mission, $instrumentist, MissionAssignmentSource::POST_DEPLOY_ADDITION, $actor);
-        }
-        $mission->setStatus($instrumentist !== null ? MissionStatus::ASSIGNED : MissionStatus::OPEN);
-
-        $this->em->persist($mission);
-
         $payload = [
             'surgeonId'         => $surgeon->getId(),
             'surgeonName'       => $this->displayName($surgeon),
@@ -1318,9 +1337,21 @@ class MissionPostDeployService
             'actorName'         => $this->displayName($actor),
         ];
 
-        $this->audit->record($mission, $actor, AuditEventType::MISSION_ADDED_POST_DEPLOY, $payload);
+        // D-196 — lock + eligibility + write + flush in one transaction (joins the caller's).
+        $this->engagementGuard->transactional(function () use ($mission, $instrumentist, $policy, $actor, $payload): void {
+            // D-101 — "ajout post-deploy" is still a real affectation.
+            if ($instrumentist !== null) {
+                $this->guardEligibility($mission, $instrumentist, $policy);
+                $this->assignments->assign($mission, $instrumentist, MissionAssignmentSource::POST_DEPLOY_ADDITION, $actor);
+            }
+            $mission->setStatus($instrumentist !== null ? MissionStatus::ASSIGNED : MissionStatus::OPEN);
 
-        $this->em->flush();  // R-05: flush before dispatch
+            $this->em->persist($mission);
+
+            $this->audit->record($mission, $actor, AuditEventType::MISSION_ADDED_POST_DEPLOY, $payload);
+
+            $this->em->flush();  // R-05: flush before dispatch
+        });
 
         if (!$notify) {
             return $mission;
@@ -1466,32 +1497,20 @@ class MissionPostDeployService
      * add-mission mutation in this service. `evaluateForReassignment()` always computes
      * every applicable reason (single source of truth, never duplicated); the caller's
      * `$policy` decides which of those reasons actually block the mutation here — never a
-     * free-form reasons list invented per call site. Throws with only the reasons that are
-     * actually blocking under this policy (e.g. under `PLANNING_MODIFICATION`, a
-     * `SCHEDULE_CONFLICT`-only result never throws — the caller's own
-     * `syncAlertsForMission()` is the intended non-blocking surface for that case).
+     * free-form reasons list invented per call site.
+     *
+     * D-196 — delegated to InstrumentistEngagementGuard: in the mutation's transaction (every
+     * caller runs it inside inLockedChange() or its own transaction), the instrumentist is
+     * locked (InstrumentistScheduleLock) and her engagements are re-read under that lock
+     * before the write — never a pre-check followed by an independent write.
      */
     private function guardEligibility(Mission $mission, User $candidate, EligibilityEnforcementPolicy $policy): void
     {
-        $eligibility = $this->eligibilityService->evaluateForReassignment($mission, $candidate);
-
-        $blocking = array_values(array_filter(
-            $eligibility->reasons,
-            static fn (EligibilityReason $r) => in_array($r, $policy->blockingReasons(), true),
-        ));
-
-        // D-152 — inside the mutation's transaction, re-read the incompatibility with a lock:
-        // serialises with a concurrent creation (see MissionEligibilityService::isIncompatibleLocked()).
-        if (!in_array(EligibilityReason::SURGEON_INCOMPATIBILITY, $blocking, true)
-            && $mission->getSurgeon() !== null
-            && $this->em->getConnection()->isTransactionActive()
-            && $this->eligibilityService->isIncompatibleLocked($mission->getSurgeon(), $candidate)) {
-            $blocking[] = EligibilityReason::SURGEON_INCOMPATIBILITY;
+        if (!$this->em->getConnection()->isTransactionActive()) {
+            throw new \LogicException('guardEligibility() must run inside the writing transaction (D-196).');
         }
 
-        if (!empty($blocking)) {
-            throw new InstrumentistIneligibleException($blocking);
-        }
+        $this->engagementGuard->guard($mission, $candidate, $policy);
     }
 
     /**

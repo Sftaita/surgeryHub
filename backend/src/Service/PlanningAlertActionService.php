@@ -6,12 +6,16 @@ use App\Entity\Hospital;
 use App\Entity\Mission;
 use App\Entity\PlanningAlert;
 use App\Entity\User;
+use App\Enum\EligibilityEnforcementPolicy;
+use App\Enum\EligibilityReason;
 use App\Enum\MissionAssignmentEndReason;
 use App\Enum\MissionAssignmentSource;
 use App\Enum\MissionStatus;
 use App\Enum\OpenEpisodeCause;
 use App\Message\OpenMissionPoolMessage;
 use App\Notification\OpenEpisode;
+use App\Service\Availability\InstrumentistEngagementGuard;
+use App\Service\Availability\InstrumentistScheduleLock;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
@@ -47,15 +51,25 @@ class PlanningAlertActionService
         private readonly MessageBusInterface $bus,
         ?MissionAssignmentService $assignments = null,
         // D-152 — optional only so plain unit tests can build the service; always autowired.
-        private readonly ?MissionEligibilityService $eligibility = null,
+        ?MissionEligibilityService $eligibility = null,
         // D-177 — a room take-over mission reopened here stays reachable (active POOL).
         private readonly ?RoomTakeoverPriorityService $priorities = null,
         // D-181 — changing the instrumentist of a published mission; always autowired.
         private readonly ?MissionReassignmentService $reassignments = null,
+        // D-196 — lock + eligibility re-read in the writing transaction; always autowired.
+        ?InstrumentistEngagementGuard $engagementGuard = null,
     ) {
         // D-150 — always autowired; a plain unit test that omits it still gets the real writer.
         $this->assignments = $assignments ?? new MissionAssignmentService($em);
+        $eligibilityService = $eligibility ?? new MissionEligibilityService($em);
+        $this->eligibility = $eligibilityService;
+        $this->engagementGuard = $engagementGuard
+            ?? new InstrumentistEngagementGuard($em, $eligibilityService, new InstrumentistScheduleLock($em));
     }
+
+    private readonly InstrumentistEngagementGuard $engagementGuard;
+
+    private readonly MissionEligibilityService $eligibility;
 
     /** @return array{mission: Mission, alert: PlanningAlert} */
     public function reassign(PlanningAlert $alert, int $instrumentistId, ?User $actor, ?string $note): array
@@ -94,12 +108,18 @@ class PlanningAlertActionService
             // used to be flipped to ASSIGNED here, which published the mission silently (no
             // publication, no audit, no notification, D-056 bypassed) while its draft version
             // was not deployed. A DRAFT stays DRAFT; deploy() or the dispatch publish it.
-            $mission->setInstrumentist($instrumentist);
+            // D-196 — a DRAFT is an engagement too: locked, re-read and written in one transaction.
+            $this->engagementGuard->transactional(function () use ($mission, $instrumentist): void {
+                $this->guardLocked($mission, $instrumentist);
+                $mission->setInstrumentist($instrumentist);
+                $this->em->flush();
+            });
         } else {
             // D-150 — the other non-locked statuses (DECLARED, IN_PROGRESS, ENCODING_IN_PROGRESS,
             // CANCELLED, REJECTED) keep their existing behaviour, but the mission is published:
             // its affectation history follows, under the mission lock.
             $this->assignments->inLockedChange($mission, function () use ($mission, $instrumentist, $actor): void {
+                $this->guardLocked($mission, $instrumentist); // D-196
                 $this->assignments->assign($mission, $instrumentist, MissionAssignmentSource::MANAGER_ASSIGNMENT, $actor);
                 $mission->setStatus(MissionStatus::ASSIGNED);
                 $this->em->flush();
@@ -193,73 +213,48 @@ class PlanningAlertActionService
         }
     }
 
+    /**
+     * D-196 — no parallel engine any more: the rules are MissionEligibilityService's
+     * (evaluateForReassignment(), STRICT_ASSIGNMENT — affiliation for everyone, absence,
+     * engagements on every site, surgeon exclusions), only the 422 messages are this
+     * endpoint's. Fast pre-check; the write paths re-check under the instrumentist's lock.
+     */
     private function assertEligible(Mission $mission, User $instrumentist): void
     {
-        if (!$instrumentist->isActive()) {
-            throw new UnprocessableEntityHttpException("L'instrumentiste sélectionné est inactif.");
-        }
         if (!in_array('ROLE_INSTRUMENTIST', $instrumentist->getRoles(), true)) {
             throw new UnprocessableEntityHttpException("L'utilisateur sélectionné n'est pas instrumentiste.");
         }
-        if (!$this->isAffiliatedWithSite($instrumentist, $mission->getSite())) {
-            throw new UnprocessableEntityHttpException("L'instrumentiste n'est pas affilié au site de cette mission.");
-        }
-        if ($this->isAbsentDuring($instrumentist, $mission)) {
-            throw new UnprocessableEntityHttpException("L'instrumentiste est absent durant cette mission.");
-        }
-        if ($this->hasConflict($instrumentist, $mission)) {
-            throw new UnprocessableEntityHttpException("L'instrumentiste a déjà une mission en conflit sur ce créneau.");
-        }
-        // D-152 — never re-affect an instrumentist incompatible with the mission's surgeon
-        // (the DRAFT branch does not go through MissionPostDeployService's eligibility gate).
-        if ($mission->getSurgeon() !== null && $this->eligibility?->isIncompatible($mission->getSurgeon(), $instrumentist)) {
-            throw new UnprocessableEntityHttpException("Cet instrumentiste est incompatible avec le chirurgien de cette mission.");
-        }
+
+        $this->refuse(InstrumentistEngagementGuard::blockingUnder(
+            $this->eligibility->evaluateForReassignment($mission, $instrumentist),
+            EligibilityEnforcementPolicy::STRICT_ASSIGNMENT,
+        ));
     }
 
-    private function isAffiliatedWithSite(User $instrumentist, ?Hospital $site): bool
+    /** D-196 — under the instrumentist's lock, in the writing transaction. */
+    private function guardLocked(Mission $mission, User $instrumentist): void
     {
-        if ($site === null) {
-            return false;
+        $this->refuse(InstrumentistEngagementGuard::blockingUnder(
+            $this->engagementGuard->evaluateLocked($mission, $instrumentist),
+            EligibilityEnforcementPolicy::STRICT_ASSIGNMENT,
+        ));
+    }
+
+    /** @param EligibilityReason[] $blocking */
+    private function refuse(array $blocking): void
+    {
+        if ($blocking === []) {
+            return;
         }
 
-        $count = (int) $this->em->createQuery(
-            'SELECT COUNT(sm.id) FROM App\Entity\SiteMembership sm
-             WHERE sm.user = :user AND sm.site = :site'
-        )
-            ->setParameter('user', $instrumentist)
-            ->setParameter('site', $site)
-            ->getSingleScalarResult();
-
-        return $count > 0;
-    }
-
-    /** Day-level comparison (same convention as PlanningScoreService) — Absence is date-granular, missions in this app are always same-day. */
-    private function isAbsentDuring(User $user, Mission $mission): bool
-    {
-        $day = $mission->getStartAt()->format('Y-m-d');
-
-        $count = (int) $this->em->createQuery(
-            'SELECT COUNT(a.id) FROM App\Entity\Absence a
-             WHERE a.user = :user AND a.dateStart <= :day AND a.dateEnd >= :day'
-        )
-            ->setParameter('user', $user)
-            ->setParameter('day', $day)
-            ->getSingleScalarResult();
-
-        return $count > 0;
-    }
-
-    /**
-     * Delegates to the central PlanningConflictDetectionService (D-091) — never a
-     * bespoke overlap query here. Cross-site by construction (never filtered by site),
-     * and correctly excludes CANCELLED/CLOSED alongside REJECTED (fixed by the same
-     * centralization — the previous inline query only excluded REJECTED).
-     */
-    private function hasConflict(User $instrumentist, Mission $mission): bool
-    {
-        return $this->conflictDetection->findConflict(
-            $instrumentist, $mission->getStartAt(), $mission->getEndAt(), $mission->getId(), null, $mission,
-        ) !== null;
+        throw new UnprocessableEntityHttpException(match ($blocking[0]) {
+            EligibilityReason::INACTIVE                => "L'instrumentiste sélectionné est inactif.",
+            EligibilityReason::NO_SITE_MEMBERSHIP      => "L'instrumentiste n'est pas affilié au site de cette mission.",
+            EligibilityReason::ABSENT                  => "L'instrumentiste est absent durant cette mission.",
+            EligibilityReason::SCHEDULE_CONFLICT       => "L'instrumentiste a déjà une mission en conflit sur ce créneau.",
+            EligibilityReason::SURGEON_INCOMPATIBILITY => "Cet instrumentiste est incompatible avec le chirurgien de cette mission.",
+            EligibilityReason::REFUSED_FOR_MISSION     => "Le chirurgien a refusé cette affectation pour cette mission.",
+            default                                    => sprintf("L'instrumentiste n'est pas disponible pour cette mission (%s).", $blocking[0]->label()),
+        });
     }
 }

@@ -38,6 +38,8 @@ enum EligibilityEnforcementPolicy: string
     {
         return match ($this) {
             self::STRICT_ASSIGNMENT => [
+                // D-196 (B01-5) — affiliation to the mission's site is required of everyone.
+                EligibilityReason::NO_SITE_MEMBERSHIP,
                 EligibilityReason::ABSENT,
                 EligibilityReason::SCHEDULE_CONFLICT,
                 EligibilityReason::INACTIVE,
@@ -47,6 +49,8 @@ enum EligibilityEnforcementPolicy: string
                 EligibilityReason::SURGEON_INCOMPATIBILITY,
             ],
             self::PLANNING_MODIFICATION => [
+                // D-196 — never waived, not even in Mode Modification (amends D-102).
+                EligibilityReason::NO_SITE_MEMBERSHIP,
                 EligibilityReason::ABSENT,
                 EligibilityReason::INACTIVE,
                 EligibilityReason::REFUSED_FOR_MISSION,

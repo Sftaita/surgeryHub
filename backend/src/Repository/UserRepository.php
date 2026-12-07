@@ -176,7 +176,10 @@ class UserRepository extends ServiceEntityRepository implements PasswordUpgrader
             ->andWhere('u.roles LIKE :role')
             ->setParameter('id', $id)
             ->setParameter('role', '%"ROLE_INSTRUMENTIST"%')
-            ->setMaxResults(1)
+            // D-196 — no setMaxResults(1) here: with the fetch-joined memberships it limited the
+            // SQL ROWS to one, so an instrumentist affiliated to several sites came back with a
+            // single membership and removing any of them was refused as "the last site" (the
+            // id is unique: one root entity, all its memberships).
             ->getQuery()
             ->getOneOrNullResult();
 

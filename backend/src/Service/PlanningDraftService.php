@@ -2,6 +2,8 @@
 
 namespace App\Service;
 
+use App\Service\Availability\InstrumentistEngagementGuard;
+use App\Service\Availability\InstrumentistScheduleLock;
 use App\Activity\Recorder\PlanningActivityRecorder;
 use App\Doctrine\Type\BusinessDateTimeImmutableType;
 use App\Entity\AuditEvent;
@@ -68,8 +70,14 @@ final class PlanningDraftService
         private readonly PlanningActivityRecorder $activity,
         private readonly PlanningDraftRevalidationService $revalidation,
         private readonly MultiRoomConfirmationService $multiRoom,
+        // D-196 — always autowired; plain unit tests get the real guard.
+        ?InstrumentistEngagementGuard $engagementGuard = null,
     ) {
+        $this->engagementGuard = $engagementGuard
+            ?? new InstrumentistEngagementGuard($em, $eligibilityService, new InstrumentistScheduleLock($em));
     }
+
+    private readonly InstrumentistEngagementGuard $engagementGuard;
 
     /**
      * @return array{lines: array, previewVersion: string, divergent: bool}
@@ -201,6 +209,25 @@ final class PlanningDraftService
         $this->assertDraft($version);
         $this->assertScopeConfirmed($version);
 
+        // D-196 — the editor's save is ONE transaction: the instrumentists of its lines locked
+        // up front (ascending id), every assignment re-read under that lock
+        // (guardInstrumentist()) and written before commit — never checked then written apart.
+        return $this->engagementGuard->transactional(function () use ($version, $lines, $actor): array {
+            $this->engagementGuard->lock(...array_values(array_filter(array_map(
+                static fn (array $l) => isset($l['instrumentistId']) ? (int) $l['instrumentistId'] : null,
+                $lines,
+            ))));
+
+            return $this->applyUpdate($version, $lines, $actor);
+        });
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $lines
+     * @return array{created: int, updated: int, removed: int, skipped: int, rejectedAssignments: list<array<string, mixed>>}
+     */
+    private function applyUpdate(PlanningVersion $version, array $lines, User $actor): array
+    {
         $created = 0;
         $updated = 0;
         $removed = 0;
@@ -782,7 +809,10 @@ final class PlanningDraftService
             return null;
         }
 
-        $eligibility = $this->eligibilityService->evaluateForReassignment($mission, $candidate);
+        // D-196 — under her schedule lock, locking read of her engagements (update()'s transaction).
+        $eligibility = $this->em->getConnection()->isTransactionActive()
+            ? $this->engagementGuard->evaluateLocked($mission, $candidate)
+            : $this->eligibilityService->evaluateForReassignment($mission, $candidate);
         if ($eligibility->eligible) {
             return $candidate;
         }

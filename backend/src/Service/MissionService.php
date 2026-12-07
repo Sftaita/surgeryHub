@@ -16,7 +16,7 @@ use App\Entity\PlanningVersion;
 use App\Entity\SiteMembership;
 use App\Entity\User;
 use App\Enum\AuditEventType;
-use App\Enum\EmploymentType;
+use App\Enum\EligibilityEnforcementPolicy;
 use App\Enum\MissionAssignmentEndReason;
 use App\Enum\MissionAssignmentSource;
 use App\Enum\MissionStatus;
@@ -26,6 +26,8 @@ use App\Enum\SchedulePrecision;
 use App\Exception\InstrumentistIneligibleException;
 use App\Exception\MissionNotDraftException;
 use Doctrine\DBAL\LockMode;
+use App\Service\Availability\InstrumentistEngagementGuard;
+use App\Service\Availability\InstrumentistScheduleLock;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\Pagination\Paginator;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -50,10 +52,16 @@ class MissionService
         private readonly MissionEligibilityService $eligibilityService,
         private readonly PlanningVersionOperationalScope $operationalScope,
         ?MissionAssignmentService $assignments = null,
+        // D-196 — lock + eligibility re-read in the writing transaction; always autowired.
+        ?InstrumentistEngagementGuard $engagementGuard = null,
     ) {
         // D-150 — always autowired; a plain unit test that omits it still gets the real writer.
         $this->assignments = $assignments ?? new MissionAssignmentService($em);
+        $this->engagementGuard = $engagementGuard
+            ?? new InstrumentistEngagementGuard($em, $eligibilityService, new InstrumentistScheduleLock($em));
     }
+
+    private readonly InstrumentistEngagementGuard $engagementGuard;
 
     public function create(MissionCreateRequest $dto, User $creator): Mission
     {
@@ -74,25 +82,33 @@ class MissionService
             ->setType($dto->type)
             ->setSchedulePrecision($dto->schedulePrecision)
             ->setSurgeon($surgeon)
-            ->setInstrumentist($instrumentist)
             ->setCreatedBy($creator)
             ->setStatus(MissionStatus::DRAFT)
             ->setStartAt($dto->startAt)
             ->setEndAt($dto->endAt);
 
-        $this->em->persist($mission);
-        $this->em->flush();
+        // D-196 — a DRAFT with an instrumentist is an engagement: before D-196 it was written
+        // without any eligibility check. Locked, re-read and written in one transaction.
+        $this->engagementGuard->transactional(function () use ($mission, $instrumentist, $creator, $surgeon): void {
+            if ($instrumentist !== null) {
+                $this->engagementGuard->guard($mission, $instrumentist, EligibilityEnforcementPolicy::STRICT_ASSIGNMENT);
+                $mission->setInstrumentist($instrumentist);
+            }
 
-        // H5b (D-132) — who added this mission by hand (no notification: a DRAFT is not communicated).
-        $this->auditService->record($mission, $creator, AuditEventType::MISSION_CREATED_MANUALLY, [
-            'startAt' => $mission->getStartAt()?->format(\DateTimeInterface::ATOM),
-            'endAt' => $mission->getEndAt()?->format(\DateTimeInterface::ATOM),
-            'type' => $mission->getType()?->value,
-            'surgeonId' => $surgeon->getId(), 'surgeonName' => $surgeon->getDrName(),
-            'instrumentistId' => $instrumentist?->getId(),
-            'instrumentistName' => $instrumentist !== null ? trim(($instrumentist->getFirstname() ?? '') . ' ' . ($instrumentist->getLastname() ?? '')) : null,
-        ]);
-        $this->em->flush();
+            $this->em->persist($mission);
+            $this->em->flush();
+
+            // H5b (D-132) — who added this mission by hand (no notification: a DRAFT is not communicated).
+            $this->auditService->record($mission, $creator, AuditEventType::MISSION_CREATED_MANUALLY, [
+                'startAt' => $mission->getStartAt()?->format(\DateTimeInterface::ATOM),
+                'endAt' => $mission->getEndAt()?->format(\DateTimeInterface::ATOM),
+                'type' => $mission->getType()?->value,
+                'surgeonId' => $surgeon->getId(), 'surgeonName' => $surgeon->getDrName(),
+                'instrumentistId' => $instrumentist?->getId(),
+                'instrumentistName' => $instrumentist !== null ? trim(($instrumentist->getFirstname() ?? '') . ' ' . ($instrumentist->getLastname() ?? '')) : null,
+            ]);
+            $this->em->flush();
+        });
 
         return $mission;
     }
@@ -134,14 +150,23 @@ class MissionService
 
         // ⚠️ strict: aucune MissionPublication créée
 
-        $this->em->persist($mission);
-        // D-150 — a declared mission is a real affectation of its declarer, from the start.
-        $this->assignments->assign($mission, $currentUser, MissionAssignmentSource::DECLARED, $currentUser);
+        // D-196 (B01-3) — always recorded, even when it reveals a conflict: it is activity that
+        // really happened, never hidden nor refused. Serialised with her other engagements
+        // (schedule lock) so the conflicts it reveals are read against committed data and kept
+        // in the audit; the manager sees them again, re-read, when approving.
+        $this->engagementGuard->transactional(function () use ($mission, $currentUser): void {
+            $this->em->persist($mission);
+            $this->engagementGuard->lock($currentUser);
+            // D-150 — a declared mission is a real affectation of its declarer, from the start.
+            $this->assignments->assign($mission, $currentUser, MissionAssignmentSource::DECLARED, $currentUser);
 
-        // ✅ Lot B4 — Audit + Notifications (sans changer la logique métier)
-        $this->auditService->missionDeclared($mission, $currentUser);
+            $review = $this->eligibilityService->declarationReview($mission, lockedRead: true);
 
-        $this->em->flush();
+            // ✅ Lot B4 — Audit + Notifications (sans changer la logique métier)
+            $this->auditService->missionDeclared($mission, $currentUser, $review['reasons'] !== [] ? ['declarationReview' => $review] : []);
+
+            $this->em->flush();
+        });
         // H5b (D-132) — after the flush: the dispatcher needs the mission's id.
         $this->notificationService->missionDeclaredNotifyManagersAdmins($mission);
 
@@ -151,9 +176,11 @@ class MissionService
     // ✅ Lot B4 — actor explicite (Option A) pour l’audit trail "who"
     public function approveDeclared(Mission $mission, User $actor): Mission
     {
-        $this->applyApproveDeclared($mission, $actor);
+        $this->engagementGuard->transactional(function () use ($mission, $actor): void {
+            $this->applyApproveDeclared($mission, $actor);
 
-        $this->em->flush();
+            $this->em->flush();
+        });
         $this->notificationService->missionDeclaredApprovedNotifyInstrumentist($mission);
 
         return $mission;
@@ -170,10 +197,18 @@ class MissionService
             throw new ConflictHttpException('Mission is not DECLARED');
         }
 
+        // D-196 (B01-3) — never blocking: the conflicts are re-read (under her schedule lock when
+        // in a transaction) and kept in the approval audit — the manager approved knowingly.
+        $locked = $this->em->getConnection()->isTransactionActive() && $mission->getInstrumentist() !== null;
+        if ($locked) {
+            $this->engagementGuard->lock($mission->getInstrumentist());
+        }
+        $review = $this->eligibilityService->declarationReview($mission, lockedRead: $locked);
+
         $mission->setStatus(MissionStatus::ASSIGNED);
 
         // ✅ Lot B4 — Audit + Notifications
-        $this->auditService->missionDeclaredApproved($mission, $actor);
+        $this->auditService->missionDeclaredApproved($mission, $actor, $review['reasons'] !== [] ? ['approvedDespite' => $review] : []);
     }
 
     // ✅ Lot B4 — actor explicite (Option A) pour l’audit trail "who"
@@ -324,6 +359,25 @@ class MissionService
             throw new UnprocessableEntityHttpException('endAt must be after startAt');
         }
 
+        // D-196 (B01-1) — a changed slot (date, times, site) re-runs the full eligibility of the
+        // draft's instrumentist (affiliation, active account, absences, engagements), under her
+        // schedule lock, in the transaction that writes it.
+        $slotChanged = $before['fromSiteId'] !== $mission->getSite()?->getId()
+            || $before['fromStartAt'] !== $mission->getStartAt()?->format(\DateTimeInterface::ATOM)
+            || $before['fromEndAt'] !== $mission->getEndAt()?->format(\DateTimeInterface::ATOM);
+
+        return $this->engagementGuard->transactional(function () use ($mission, $actor, $before, $slotChanged): Mission {
+            if ($slotChanged && $mission->getInstrumentist() !== null) {
+                $this->engagementGuard->guard($mission, $mission->getInstrumentist(), EligibilityEnforcementPolicy::STRICT_ASSIGNMENT);
+            }
+
+            return $this->recordPatch($mission, $actor, $before);
+        });
+    }
+
+    /** @param array<string, mixed> $before */
+    private function recordPatch(Mission $mission, User $actor, array $before): Mission
+    {
         // H5b (D-132) — only when something really changed (before → after of the edited facts).
         $after = [
             'toSiteId' => $mission->getSite()?->getId(), 'toType' => $mission->getType()?->value,
@@ -361,15 +415,25 @@ class MissionService
                 ?? throw new NotFoundHttpException('Instrumentiste introuvable.');
 
             // D-101 — DRAFT assignment is still a real affectation; revalidate the same
-            // way as every post-deploy assign/reassign path.
-            $eligibility = $this->eligibilityService->evaluateForReassignment($mission, $instrumentist);
-            if (!$eligibility->eligible) {
-                throw new InstrumentistIneligibleException($eligibility->reasons);
-            }
+            // way as every post-deploy assign/reassign path. D-196 — every reason blocks
+            // (as before), now re-read under her schedule lock in the writing transaction.
+            return $this->engagementGuard->transactional(function () use ($mission, $instrumentist, $previous, $actor): Mission {
+                $eligibility = $this->engagementGuard->evaluateLocked($mission, $instrumentist);
+                if (!$eligibility->eligible) {
+                    throw new InstrumentistIneligibleException($eligibility->reasons);
+                }
 
-            $mission->setInstrumentist($instrumentist);
+                $mission->setInstrumentist($instrumentist);
+
+                return $this->recordDraftInstrumentistChange($mission, $previous, $actor);
+            });
         }
 
+        return $this->recordDraftInstrumentistChange($mission, $previous, $actor);
+    }
+
+    private function recordDraftInstrumentistChange(Mission $mission, ?User $previous, ?User $actor): Mission
+    {
         // H5b (D-132) — the affectation of a DRAFT (no notification, no communication).
         $current = $mission->getInstrumentist();
         if ($actor !== null && $previous?->getId() !== $current?->getId()) {
@@ -530,8 +594,6 @@ class MissionService
                 'sm.user = :me AND sm.site = m.site'
             );
 
-            $isFreelancer = $this->isFreelancerInstrumentist($user);
-
             $qb->andWhere(
                 $qb->expr()->orX(
                     // V1 TARGETED: mission was specifically targeted at this instrumentist
@@ -539,29 +601,23 @@ class MissionService
                         'p.scope = :scopeTargeted',
                         'p.targetInstrumentist = :me',
                         'p.declinedAt IS NULL', // D-125 — a declined request is no longer an offer
-                        'p.closedAt IS NULL'     // D-177 — nor an accepted / expired / lifted one
+                        'p.closedAt IS NULL',    // D-177 — nor an accepted / expired / lifted one
+                        'sm.id IS NOT NULL'      // D-196 — never on a site she is not affiliated to
                     ),
-                    // V1 POOL: freelancer always eligible; employee needs site membership
+                    // V1 POOL: site membership required (D-196 — of everyone)
                     $qb->expr()->andX(
                         'p.scope = :scopePool',
-                        $qb->expr()->orX(
-                            ':isFreelancer = true',
-                            'sm.id IS NOT NULL'
-                        )
+                        'sm.id IS NOT NULL'
                     ),
                     // V2 OPEN: no publications at all (same site-membership rule applies)
                     $qb->expr()->andX(
                         'p.id IS NULL',
-                        $qb->expr()->orX(
-                            ':isFreelancer = true',
-                            'sm.id IS NOT NULL'
-                        )
+                        'sm.id IS NOT NULL'
                     )
                 )
             );
 
             $qb->setParameter('me', $user);
-            $qb->setParameter('isFreelancer', $isFreelancer);
             $qb->setParameter('scopeTargeted', PublicationScope::TARGETED);
             $qb->setParameter('scopePool', PublicationScope::POOL);
 
@@ -739,11 +795,6 @@ class MissionService
     private function isSurgeonUser(User $user): bool
     {
         return in_array('ROLE_SURGEON', $user->getRoles(), true);
-    }
-
-    private function isFreelancerInstrumentist(User $user): bool
-    {
-        return $user->getEmploymentType() === EmploymentType::FREELANCER;
     }
 
     private function normalizeNullableString(?string $value): ?string

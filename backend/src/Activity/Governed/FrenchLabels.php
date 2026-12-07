@@ -18,6 +18,7 @@ final class FrenchLabels
         'SURGEON_CONFLICT' => 'conflit chirurgien', 'INSTRUMENTIST_CONFLICT' => 'conflit instrumentiste',
         'REASSIGNMENT_REQUIRED' => 'réassignation requise', 'OCCURRENCE_CANCELLED' => 'occurrence annulée',
         'INSTRUMENTIST_INACTIVE' => 'instrumentiste inactive',
+        'SITE_AFFILIATION_REMOVED' => 'instrumentiste non affiliée au site',
     ];
 
     /** "1, 5" or [1, 5] → "lundi et vendredi" */

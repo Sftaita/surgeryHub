@@ -32,6 +32,11 @@ class SurgeonSchedulePostService
         private readonly ?MissionEligibilityService $eligibility = null,
     ) {}
 
+    private function eligibility(): MissionEligibilityService
+    {
+        return $this->eligibility ?? new MissionEligibilityService($this->em);
+    }
+
     /**
      * @param array{siteId?: int, siteGroupId?: int, surgeonId?: int, active?: bool, type?: MissionType} $filters
      * @return SurgeonSchedulePost[]
@@ -227,14 +232,8 @@ class SurgeonSchedulePostService
             throw new UnprocessableEntityHttpException("L'utilisateur sélectionné n'est pas instrumentiste.");
         }
 
-        $affiliated = (int) $this->em->createQuery(
-            'SELECT COUNT(sm.id) FROM App\Entity\SiteMembership sm WHERE sm.user = :user AND sm.site = :site'
-        )
-            ->setParameter('user', $instrumentist)
-            ->setParameter('site', $site)
-            ->getSingleScalarResult();
-
-        if ($affiliated === 0) {
+        // D-196 — the single affiliation rule (MissionEligibilityService), same for everyone.
+        if (!$this->eligibility()->hasSiteMembership($instrumentist, $site)) {
             throw new UnprocessableEntityHttpException("L'instrumentiste n'est pas affilié au site sélectionné.");
         }
 
