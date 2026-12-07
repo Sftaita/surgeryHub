@@ -234,10 +234,16 @@ libre (jamais fiable à parser côté frontend). `error.reason` est la raison pr
 
 **AuthZ :** `MANAGER` / `ADMIN` (`MissionVoter::VIEW_ELIGIBLE_INSTRUMENTISTS`)
 
-Retourne le roster complet des instrumentistes du site de la mission — chacun annoté de
-son éligibilité, **jamais filtré** (D-102) : une personne indisponible reste dans la
-liste pour que le frontend puisse l'afficher en fantôme (visible, non sélectionnable)
-plutôt que de la faire disparaître sans explication.
+Retourne le roster des instrumentistes — chacun annoté de son éligibilité, **jamais
+filtré** (D-102) : une personne indisponible reste dans la liste pour que le frontend
+puisse l'afficher en fantôme (visible, non sélectionnable) plutôt que de la faire
+disparaître sans explication.
+
+> **D-196** — la liste comprend tous les instrumentistes **actifs** (plus les membres
+> inactifs du site, fantômes `INACTIVE`) : une personne non affiliée au site de la mission
+> y figure, grisée, avec `NO_SITE_MEMBERSHIP` (bloquant sous toutes les politiques), quel
+> que soit son statut professionnel. Avant D-196, un freelance non affilié était absent de
+> cette liste alors qu'il pouvait prendre la mission lui-même.
 
 **Query params :**
 
@@ -274,7 +280,7 @@ plutôt que de la faire disparaître sans explication.
 | Valeur | Signification |
 |---|---|
 | `INACTIVE` | Compte inactif |
-| `NO_SITE_MEMBERSHIP` | Pas d'affiliation au site — jamais bloquant, voir D-101/D-102 |
+| `NO_SITE_MEMBERSHIP` | Pas d'affiliation au site — **bloquant sous toutes les politiques, pour tous (freelances compris) depuis D-196** (amende D-101/D-102) ; jamais appliqué à la correction d'une mission déjà terminée |
 | `ABSENT` | Absent ce jour |
 | `SCHEDULE_CONFLICT` | Conflit d'horaire avec une autre mission |
 | `ALREADY_ASSIGNED` | Mission déjà attribuée à un autre |
@@ -353,11 +359,16 @@ Retourne le journal chronologique (DESC) des `AuditEvent` liés à une mission d
 > pilotés par un manager)**
 > Avant toute mutation, `MissionEligibilityService::evaluateForReassignment()` (source
 > canonique unique, réutilise les mêmes requêtes absence/conflit qu'`evaluate()`) revalide
-> le candidat : `ABSENT`, `SCHEDULE_CONFLICT`, `INACTIVE`. **Ne vérifie jamais
-> `NO_SITE_MEMBERSHIP`** — décision explicite (D-101) : un manager a toujours pu
-> affecter/réaffecter n'importe quel instrumentiste indépendamment de son affiliation
-> formelle au site ; seul le flux self-service `claim()` (`evaluate()`) et les listes de
-> candidats (`evaluateAllCandidates()`/`findEligible()`) vérifient l'affiliation.
+> le candidat : `NO_SITE_MEMBERSHIP`, `ABSENT`, `SCHEDULE_CONFLICT`, `INACTIVE` (et les
+> exclusions D-151/D-152).
+> **D-196** — l'affiliation au site est désormais exigée de tous, managers compris (amende
+> D-101 : un manager pouvait affecter n'importe qui n'importe où), sauf pour la correction
+> administrative d'une mission déjà terminée. La revalidation s'exécute dans la transaction
+> qui écrit l'affectation, sous le verrou de l'instrumentiste (`InstrumentistScheduleLock`,
+> lecture verrouillante de ses engagements) : deux affectations concurrentes de la même
+> personne sur des missions qui se chevauchent ne peuvent plus réussir toutes les deux.
+> Un verrou tenu trop longtemps par une autre opération sur cette personne → `409`
+> « Le planning de cet instrumentiste est en cours de modification ».
 > `error.violations` contient une entrée `{ field: "instrumentistId", message: "<raison>" }`
 > par cause en échec. S'applique
 > à `/assign-instrumentist`, `/release`→`/assign`, `/reassign`, `updateSchedule()`
@@ -852,6 +863,14 @@ désactivée avec `blockedReason.message`, jamais une opération engagée puis r
 
 - Audit `MISSION_DECLARED_APPROVED`
 - Notification instrumentiste
+- **D-196 (B01-3)** — jamais refusée pour un conflit : une mission imprévue décrit une activité
+  réellement prestée. Le conflit qu'elle révèle est servi au manager **avant** l'approbation
+  dans `GET /api/missions/{id}` (`declarationReview`, managers seulement, mission `DECLARED`) :
+  `{ "reasons": ["SCHEDULE_CONFLICT"], "conflicts": [{ "missionId": 812, "missionStatus":
+  "ASSIGNED", "siteName": "…", "surgeonName": "…", "startAt": "…", "endAt": "…", "source":
+  "PERSISTED" }] }` ; relu sous le verrou de l'instrumentiste à l'approbation et conservé dans
+  le payload de l'audit (`approvedDespite`). La déclaration elle-même (`POST /declare`) garde la
+  même trace dans `MISSION_DECLARED` (`declarationReview`).
 
 **Erreurs :**
 
@@ -5081,6 +5100,13 @@ terminaux (`RESOLVED`↔`IGNORED`) ou agir sur un état terminal → `409 CONFLI
 Types : `SURGEON_ABSENCE`, `INSTRUMENTIST_ABSENCE`, `REASSIGNMENT_REQUIRED`,
 `OCCURRENCE_CANCELLED`, `SURGEON_CONFLICT`, `INSTRUMENTIST_CONFLICT` (déclenchés depuis
 D-091 ; ainsi que `INSTRUMENTIST_INACTIVE` (D-106) et `SURGEON_INCOMPATIBILITY` (D-152)).
+**D-196 (B01-2)** : `SITE_AFFILIATION_REMOVED` — mission future (non terminée, statut bloquant)
+d'une instrumentiste dont l'affiliation au site vient d'être retirée ; `INSTRUMENTIST_INACTIVE`
+est aussi levée, pour chacune de ses missions futures, au moment de la suspension du compte
+(`POST /api/instrumentists/{id}/suspend`, suspension admin). Jamais d'annulation ni de
+désaffectation automatique ; actions `reassign` / `open-as-available` ; notifiées aux managers
+opérationnels (`PLANNING_ALERT`). Toute nouvelle affectation sur ce site est refusée
+(`NO_SITE_MEMBERSHIP`).
 
 **Alertes de conflit (D-167)** : une alerte par paire en conflit (mission d'id inférieur qui
 porte l'alerte, `conflict.conflictingMissionId`, personne, type) ; une mission en conflit avec
@@ -5253,6 +5279,15 @@ existant — sans bloquer le reste du déploiement : ce cas ne produit jamais de
 `DRAFT_CONFLICTS`, la mission est simplement absente du `missionCount` publié. Voir
 D-090 (`docs/decisions.md`) pour le détail complet et la cause racine de ces deux
 anomalies.
+
+**D-196** — deux compléments :
+- un instrumentiste qui n'est pas (ou plus) affilié au site d'une mission `DRAFT` bloque aussi
+  le déploiement (`type: "NOT_AFFILIATED"`) : le publier l'engagerait sur ce site ;
+- les étapes « archiver / activer / publier » forment une seule transaction ouverte **avant**
+  l'activation : les instrumentistes des missions `DRAFT` y sont verrouillés (ordre croissant)
+  et les conflits bloquants relus sous ces verrous. Si l'un d'eux est en train d'être engagé
+  ailleurs (prise, affectation…), le déploiement attend puis répond `409` sans rien activer ;
+  un engagement validé entre-temps est vu et bloque (`CROSS_SITE_CONFLICT`).
 
 **Réponse — 409 `MULTI_ROOM_CONFIRMATION_REQUIRED`** (D-156, vérifiée après les conflits) :
 le brouillon contient encore des affectations multi-salles proposées par les postes (même

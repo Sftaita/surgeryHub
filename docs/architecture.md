@@ -2129,7 +2129,7 @@ Voir D-052, D-053, D-054, D-055, D-056, D-057, D-058, D-059 dans `docs/decisions
 | `MissionClaim` (entité) | Enregistrement **append-only** du moment où une mission a été revendiquée (`mission`, `instrumentist`, `claimedAt`). Sert uniquement l'historique/reporting/statistiques de charge par instrumentiste. | Participer à une décision métier — plus jamais consultée comme garde d'état par `claim()` ou tout autre service. |
 | ↳ **D-117 (2026-09-09)** | Cette dernière colonne n'était en réalité **pas encore respectée dans le code** avant D-117 : `MissionPostDeployService::claim()` conservait un garde `findOneBy(['mission' => $mission])` qui refusait tout re-claim dès qu'une ligne `MissionClaim` existait pour la mission — même après un `release()` ramenant la mission à `OPEN`. La contrainte SQL `UNIQUE` correspondante avait déjà été retirée (migration `Version20260212093000`), signe que le schéma anticipait ce cas ; seule la garde applicative manquait sa suppression. Garde supprimée, l'historique `MissionClaim` reste append-only (aucune ligne modifiée/supprimée) et l'anti-double-claim concurrent reste assuré par le verrou pessimiste + `MissionVoter::canClaim()` (`status !== OPEN` ⇒ 403). |
 | `AuditEvent` | Journal général et transverse de tous les changements post-déploiement (claim, release, reassign, cancel — D-055), avec acteur/horodatage/payload snapshot. Source de `GET /api/missions/{id}/audit` et de la timeline `GET /api/planning/versions/{id}/history`. | Remplacer `MissionClaim` pour des requêtes typées/structurées ciblées sur les claims (payload JSON générique, pas des colonnes dédiées). |
-| `MissionEligibilityService` | Seule source de vérité pour l'éligibilité (D-057), progressivement mission-centrique (D-059) : la question canonique est « qui est éligible pour **cette** mission ? », pas « pour ce site ». Depuis D-101, `evaluateForReassignment()` étend cette source unique à tout assign/reassign (pas seulement `claim()` sur mission OPEN) : `assignInstrumentistDraft()`, `assign()`, `reassign()`, `updateSchedule()`, `createPostDeploy()`, et la branche `overrideLines` de `PlanningGeneratorServiceV2::generate()`. | Dupliquer sa logique ailleurs (Voter, handlers) — tout délègue à ce service. |
+| `MissionEligibilityService` | Seule source de vérité pour l'éligibilité (D-057), progressivement mission-centrique (D-059) : la question canonique est « qui est éligible pour **cette** mission ? », pas « pour ce site ». Depuis D-101, `evaluateForReassignment()` étend cette source unique à tout assign/reassign (pas seulement `claim()` sur mission OPEN) : `assignInstrumentistDraft()`, `assign()`, `reassign()`, `updateSchedule()`, `createPostDeploy()`, et la branche `overrideLines` de `PlanningGeneratorServiceV2::generate()`. Depuis D-196 : une seule règle d'affiliation pour tous (plus d'exemption freelance), `NO_SITE_MEMBERSHIP` bloquant partout ; chevauchements lus via `InstrumentistCommitmentReader` ; écritures sous `InstrumentistScheduleLock` (§33). | Dupliquer sa logique ailleurs (Voter, handlers) — tout délègue à ce service. |
 
 ---
 
@@ -4532,3 +4532,52 @@ Mission B (07:45–18:00) ─┴─ PrestationGrouping ──┤
   des heures, soumission commune, confirmation des réaffectations, carte manager) ; le
   planning instrumentiste réunit une prestation en une ligne à partir de la clé fournie par
   le serveur.
+
+## 33. Éligibilité et sécurisation des affectations (D-196, Batch 01)
+
+```
+                      ┌──────────────────────────────────────────┐
+ claim / assign /     │ transaction de l'écriture                │
+ reassign / relay /   │  1. verrou de la ligne métier (mission)  │
+ attribution directe /│  2. InstrumentistScheduleLock            │
+ ajout / restauration │     SELECT id FROM user … FOR UPDATE     │
+ / changement d'horaire│ 3. InstrumentistEngagementGuard         │
+ / brouillons         │     evaluateForReassignment(lockedRead)  │
+ (création, éditeur,  │       ├ affiliation (SiteMembership)     │
+ générateur, alertes) │       ├ compte actif, absence            │
+ / déploiement        │       ├ InstrumentistCommitmentReader    │
+                      │       │   (FOR SHARE, tous sites)        │
+                      │       └ exclusions D-151/D-152 (verrou)  │
+                      │  4. écriture + audit + flush + commit    │
+                      └──────────────────────────────────────────┘
+```
+
+- **Affiliation (B01-5)** — `MissionEligibilityService::hasSiteMembership()` (forme requête) et
+  `Availability\SiteAffiliation::isAffiliated()` (forme mémoire, voter / `allowedActions`) : un
+  instrumentiste ne travaille que sur les sites auxquels un manager l'a affilié, quel que soit
+  `User.employmentType` (donnée administrative, lue par aucune règle). Jamais d'affiliation
+  créée automatiquement. Non réappliquée à la correction d'une mission déjà terminée (B01-1).
+- **Engagements (B01-4)** — `Availability\InstrumentistCommitmentReader` : une mission bloque
+  l'intervalle de son instrumentiste ssi elle en a un et que son statut est dans
+  `BLOCKING_MISSION_STATUSES` (DRAFT, OPEN, DECLARED, ASSIGNED, IN_PROGRESS,
+  ENCODING_IN_PROGRESS, SUBMITTED, VALIDATED, CLOSED — tout sauf CANCELLED et REJECTED).
+  Global par construction (filtré par personne, jamais par site, groupe ou version). Lu par
+  l'éligibilité, les alertes de conflit (rôle instrumentiste), l'aperçu du générateur (index
+  instrumentiste sans filtre de site) et l'annotation des listes. Point d'extension :
+  `InstrumentistCommitmentSource` (tag `app.instrumentist_commitment_source`) — engagements
+  non-Mission (futures préaffectations acceptées), une requête par source, aucune aujourd'hui.
+- **Verrou (B01)** — `Availability\InstrumentistScheduleLock` dans la transaction de
+  l'appelant, après le verrou de la ligne métier, par id croissant (lots : générateur, éditeur,
+  déploiement verrouillent tous leurs instrumentistes d'emblée). Attente dépassée → 409. La
+  relecture sous verrou utilise une lecture verrouillante (`FOR SHARE`) : elle voit les
+  engagements validés même si la transaction avait déjà une vue de lecture plus ancienne.
+- **Déclaration (B01-3)** — `declareMission()` enregistre toujours (sous verrou) ; ce qu'elle
+  révèle (`declarationReview()`) est audité et montré au manager avant `approveDeclared()`,
+  jamais bloquant.
+- **Retrait d'affiliation / suspension (B01-2)** — `InstrumentistAuthorizationChangeReaction` :
+  une `PlanningAlert` (`SITE_AFFILIATION_REMOVED` / `INSTRUMENTIST_INACTIVE`) par mission
+  future engagée, notifiée aux managers opérationnels ; aucune mission modifiée.
+- Gardes : `tests/Architecture/InstrumentistCommitmentArchitectureTest.php` (requêtes de
+  chevauchement classées, aucune lecture d'`EmploymentType` dans les règles, écrivains sous
+  verrou) ; concurrence sur deux vraies connexions :
+  `tests/Integration/InstrumentistScheduleConcurrencyTest.php`.

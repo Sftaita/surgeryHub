@@ -17399,3 +17399,131 @@ actif, facture, demande liée, `If-Match` périmé ; concurrence (calcul tenu pa
 transaction → 409, rien supprimé ; modification validée après le contrôle If-Match → 409 ;
 approbation / verrouillage d'un calcul invalidé entre-temps → refusés) ; rollback
 complet après la suppression du matériel.
+
+## D-196 — Éligibilité et sécurisation des affectations : une seule règle d'affiliation, engagements globaux, verrou par instrumentiste (Batch 01, 2026-12-07)
+
+**Statut : implémenté sur `feat/instrumentist-assignment-safety` ; non fusionné, non déployé.**
+Préparation : `docs/instrumentist-assignment-safety-audit.md` (PR #104, documentaire). Numéros
+voisins : D-193 (PR #103), D-194 (postes libres, PR #104), D-195 (parité ISO, Batch 00).
+
+### Contexte
+
+L'audit du 2026-12-07 a relevé quatre façons d'appliquer l'affiliation hospitalière
+(libre-service : affilié **ou freelance** ; affectations manager : **aucune** vérification ;
+sélecteurs : deux listes différentes ; alertes et binôme de poste : affiliation exigée sans
+exemption), une règle « occupé à telle heure » recopiée avec des statuts différents, et
+l'absence de tout verrou par instrumentiste : chaque parcours ne verrouillait que sa mission et
+vérifiait l'emploi du temps hors verrou, si bien que deux missions qui se chevauchent pouvaient
+être données au même instant à la même personne. En production (lecture seule, 2026-12-07) :
+aucun instrumentiste freelance, aucune mission hors affiliation — l'harmonisation ne retire
+aucune autorisation utilisée.
+
+### Décisions métier appliquées (2026-12-07)
+
+- **B01-5** — le manager décide seul des sites autorisés de chaque instrumentiste ; le statut
+  freelance n'exempte jamais ; aucune affiliation créée automatiquement.
+- **B01-1** — tout changement futur d'horaire revérifie l'éligibilité complète ; la correction
+  administrative d'une mission déjà terminée n'est pas bloquée par les affiliations actuelles.
+- **B01-2** — retrait d'affiliation : alerte manager sur les engagements futurs, aucune
+  annulation, toute nouvelle affectation sur ce site refusée.
+- **B01-3** — une mission imprévue déclarée est toujours enregistrée, son conflit signalé au
+  manager à la validation, jamais masqué.
+- **B01-4** — bloquent l'intervalle d'un instrumentiste toutes les missions qui le portent,
+  sauf annulées et rejetées ; une mission OPEN sans instrumentiste ne bloque personne.
+
+### Décision 1 — une seule règle d'affiliation
+
+`MissionEligibilityService::hasSiteMembership()` (requête) et
+`Availability\SiteAffiliation::isAffiliated()` (mémoire, voter et `allowedActions`) : affilié au
+site de la mission, pour tous. Toutes les branches `EmploymentType::FREELANCER` d'éligibilité
+disparaissent (`evaluate`, `evaluateForOffer`, `findEligibleByMission`, `evaluateRoster`,
+`MissionVoter`, `MissionActionsService`, liste `eligibleToMe`, synchronisation instrumentiste).
+`NO_SITE_MEMBERSHIP` est rapporté par `evaluateForReassignment()` (amende D-101) et **bloquant
+sous les deux politiques** (amende D-102), sauf mission déjà terminée (`endAt` passé).
+`evaluateAllCandidates()` liste tous les instrumentistes actifs (plus les membres inactifs) :
+un non-affilié apparaît grisé avec le motif au lieu d'être absent. `PlanningAlertActionService`
+n'a plus de moteur parallèle (délègue, mêmes messages 422) ; le binôme d'un poste récurrent
+passe par la même règle. `User.employmentType` reste une donnée administrative.
+
+### Décision 2 — une seule source des engagements
+
+`Availability\InstrumentistCommitmentReader` : `BLOCKING_MISSION_STATUSES` = DRAFT, OPEN,
+DECLARED, ASSIGNED, IN_PROGRESS, ENCODING_IN_PROGRESS, SUBMITTED, VALIDATED, CLOSED (tous les
+statuts réels sauf CANCELLED et REJECTED), instrumentiste présent, filtré par personne
+seulement (tous sites, groupes, versions, missions ad hoc). Lecture simple pour l'affichage et
+les lots ; lecture verrouillante (`FOR SHARE`) pour la relecture sous verrou. Alignés dessus :
+les requêtes de conflit de `MissionEligibilityService`, le rôle instrumentiste de
+`PlanningConflictDetectionService` (CLOSED inclus ; le rôle chirurgien garde `ACTIVE_STATUSES`),
+l'index instrumentiste de l'aperçu du générateur (désormais **sans filtre de site** — fin de
+l'écart §G du freeze — même requête unique, budget inchangé ; une mission annulée n'y bloque
+plus), `MissionListAnnotator`. Point d'extension : `InstrumentistCommitmentSource` (tag
+`app.instrumentist_commitment_source`), pour de futurs engagements non-Mission (préaffectations
+acceptées, Batch 04) ; aucune source n'est enregistrée, donc aucune requête de plus.
+
+### Décision 3 — verrou par instrumentiste, dans la transaction d'écriture
+
+`Availability\InstrumentistScheduleLock` : `SELECT id FROM user WHERE id IN (…) ORDER BY id FOR
+UPDATE` dans la transaction de l'appelant (exception s'il n'y en a pas), après le verrou de la
+ligne métier ; attente dépassée → 409 « Le planning de cet instrumentiste est en cours de
+modification ». `Availability\InstrumentistEngagementGuard` = verrou + éligibilité complète
+relue sous verrou (+ lecture verrouillante de l'incompatibilité D-152) ; l'appelant écrit et
+valide dans la même transaction. Parcours couverts : `claim` (pré-contrôle conservé pour l'erreur
+lisible, contrôle **autoritaire** sous verrou), `assign`, `reassign`, `relay`, `assignDirectly`,
+`createPostDeploy` (désormais transactionnel), `restoreAfterCancellation`, `updateSchedule`
+(transactionnel), affectation depuis une alerte (branches publiée et brouillon), création
+manuelle avec instrumentiste (aucun contrôle avant D-196), modification d'un brouillon
+(`patch`) qui change son créneau, `assignInstrumentistDraft`, éditeur de version
+(`PlanningDraftService::update`, une transaction, verrous du lot pris d'emblée), génération
+(`generate()`, transaction ouverte avant la construction des lignes, verrous du lot d'emblée),
+déploiement (étapes archiver/activer/publier dans une seule transaction ouverte avant
+l'activation, instrumentistes des DRAFT verrouillés et conflits bloquants relus),
+déclaration et approbation (verrou, jamais bloquant). Les demandes nominatives, la priorité de
+reprise de salle et le binôme de poste restent des propositions : éligibilité à l'envoi,
+l'engagement naît à l'acceptation (claim) ou à la génération.
+
+### Décision 4 — déclaration en conflit (B01-3)
+
+`MissionEligibilityService::declarationReview()` : motifs + missions qui se chevauchent. Audité
+dans `MISSION_DECLARED` (`declarationReview`) et `MISSION_DECLARED_APPROVED` (`approvedDespite`),
+servi aux managers dans `MissionDetailDto::$declarationReview` (missions `DECLARED`) et affiché
+dans la boîte « Approuver la mission ». Jamais bloquant.
+
+### Décision 5 — retrait d'affiliation et suspension (B01-2)
+
+`Availability\InstrumentistAuthorizationChangeReaction`, appelée après
+`InstrumentistServiceManager::deleteSiteMembership()` / `UserAdministrationService::
+removeSiteMembership()` (type `SITE_AFFILIATION_REMOVED`, ≤ 24 caractères : colonne existante,
+aucune migration) et après les deux suspensions (`INSTRUMENTIST_INACTIVE`, déjà existant) : une
+alerte par mission non terminée portant l'instrumentiste avec un statut bloquant,
+`PlanningAlertRaisedMessage` aux managers opérationnels. Le déploiement refuse aussi un
+brouillon dont l'instrumentiste n'est pas affilié (`NOT_AFFILIATED`).
+
+### Corrigé au passage
+
+`UserRepository::findInstrumentistById()` faisait `setMaxResults(1)` sur une requête qui
+charge les affiliations en jointure : la collection ne contenait qu'une affiliation, et retirer
+une affiliation d'un instrumentiste multi-sites était toujours refusé comme « dernier site ».
+
+### Migrations
+
+Aucune.
+
+### Repli (D-187)
+
+L'ancien code lit des données inchangées ; seule valeur nouvelle écrite : le type d'alerte
+`SITE_AFFILIATION_REMOVED` (VARCHAR) — l'ancien `PlanningAlertType::from()` lèverait sur ces
+lignes : avant un retour au code seul, résoudre ou supprimer ces alertes (ou déployer d'abord une
+release « enum-compat » qui connaît la valeur), comme D-187. Le payload d'audit enrichi
+(`declarationReview`, `approvedDespite`) est ignoré par l'ancien code.
+
+### Tests
+
+`InstrumentistScheduleConcurrencyTest` (deux vraies connexions : claim/claim sur deux sites,
+claim/affectation manager, affectation/réaffectation, déploiement/engagement en cours, verrou
+hors transaction refusé) ; `InstrumentistAssignmentSafetyD196Test` (HTTP + MySQL : sites
+différents, versions différentes, changement d'horaire, mission OPEN sans instrumentiste,
+salarié / freelance non affiliés sur tous les parcours, freelance affilié, sélecteur, inactif,
+mission passée, retrait d'affiliation, suspension, déclaration en conflit, déploiement d'un
+brouillon non affilié) ; `InstrumentistCommitmentArchitectureTest` ; tests unitaires mis à jour
+(freelance plus jamais exempté, `evaluateForReassignment()` vérifie l'affiliation) ; frontend
+`DeclarationReviewNotice.test.tsx`.
