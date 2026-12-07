@@ -337,8 +337,27 @@ export interface Mission {
   cancellation?: MissionCancellationInfo | null;
   /** D-182 — doublon : mission conservée à la place / missions annulées remplacées par celle-ci. */
   replacement?: { replacedByMissionId: number | null; replacesMissionIds: number[] } | null;
+  /**
+   * D-196 (B01-3) — managers, mission DÉCLARÉE : ce que la déclaration révèle (calculé par le
+   * serveur, jamais bloquant) — motifs (SCHEDULE_CONFLICT, ABSENT…) et missions qui se chevauchent.
+   */
+  declarationReview?: MissionDeclarationReview | null;
 
   [key: string]: unknown;
+}
+
+/** D-196 (B01-3) — see Mission.declarationReview. */
+export interface MissionDeclarationReview {
+  reasons: string[];
+  conflicts: Array<{
+    missionId: number | null;
+    missionStatus: string | null;
+    siteName: string | null;
+    surgeonName: string | null;
+    startAt: string | null;
+    endAt: string | null;
+    source: string;
+  }>;
 }
 
 /**

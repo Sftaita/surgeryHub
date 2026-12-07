@@ -15,6 +15,7 @@ const TYPE_LABELS: Record<PlanningAlertType, string> = {
   OCCURRENCE_CANCELLED: "Mission annulée",
   INSTRUMENTIST_INACTIVE: "Instrumentiste inactif",
   SURGEON_INCOMPATIBILITY: "Incompatibilité chirurgien–instrumentiste",
+  SITE_AFFILIATION_REMOVED: "Affiliation au site retirée",
 };
 
 type Severity = "crit" | "warn" | "info";
@@ -28,6 +29,7 @@ const TYPE_SEVERITY: Record<PlanningAlertType, Severity> = {
   OCCURRENCE_CANCELLED: "warn",
   INSTRUMENTIST_INACTIVE: "warn",
   SURGEON_INCOMPATIBILITY: "crit",
+  SITE_AFFILIATION_REMOVED: "warn",
 };
 
 const STATUS_LABELS: Record<PlanningAlertStatus, string> = {
@@ -99,6 +101,8 @@ function buildProbleme(alert: PlanningAlertV2): string {
       return `Instrumentiste devenu(e) inactif(ve) — mission du ${formatFr(date)} toujours assignée`;
     case "SURGEON_INCOMPATIBILITY":
       return `Instrumentiste incompatible avec ${surgeon} — mission du ${formatFr(date)} toujours affectée : réaffectez-la, ouvrez-la au pool ou levez l'incompatibilité`;
+    case "SITE_AFFILIATION_REMOVED":
+      return `Instrumentiste plus affilié(e) à ce site — mission du ${formatFr(date)} toujours affectée (jamais annulée automatiquement) : réaffectez-la, ouvrez-la au pool ou affiliez à nouveau l'instrumentiste`;
   }
 }
 
