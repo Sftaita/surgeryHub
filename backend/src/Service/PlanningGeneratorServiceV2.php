@@ -20,7 +20,6 @@ use App\Enum\OccurrenceExceptionSource;
 use App\Enum\OccurrenceExceptionType;
 use App\Enum\PlanningVersionScopeSource;
 use App\Enum\PlanningVersionStatus;
-use App\Enum\RecurrenceFrequency;
 use App\Enum\SchedulePrecision;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -42,7 +41,14 @@ class PlanningGeneratorServiceV2
         private readonly MissionEligibilityService $eligibilityService,
         private readonly PlanningActivityRecorder $activity,
         private readonly ?MultiRoomConfirmationService $multiRoom = null,
-    ) {}
+        ?RecurrenceExpander $recurrence = null,
+    ) {
+        // D-195 — the single, pure recurrence engine (optional only so that hand-built test
+        // instances keep working; the container always injects the shared service).
+        $this->recurrence = $recurrence ?? new RecurrenceExpander();
+    }
+
+    private readonly RecurrenceExpander $recurrence;
 
     /**
      * D-156 — what the last preview() did for occurrences matched WITHOUT a stable link (by the
@@ -434,6 +440,11 @@ class PlanningGeneratorServiceV2
                 'weekdays'   => $weekdays,
                 'monthWeeks' => $monthWeeks,
             ];
+            // D-195 — only when set, so that the fingerprint of an unclassified (legacy) post is
+            // unchanged by the new column.
+            if ($rule->getWeekPattern() !== null) {
+                $postData[array_key_last($postData)]['weekPattern'] = $rule->getWeekPattern()->value;
+            }
         }
         usort($postData, static fn (array $a, array $b) => $a['id'] <=> $b['id']);
 
@@ -789,92 +800,20 @@ class PlanningGeneratorServiceV2
      * D-103 (Lot 3) — public read-only wrapper around the recurrence engine, for callers
      * that need theoretical occurrence dates of a Post within a range WITHOUT running a
      * full preview() (no absence/mission/conflict resolution — just the pure recurrence
-     * rule). Reuses isOccurrenceActive() as the single source of truth for interval/
-     * weekdays/monthWeeks math — never reimplemented outside this class.
+     * rule). D-195: the math lives in RecurrenceExpander, the single recurrence engine —
+     * never reimplemented elsewhere.
      *
      * @return \DateTimeImmutable[] ascending, date-only
      */
     public function theoreticalOccurrenceDates(SurgeonSchedulePost $post, \DateTimeImmutable $from, \DateTimeImmutable $to): array
     {
-        $current = $from > $post->getStartDate() ? $from : $post->getStartDate();
-        $end     = $post->getEndDate() !== null && $post->getEndDate() < $to ? $post->getEndDate() : $to;
-
-        $dates = [];
-        while ($current <= $end) {
-            if ($this->isOccurrenceActive($post, $current, (int) $current->format('N'))) {
-                $dates[] = $current;
-            }
-            $current = $current->modify('+1 day');
-        }
-
-        return $dates;
+        return $this->recurrence->occurrences($post->getRecurrence(), $post->getStartDate(), $post->getEndDate(), $from, $to);
     }
 
+    /** D-195 — delegates to the shared RecurrenceExpander (ISO parity, alternation, monthly). */
     private function isOccurrenceActive(SurgeonSchedulePost $post, \DateTimeImmutable $date, int $isoDay): bool
     {
-        if ($date < $post->getStartDate()) {
-            return false;
-        }
-        if ($post->getEndDate() !== null && $date > $post->getEndDate()) {
-            return false;
-        }
-
-        $rule = $post->getRecurrence();
-
-        if ($rule->getFrequency() === RecurrenceFrequency::WEEKLY) {
-            if (!in_array($isoDay, $rule->getWeekdays(), true)) {
-                return false;
-            }
-            return $this->weekPhaseMatches($date, $rule->getAnchorDate(), $rule->getInterval());
-        }
-
-        // MONTHLY
-        $interval   = max(1, $rule->getInterval());
-        $anchor     = $rule->getAnchorDate();
-        $monthsDiff = ((int) $date->format('Y') - (int) $anchor->format('Y')) * 12
-            + ((int) $date->format('n') - (int) $anchor->format('n'));
-        $mod = $monthsDiff % $interval;
-        if ($mod < 0) {
-            $mod += $interval;
-        }
-        if ($mod !== 0) {
-            return false;
-        }
-
-        if (!in_array($isoDay, $rule->getWeekdays(), true)) {
-            return false;
-        }
-
-        // nth-occurrence-of-this-weekday-in-the-month: occurrences of a given weekday are
-        // always exactly 7 days apart, so ceil(dayOfMonth / 7) is the correct 1-5 index
-        // regardless of what weekday the month starts on (this is NOT "calendar week").
-        $nth = (int) ceil(((int) $date->format('j')) / 7);
-        return in_array($nth, $rule->getMonthWeeks(), true);
-    }
-
-    private function weekPhaseMatches(\DateTimeImmutable $date, \DateTimeImmutable $anchor, int $interval): bool
-    {
-        if ($interval <= 1) {
-            return true;
-        }
-
-        $dateMonday   = $this->mondayOf($date);
-        $anchorMonday = $this->mondayOf($anchor);
-        $diff         = $dateMonday->diff($anchorMonday);
-        $days         = $diff->days * ($diff->invert ? -1 : 1);
-        $weeks        = intdiv($days, 7);
-
-        $mod = $weeks % $interval;
-        if ($mod < 0) {
-            $mod += $interval;
-        }
-        return $mod === 0;
-    }
-
-    private function mondayOf(\DateTimeImmutable $date): \DateTimeImmutable
-    {
-        $isoDay = (int) $date->format('N');
-        return $isoDay === 1 ? $date : $date->modify('-' . ($isoDay - 1) . ' days');
+        return $this->recurrence->occursOn($post->getRecurrence(), $post->getStartDate(), $post->getEndDate(), $date);
     }
 
     private function monthRange(string $month): array

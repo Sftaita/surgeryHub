@@ -4,6 +4,7 @@ namespace App\Service;
 
 use App\Entity\Hospital;
 use App\Entity\RecurrenceRule;
+use App\Enum\RecurrenceWeekPattern;
 use App\Entity\ShiftPeriodConfig;
 use App\Entity\SurgeonSchedulePost;
 use App\Entity\User;
@@ -248,7 +249,7 @@ class SurgeonSchedulePostService
         }
     }
 
-    /** @param array{frequency?: mixed, interval?: mixed, weekdays?: mixed, anchorDate?: mixed, monthWeeks?: mixed} $data */
+    /** @param array{frequency?: mixed, interval?: mixed, weekdays?: mixed, anchorDate?: mixed, monthWeeks?: mixed, weekPattern?: mixed} $data */
     private function buildRecurrence(array $data): RecurrenceRule
     {
         $frequency = $data['frequency'] ?? null;
@@ -271,7 +272,19 @@ class SurgeonSchedulePostService
             }
         }
 
+        $weekPattern = $data['weekPattern'] ?? null;
+        if ($weekPattern !== null && !$weekPattern instanceof RecurrenceWeekPattern) {
+            throw new BadRequestHttpException('recurrence.weekPattern invalide.');
+        }
+        if ($weekPattern !== null && $frequency !== RecurrenceFrequency::WEEKLY) {
+            throw new BadRequestHttpException("recurrence.weekPattern ne s'applique qu'à une récurrence WEEKLY.");
+        }
+
         $anchorDate = $data['anchorDate'] ?? null;
+        if ($weekPattern?->isIsoParity() && !$anchorDate instanceof \DateTimeImmutable) {
+            // D-195 — the anchor is irrelevant to an ISO parity rule (stored canonically below).
+            $anchorDate = new \DateTimeImmutable(RecurrenceWeekPatternClassifier::COMPAT_ODD_ANCHOR);
+        }
         if (!$anchorDate instanceof \DateTimeImmutable) {
             throw new BadRequestHttpException('recurrence.anchorDate est requis et doit être une date valide.');
         }
@@ -295,7 +308,40 @@ class SurgeonSchedulePostService
         $rule->setAnchorDate($anchorDate);
         $rule->setMonthWeeks($frequency === RecurrenceFrequency::MONTHLY ? array_values(array_unique($monthWeeks)) : []);
 
+        if ($frequency === RecurrenceFrequency::WEEKLY) {
+            $this->applyWeekPattern($rule, $weekPattern);
+        }
+
         return $rule;
+    }
+
+    /**
+     * D-195 — every WEEKLY rule written from now on carries an explicit pattern.
+     *
+     * Without one (a client predating D-195, e.g. a cached PWA), the historical presets are
+     * read with their validated business meaning (B00-1: anchor 2024-01-01 / 2024-01-08 with
+     * interval 2 = ISO odd / even weeks); otherwise interval 1 = every week, interval ≥ 2 =
+     * strict alternation from the given anchor. ISO rules are stored canonically
+     * (RecurrenceWeekPatternClassifier: interval 2 + rollback-compatible anchor).
+     */
+    private function applyWeekPattern(RecurrenceRule $rule, ?RecurrenceWeekPattern $pattern): void
+    {
+        $classifier = new RecurrenceWeekPatternClassifier();
+        $pattern ??= $classifier->legacyPresetPattern($rule)
+            ?? ($rule->getInterval() <= 1 ? RecurrenceWeekPattern::EVERY_WEEK : RecurrenceWeekPattern::ALTERNATING);
+
+        if ($pattern->isIsoParity()) {
+            $classifier->applyIso($rule, $pattern);
+
+            return;
+        }
+        if ($pattern === RecurrenceWeekPattern::EVERY_WEEK && $rule->getInterval() !== 1) {
+            throw new BadRequestHttpException('recurrence.interval doit valoir 1 pour une récurrence chaque semaine.');
+        }
+        if ($pattern === RecurrenceWeekPattern::ALTERNATING && $rule->getInterval() < 2) {
+            throw new BadRequestHttpException('recurrence.interval doit être >= 2 pour une alternance (une semaine sur N).');
+        }
+        $rule->setWeekPattern($pattern);
     }
 
     private function notFound(string $message): NotFoundHttpException
