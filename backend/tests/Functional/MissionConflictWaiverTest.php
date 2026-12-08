@@ -27,6 +27,10 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
  * sharing one floating instrumentist" shape (same surgeon + same instrumentist + same
  * site + overlapping hours). Everything else (different surgeon, different site, ABSENCE)
  * stays unconditionally blocking — see MissionConflictWaiverService's own docblock.
+ *
+ * D-196 Révision 1 (2026-12-08) — closed: no conflict of an instrumentist is waivable any more,
+ * authorize() refuses every pair and a waiver authorized before never unblocks a deploy. These
+ * tests now pin that closure (and the cleanup of the rows kept from before).
  */
 final class MissionConflictWaiverTest extends WebTestCase
 {
@@ -213,6 +217,30 @@ final class MissionConflictWaiverTest extends WebTestCase
         return $m;
     }
 
+    /** A waiver authorized before D-196 Révision 1, matching both missions' current state. */
+    private function legacyWaiver(Mission $a, Mission $b, User $manager): MissionConflictWaiver
+    {
+        [$low, $high] = $a->getId() < $b->getId() ? [$a, $b] : [$b, $a];
+        $w = new MissionConflictWaiver();
+        $w->setMissionLow($low);
+        $w->setMissionHigh($high);
+        $w->setSiteId($low->getSite()->getId());
+        $w->setSurgeonId($low->getSurgeon()->getId());
+        $w->setInstrumentistId($low->getInstrumentist()->getId());
+        $w->setMissionLowStartAt($low->getStartAt());
+        $w->setMissionLowEndAt($low->getEndAt());
+        $w->setMissionHighStartAt($high->getStartAt());
+        $w->setMissionHighEndAt($high->getEndAt());
+        $w->setAuthorizedBy($manager);
+        $w->setAuthorizedAt(new \DateTimeImmutable('-1 day'));
+        $w->setReason('Accordée avant D-196.');
+        $this->em->persist($w);
+        $this->em->flush();
+        $this->createdWaiverIds[] = $w->getId();
+
+        return $w;
+    }
+
     private function trackWaiversFor(int $missionId): void
     {
         foreach ($this->em->getRepository(MissionConflictWaiver::class)->findBy(['missionLow' => $missionId]) as $w) {
@@ -250,12 +278,9 @@ final class MissionConflictWaiverTest extends WebTestCase
         self::assertNull($this->em->getRepository(MissionConflictWaiver::class)->findOneBy(['missionHigh' => $mission->getId()]));
     }
 
-    /**
-     * The narrow D-091 follow-up waiver is unchanged for what D-156 does not group
-     * (CONSULTATION missions — out of scope of the multi-room prestation in this version).
-     */
+    /** D-196 Révision 1 — even the former waivable shape (CONSULTATION, not grouped by D-156). */
     #[WithoutErrorHandler]
-    public function test_same_surgeon_same_instrumentist_same_site_conflict_is_reported_waivable(): void
+    public function test_same_surgeon_same_instrumentist_same_site_conflict_is_no_longer_waivable(): void
     {
         $client   = $this->boot();
         $manager  = $this->createUser('ROLE_MANAGER');
@@ -275,11 +300,11 @@ final class MissionConflictWaiverTest extends WebTestCase
         $conflict = current(array_filter($body['conflicts'], fn ($c) => $c['missionId'] === $mission->getId()));
         self::assertNotFalse($conflict);
         self::assertSame('CROSS_SITE_CONFLICT', $conflict['type']);
-        self::assertTrue($conflict['waivable'], 'Same surgeon + same instrumentist + same site must be reported as waivable.');
+        self::assertFalse($conflict['waivable'], 'D-196 Révision 1 — no conflict of an instrumentist is waivable any more.');
     }
 
     #[WithoutErrorHandler]
-    public function test_authorizing_a_waivable_conflict_unblocks_deploy(): void
+    public function test_authorizing_is_refused_and_the_deploy_stays_blocked(): void
     {
         $client   = $this->boot();
         $manager  = $this->createUser('ROLE_MANAGER');
@@ -288,33 +313,47 @@ final class MissionConflictWaiverTest extends WebTestCase
         $instr    = $this->createUser('ROLE_INSTRUMENTIST');
         $site     = $this->makeSite('Double');
 
-        // CONSULTATION (D-156 groups BLOC missions only): the waiver mechanism still applies.
         $existing = $this->makeMission(null, $site, $surgeon, $manager, '2026-11-03', '08:00', '13:00', $instr, MissionStatus::ASSIGNED, MissionType::CONSULTATION);
         $version  = $this->makeDraftVersion($site, $manager, '2026-11-01', '2026-11-30');
         $mission  = $this->makeMission($version, $site, $surgeon, $manager, '2026-11-03', '10:00', '14:00', $instr, MissionStatus::DRAFT, MissionType::CONSULTATION);
-
-        $blocked = $this->deploy($client, $token, $version);
-        self::assertSame(409, $blocked->getStatusCode());
 
         $authResponse = $this->authorize($client, $token, [
             ['missionId' => $mission->getId(), 'conflictingMissionId' => $existing->getId()],
         ], 'Double salle validée par le chef de bloc.');
         self::assertSame(200, $authResponse->getStatusCode(), (string) $authResponse->getContent());
         $authBody = json_decode((string) $authResponse->getContent(), true);
-        self::assertCount(1, $authBody['authorized']);
-        self::assertCount(0, $authBody['failed']);
+        self::assertCount(0, $authBody['authorized']);
+        self::assertCount(1, $authBody['failed']);
+        self::assertStringContainsString('plus dérogeable', $authBody['failed'][0]['reason']);
         $this->trackWaiversFor($mission->getId());
+        self::assertNull($this->em->getRepository(MissionConflictWaiver::class)->findOneBy(['missionHigh' => $mission->getId()]), 'nothing persisted');
 
-        $deployed = $this->deploy($client, $token, $version);
-        self::assertSame(200, $deployed->getStatusCode(), (string) $deployed->getContent());
-        $fresh = $this->freshMission($mission->getId());
-        self::assertSame(MissionStatus::ASSIGNED, $fresh->getStatus());
+        self::assertSame(409, $this->deploy($client, $token, $version)->getStatusCode());
+        self::assertSame(MissionStatus::DRAFT, $this->freshMission($mission->getId())->getStatus());
+    }
 
-        $waiver = $this->em->getRepository(MissionConflictWaiver::class)->findOneBy(['missionHigh' => $mission->getId()]) ?? $this->em->getRepository(MissionConflictWaiver::class)->findOneBy(['missionLow' => $mission->getId()]);
-        self::assertNotNull($waiver, 'The authorization must be persisted.');
-        self::assertSame($manager->getId(), $waiver->getAuthorizedBy()->getId());
-        self::assertSame('Double salle validée par le chef de bloc.', $waiver->getReason());
-        self::assertTrue($waiver->isActive());
+    #[WithoutErrorHandler]
+    public function test_a_waiver_authorized_before_the_revision_no_longer_unblocks_the_deploy_and_is_kept(): void
+    {
+        $client   = $this->boot();
+        $manager  = $this->createUser('ROLE_MANAGER');
+        $token    = $this->login($client, $manager);
+        $surgeon  = $this->createUser('ROLE_SURGEON');
+        $instr    = $this->createUser('ROLE_INSTRUMENTIST');
+        $site     = $this->makeSite('Legacy');
+
+        $existing = $this->makeMission(null, $site, $surgeon, $manager, '2026-11-06', '08:00', '13:00', $instr, MissionStatus::ASSIGNED, MissionType::CONSULTATION);
+        $version  = $this->makeDraftVersion($site, $manager, '2026-11-01', '2026-11-30');
+        $mission  = $this->makeMission($version, $site, $surgeon, $manager, '2026-11-06', '10:00', '14:00', $instr, MissionStatus::DRAFT, MissionType::CONSULTATION);
+        $waiver   = $this->legacyWaiver($existing, $mission, $manager);
+
+        $response = $this->deploy($client, $token, $version);
+        self::assertSame(409, $response->getStatusCode(), 'a former waiver never lets a conflict through');
+        self::assertSame(MissionStatus::DRAFT, $this->freshMission($mission->getId())->getStatus());
+
+        $kept = $this->em->find(MissionConflictWaiver::class, $waiver->getId());
+        self::assertNotNull($kept, 'history kept');
+        self::assertTrue($kept->isActive(), 'not invalidated: a rollback of the code would give it back its effect');
     }
 
     // ── Rule 5 — different surgeon on the two missions: never waivable ──────────
@@ -346,7 +385,7 @@ final class MissionConflictWaiverTest extends WebTestCase
         $authBody = json_decode((string) $authResponse->getContent(), true);
         self::assertCount(0, $authBody['authorized']);
         self::assertCount(1, $authBody['failed']);
-        self::assertStringContainsString('Chirurgiens différents', $authBody['failed'][0]['reason']);
+        self::assertStringContainsString('plus dérogeable', $authBody['failed'][0]['reason']);
 
         // Still blocked — nothing was authorized.
         $stillBlocked = $this->deploy($client, $token, $version);
@@ -380,80 +419,7 @@ final class MissionConflictWaiverTest extends WebTestCase
         ]);
         $authBody = json_decode((string) $authResponse->getContent(), true);
         self::assertCount(0, $authBody['authorized']);
-        self::assertStringContainsString('Sites différents', $authBody['failed'][0]['reason']);
-    }
-
-    // ── Rule 8 — a later change to either mission invalidates the waiver ────────
-
-    #[WithoutErrorHandler]
-    public function test_waiver_is_invalidated_when_instrumentist_changes_afterward(): void
-    {
-        // D-035/D-091-amend (2026-09-13): same surgeon + same site double-room overlaps are
-        // no longer a conflict at all when the instrumentists differ — so reassigning the
-        // draft mission away from instrA (the waived pairing) to a genuinely FREE
-        // instrumentist would now deploy clean with zero waiver involved, which would prove
-        // nothing about waiver staleness. To still exercise "a waiver must not silently
-        // keep applying once the state it was granted for has changed", instrB here is
-        // ALSO busy elsewhere (different surgeon) — so after the reassignment there is a
-        // fresh, genuinely non-waivable INSTRUMENTIST_CONFLICT, unrelated to the original
-        // waiver, which must independently be found stale.
-        $client       = $this->boot();
-        $manager      = $this->createUser('ROLE_MANAGER');
-        $token        = $this->login($client, $manager);
-        $surgeon      = $this->createUser('ROLE_SURGEON');
-        $surgeonOther = $this->createUser('ROLE_SURGEON');
-        $instrA       = $this->createUser('ROLE_INSTRUMENTIST');
-        $instrB       = $this->createUser('ROLE_INSTRUMENTIST');
-        $site         = $this->makeSite('Double');
-
-        $existing = $this->makeMission(null, $site, $surgeon, $manager, '2026-11-06', '08:00', '13:00', $instrA, MissionStatus::ASSIGNED);
-        $version  = $this->makeDraftVersion($site, $manager, '2026-11-01', '2026-11-30');
-        $mission  = $this->makeMission($version, $site, $surgeon, $manager, '2026-11-06', '10:00', '14:00', $instrA);
-
-        // instrB already committed elsewhere (different surgeon), overlapping the window
-        // the draft mission will move into once reassigned below.
-        $this->makeMission(null, $site, $surgeonOther, $manager, '2026-11-06', '11:00', '12:00', $instrB, MissionStatus::ASSIGNED);
-
-        $authResponse = $this->authorize($client, $token, [
-            ['missionId' => $mission->getId(), 'conflictingMissionId' => $existing->getId()],
-        ]);
-        self::assertSame(1, count(json_decode((string) $authResponse->getContent(), true)['authorized']));
-        $this->trackWaiversFor($mission->getId());
-
-        // Still DRAFT — the manager reassigns this mission to a different instrumentist
-        // (e.g. picked someone else in the editor) BEFORE ever deploying. The waiver was
-        // granted for instrA on both sides; it must not silently keep applying to instrB.
-        // freshMission() clears the EM, so instrB must be re-fetched too — otherwise
-        // Doctrine sees it as a new, unmanaged entity on flush().
-        $freshMission = $this->freshMission($mission->getId());
-        $freshInstrB  = $this->em->find(User::class, $instrB->getId());
-        $freshMission->setInstrumentist($freshInstrB);
-        $this->em->flush();
-
-        $response = $this->deploy($client, $token, $version);
-        self::assertSame(409, $response->getStatusCode(), 'instrB is genuinely double-booked with a different surgeon — must block regardless of the stale waiver.');
-        $body = json_decode((string) $response->getContent(), true);
-        $conflict = current(array_filter($body['conflicts'], fn ($c) => $c['missionId'] === $mission->getId()));
-        self::assertNotFalse($conflict);
-        self::assertSame($instrB->getId(), $conflict['instrumentistId']);
-        self::assertFalse($conflict['waivable'], 'Different surgeons on this new pairing — never the waivable shape.');
-
-        // The ORIGINAL waiver (mission ↔ existing, granted for the instrA pairing) must be
-        // found stale the moment it's consulted directly — it no longer describes either
-        // mission's current state (mission's instrumentist is now instrB, not instrA).
-        /** @var \App\Service\MissionConflictWaiverService $waiverService */
-        $waiverService = static::getContainer()->get(\App\Service\MissionConflictWaiverService::class);
-        $freshExisting = $this->freshMission($existing->getId());
-        $freshMissionAgain = $this->em->find(Mission::class, $mission->getId());
-        self::assertNull($waiverService->findActiveWaiver($freshMissionAgain, $freshExisting), 'The waiver must no longer be considered active once the instrumentist it was granted for has changed.');
-
-        $waiver = $this->em->getRepository(MissionConflictWaiver::class)->findOneBy(
-            ['missionLow' => min($mission->getId(), $existing->getId()), 'missionHigh' => max($mission->getId(), $existing->getId())],
-            ['authorizedAt' => 'DESC'],
-        );
-        self::assertNotNull($waiver);
-        self::assertFalse($waiver->isActive(), 'Changing the waived mission\'s instrumentist must invalidate the original waiver.');
-        self::assertNotNull($waiver->getInvalidatedReason());
+        self::assertStringContainsString('plus dérogeable', $authBody['failed'][0]['reason']);
     }
 
     // ── Rule 2 — "tout autoriser d'un coup": one batch call, mixed success/failure ──
@@ -469,10 +435,10 @@ final class MissionConflictWaiverTest extends WebTestCase
         $instr    = $this->createUser('ROLE_INSTRUMENTIST');
         $site     = $this->makeSite('Bulk');
 
-        // Waivable pair.
-        $existingA = $this->makeMission(null, $site, $surgeon, $manager, '2026-11-07', '08:00', '13:00', $instr, MissionStatus::ASSIGNED);
+        // Formerly waivable pair (CONSULTATION: not a D-156 multi-room prestation).
+        $existingA = $this->makeMission(null, $site, $surgeon, $manager, '2026-11-07', '08:00', '13:00', $instr, MissionStatus::ASSIGNED, MissionType::CONSULTATION);
         $version   = $this->makeDraftVersion($site, $manager, '2026-11-01', '2026-11-30');
-        $missionA  = $this->makeMission($version, $site, $surgeon, $manager, '2026-11-07', '10:00', '14:00', $instr);
+        $missionA  = $this->makeMission($version, $site, $surgeon, $manager, '2026-11-07', '10:00', '14:00', $instr, MissionStatus::DRAFT, MissionType::CONSULTATION);
 
         // Non-waivable pair (different surgeon), same version.
         $existingB = $this->makeMission(null, $site, $surgeonOther, $manager, '2026-11-07', '15:00', '18:00', $instr, MissionStatus::ASSIGNED);
@@ -484,8 +450,9 @@ final class MissionConflictWaiverTest extends WebTestCase
         ]);
         self::assertSame(200, $authResponse->getStatusCode());
         $authBody = json_decode((string) $authResponse->getContent(), true);
-        self::assertCount(1, $authBody['authorized'], 'Exactly the waivable pair must succeed.');
-        self::assertCount(1, $authBody['failed'], 'The non-waivable pair must fail without blocking the other one.');
+        // D-196 Révision 1 — each pair still processed independently, and each one refused.
+        self::assertCount(0, $authBody['authorized']);
+        self::assertCount(2, $authBody['failed']);
         $this->trackWaiversFor($missionA->getId());
 
         // Deploy still blocked — one conflict (missionB) was never authorized.
@@ -494,8 +461,8 @@ final class MissionConflictWaiverTest extends WebTestCase
         $body = json_decode((string) $response->getContent(), true);
         $remaining = array_filter($body['conflicts'], fn ($c) => $c['missionId'] === $missionB->getId());
         self::assertNotEmpty($remaining, 'missionB\'s conflict must still be reported — it was never authorized.');
-        $goneA = array_filter($body['conflicts'], fn ($c) => $c['missionId'] === $missionA->getId());
-        self::assertEmpty($goneA, 'missionA\'s conflict must be gone — it was successfully authorized.');
+        $stillA = array_filter($body['conflicts'], fn ($c) => $c['missionId'] === $missionA->getId());
+        self::assertNotEmpty($stillA, 'missionA\'s conflict stays blocking — nothing can be authorized any more.');
     }
 
     // ── Regression — deleting a draft must never leave a dangling waiver row ────
@@ -521,11 +488,8 @@ final class MissionConflictWaiverTest extends WebTestCase
         $version  = $this->makeDraftVersion($site, $manager, '2026-11-01', '2026-11-30');
         $mission  = $this->makeMission($version, $site, $surgeon, $manager, '2026-11-20', '10:00', '14:00', $instr);
 
-        $authResponse = $this->authorize($client, $token, [
-            ['missionId' => $mission->getId(), 'conflictingMissionId' => $existing->getId()],
-        ]);
-        self::assertSame(200, $authResponse->getStatusCode());
-        $waiverId = json_decode((string) $authResponse->getContent(), true)['authorized'][0]['waiverId'];
+        // A waiver kept from before D-196 Révision 1 (none can be authorized any more).
+        $waiverId = $this->legacyWaiver($existing, $mission, $manager)->getId();
 
         $response = $this->deleteJson($client, $token, "/api/planning/versions/{$version->getId()}");
         self::assertSame(Response::HTTP_NO_CONTENT, $response->getStatusCode(), (string) $response->getContent());

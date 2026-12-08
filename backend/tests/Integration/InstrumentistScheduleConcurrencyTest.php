@@ -332,6 +332,152 @@ final class InstrumentistScheduleConcurrencyTest extends KernelTestCase
         self::assertSame('ASSIGNED', $this->statusOf($draft->getId())['status']);
     }
 
+    // ── 6. schedule change / claim (D-196 revision of D-091) ─────────────────
+
+    public function test_a_claim_waits_for_a_schedule_change_in_progress_then_is_refused(): void
+    {
+        [$siteA, $siteB] = [$this->site(), $this->site()];
+        $x = $this->user('ROLE_INSTRUMENTIST', $siteA, $siteB);
+        $manager = $this->user('ROLE_MANAGER');
+        $a = $this->mission($siteA, MissionStatus::ASSIGNED, $this->day(), '08:00', '10:00', $x);
+        $b = $this->mission($siteB, MissionStatus::OPEN, $this->day(), '11:00', '13:00');
+        $tz = new \DateTimeZone('Europe/Brussels');
+
+        $loser = $this->connection();
+        $staleB = $loser->find(Mission::class, $b->getId());
+        $staleX = $loser->find(User::class, $x->getId());
+
+        // Winner: extends A to 12:00 (over B's slot), not committed yet.
+        $winner = $this->connection();
+        $winner->getConnection()->beginTransaction();
+        $this->postDeploy($winner)->updateSchedule(
+            $winner->find(Mission::class, $a->getId()), $winner->find(User::class, $manager->getId()),
+            null, new \DateTimeImmutable($this->day() . ' 12:00', $tz), null, null, false,
+        );
+
+        $waiting = $this->connection();
+        try {
+            $this->postDeploy($waiting)->claim($waiting->find(Mission::class, $b->getId()), $waiting->find(User::class, $x->getId()));
+            self::fail('The claim must wait for the schedule change in progress.');
+        } catch (ConflictHttpException $e) {
+            self::assertStringContainsString('en cours de modification', $e->getMessage());
+        }
+        $winner->getConnection()->commit();
+
+        try {
+            $this->postDeploy($loser)->claim($staleB, $staleX);
+            self::fail('The claim must see the committed schedule change.');
+        } catch (MissionClaimIneligibleException $e) {
+            self::assertContains(EligibilityReason::SCHEDULE_CONFLICT, $e->getReasons());
+        }
+        self::assertSame('OPEN', $this->statusOf($b->getId())['status']);
+    }
+
+    public function test_a_schedule_change_waits_for_a_concurrent_claim_then_is_refused(): void
+    {
+        [$siteA, $siteB] = [$this->site(), $this->site()];
+        $x = $this->user('ROLE_INSTRUMENTIST', $siteA, $siteB);
+        $manager = $this->user('ROLE_MANAGER');
+        $a = $this->mission($siteA, MissionStatus::ASSIGNED, $this->day(), '08:00', '10:00', $x);
+        $b = $this->mission($siteB, MissionStatus::OPEN, $this->day(), '11:00', '13:00');
+        $tz = new \DateTimeZone('Europe/Brussels');
+
+        $loser = $this->connection();
+        $staleA = $loser->find(Mission::class, $a->getId());
+        $staleManager = $loser->find(User::class, $manager->getId());
+
+        $winner = $this->holdClaim($b, $x);
+        $waiting = $this->connection();
+        try {
+            $this->postDeploy($waiting)->updateSchedule(
+                $waiting->find(Mission::class, $a->getId()), $waiting->find(User::class, $manager->getId()),
+                null, new \DateTimeImmutable($this->day() . ' 12:00', $tz), null, null, false,
+            );
+            self::fail('The schedule change must wait for the claim in progress.');
+        } catch (ConflictHttpException) {
+        }
+        $winner->getConnection()->commit();
+
+        try {
+            $this->postDeploy($loser)->updateSchedule($staleA, $staleManager, null, new \DateTimeImmutable($this->day() . ' 12:00', $tz), null, null, false);
+            self::fail('The schedule change must see the committed claim.');
+        } catch (InstrumentistIneligibleException $e) {
+            self::assertSame([EligibilityReason::SCHEDULE_CONFLICT], $e->getReasons());
+        }
+        self::assertSame('10:00', substr((string) $this->em->getConnection()->fetchOne('SELECT end_at FROM mission WHERE id = ?', [$a->getId()]), 11, 5), 'A keeps its slot');
+    }
+
+    // ── 7. schedule change / manager assignment ──────────────────────────────
+
+    public function test_a_manager_assignment_waits_for_a_schedule_change_in_progress_then_is_refused(): void
+    {
+        [$siteA, $siteB] = [$this->site(), $this->site()];
+        $x = $this->user('ROLE_INSTRUMENTIST', $siteA, $siteB);
+        $manager = $this->user('ROLE_MANAGER');
+        $a = $this->mission($siteA, MissionStatus::ASSIGNED, $this->day(), '08:00', '10:00', $x);
+        $b = $this->mission($siteB, MissionStatus::OPEN, $this->day(), '11:00', '13:00');
+        $tz = new \DateTimeZone('Europe/Brussels');
+
+        $loser = $this->connection();
+        $staleB = $loser->find(Mission::class, $b->getId());
+        $staleManager = $loser->find(User::class, $manager->getId());
+
+        $winner = $this->connection();
+        $winner->getConnection()->beginTransaction();
+        $this->postDeploy($winner)->updateSchedule(
+            $winner->find(Mission::class, $a->getId()), $winner->find(User::class, $manager->getId()),
+            null, new \DateTimeImmutable($this->day() . ' 12:00', $tz), null, null, false,
+        );
+
+        $waiting = $this->connection();
+        try {
+            $this->postDeploy($waiting)->assign($waiting->find(Mission::class, $b->getId()), $waiting->find(User::class, $manager->getId()), $x->getId());
+            self::fail('The assignment must wait for the schedule change in progress.');
+        } catch (ConflictHttpException) {
+        }
+        $winner->getConnection()->commit();
+
+        try {
+            $this->postDeploy($loser)->assign($staleB, $staleManager, $x->getId());
+            self::fail('The assignment must see the committed schedule change.');
+        } catch (InstrumentistIneligibleException $e) {
+            self::assertSame([EligibilityReason::SCHEDULE_CONFLICT], $e->getReasons());
+        }
+        self::assertNull($this->statusOf($b->getId())['instrumentist_id']);
+    }
+
+    // ── 8. deterministic lock order: crossed batches wait, never deadlock ────
+
+    public function test_two_transactions_locking_the_same_instrumentists_in_reverse_order_wait_instead_of_deadlocking(): void
+    {
+        $site = $this->site();
+        $x = $this->user('ROLE_INSTRUMENTIST', $site);
+        $y = $this->user('ROLE_INSTRUMENTIST', $site);
+
+        $first = $this->connection();
+        $first->getConnection()->beginTransaction();
+        (new \App\Service\Availability\InstrumentistScheduleLock($first))->acquire($y->getId(), $x->getId());
+
+        $second = $this->connection();
+        $second->getConnection()->beginTransaction();
+        $started = microtime(true);
+        try {
+            (new \App\Service\Availability\InstrumentistScheduleLock($second))->acquire($x->getId(), $y->getId());
+            self::fail('The second batch must wait for the first one.');
+        } catch (ConflictHttpException $e) {
+            // A lock WAIT (timeout), not a deadlock: both acquire by ascending id in one statement.
+            self::assertGreaterThanOrEqual(self::LOCK_TIMEOUT_SECONDS - 0.5, microtime(true) - $started);
+        }
+        $first->getConnection()->commit();
+        $second->getConnection()->rollBack();
+
+        $third = $this->connection();
+        $third->getConnection()->beginTransaction();
+        (new \App\Service\Availability\InstrumentistScheduleLock($third))->acquire($x->getId(), $y->getId());
+        $third->getConnection()->commit();
+        self::assertTrue(true, 'free again once the first batch committed');
+    }
+
     // ── 5. the lock itself ───────────────────────────────────────────────────
 
     public function test_the_schedule_lock_refuses_outside_a_transaction(): void

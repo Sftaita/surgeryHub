@@ -482,8 +482,10 @@ final class PlanningModificationControllerTest extends WebTestCase
      * conflict surfaces as a non-blocking PlanningAlert instead of a 409 — exactly like any
      * other Modification-mode reassignment that creates a conflict.
      */
-    public function test_add_new_mission_with_schedule_conflict_is_created_and_flagged_not_rejected(): void
+    public function test_add_new_mission_with_schedule_conflict_is_refused_and_nothing_is_created(): void
     {
+        // D-196 Révision 1 (2026-12-08) — revises D-091/D-052 for Mode Modification: a schedule
+        // conflict of an instrumentist now blocks the addition like any other assignment.
         $client   = $this->boot();
         $manager  = $this->createUser('ROLE_MANAGER');
         $token    = $this->login($client, $manager);
@@ -493,7 +495,7 @@ final class PlanningModificationControllerTest extends WebTestCase
         $site     = $this->makeSite();
         $version  = $this->makeVersion($site, $manager);
         // instr already busy 08:00-13:00 on 2026-09-15.
-        $existingMission = $this->makeMission($version, $site, $surgeon1, $manager, MissionStatus::ASSIGNED, $instr);
+        $this->makeMission($version, $site, $surgeon1, $manager, MissionStatus::ASSIGNED, $instr);
 
         $response = $this->postJson(
             $client, $token,
@@ -502,24 +504,9 @@ final class PlanningModificationControllerTest extends WebTestCase
             ['lines' => [$this->newLineFor($site, $surgeon2, $instr)]],
         );
 
-        self::assertSame(Response::HTTP_OK, $response->getStatusCode(), $response->getContent());
-        $body = json_decode($response->getContent(), true);
-        self::assertSame(1, $body['created'] ?? null, json_encode($body));
-
-        $mission = $this->findCreatedMission($version, $surgeon2);
-        self::assertNotNull($mission);
-        $this->createdMissionIds[] = $mission->getId();
-        self::assertSame(MissionStatus::ASSIGNED, $mission->getStatus(), 'a schedule conflict must not block Modification-mode assignment');
-        self::assertSame($instr->getId(), $mission->getInstrumentist()?->getId());
-
-        // The alert is always anchored on the lower-id mission of the conflicting pair
-        // (PlanningConflictDetectionService::applySync doc comment) — that's the
-        // pre-existing $existingMission here, not necessarily the just-created one.
-        $alerts = $this->em->createQueryBuilder()
-            ->select('a')->from(PlanningAlert::class, 'a')
-            ->where('a.mission IN (:ids)')->setParameter('ids', [$existingMission->getId(), $mission->getId()])
-            ->getQuery()->getResult();
-        self::assertNotEmpty($alerts, 'the conflict must surface as a non-blocking PlanningAlert');
+        self::assertSame(Response::HTTP_CONFLICT, $response->getStatusCode(), $response->getContent());
+        self::assertStringContainsString('SCHEDULE_CONFLICT', (string) $response->getContent());
+        self::assertNull($this->findCreatedMission($version, $surgeon2), 'nothing created: the whole batch is rolled back');
     }
 
     /**
@@ -1366,7 +1353,7 @@ final class PlanningModificationControllerTest extends WebTestCase
         self::assertSame([], $this->instrumentistConflictAlerts($schiepers, $berger));
     }
 
-    /** Scénario 3 — 07:45–14:01 et 14:00–18:00 : chevauchement d'une minute détecté (alerte D-091, non bloquante). */
+    /** Scénario 3 — 07:45–14:01 et 14:00–18:00 : chevauchement d'une minute détecté — refusé depuis D-196 Révision 1. */
     public function test_d165_one_minute_overlap_is_detected(): void
     {
         [$client, $token, $version, $schiepers, $berger, $francoise] = $this->schiepersBergerDay();
@@ -1375,12 +1362,13 @@ final class PlanningModificationControllerTest extends WebTestCase
             $this->lineFor($schiepers, ['endTime' => '14:01']),
             $this->lineFor($berger, ['startTime' => '14:00', 'instrumentistId' => $francoise->getId(), 'status' => 'COVERED']),
         ]);
-        self::assertSame(Response::HTTP_OK, $response->getStatusCode(), $response->getContent());
+        self::assertSame(Response::HTTP_CONFLICT, $response->getStatusCode(), 'a one-minute overlap is a real conflict: refused');
+        self::assertStringContainsString('SCHEDULE_CONFLICT', (string) $response->getContent());
 
         $this->em->clear();
-        self::assertCount(1, $this->instrumentistConflictAlerts(
-            $this->em->find(Mission::class, $schiepers->getId()), $this->em->find(Mission::class, $berger->getId()),
-        ), 'a real overlap is surfaced as an INSTRUMENTIST_CONFLICT alert');
+        $berger = $this->em->find(Mission::class, $berger->getId());
+        self::assertNull($berger->getInstrumentist(), 'whole batch rolled back');
+        self::assertSame('07:45', $berger->getStartAt()->format('H:i'));
     }
 
     /** Scénario 7 — mission En cours : horaire prévu corrigé, statut et instrumentiste conservés. */
@@ -1462,7 +1450,7 @@ final class PlanningModificationControllerTest extends WebTestCase
         // Saved state only: Philippe 07:45–18:00 → conflict with the saved mission.
         $c = self::candidate($this->roster($client, $token, $berger, '14:45', '18:00', []), $francoise);
         self::assertContains('SCHEDULE_CONFLICT', $c['reasons']);
-        self::assertTrue($c['selectable'], 'non-blocking in Mode Modification (D-091)');
+        self::assertFalse($c['selectable'], 'D-196 Révision 1 — blocking in Mode Modification too');
         self::assertSame($schiepers->getId(), $c['conflict']['missionId']);
         self::assertSame('Philippe Schiepers', $c['conflict']['surgeonName']);
         self::assertSame('PERSISTED', $c['conflict']['source']);

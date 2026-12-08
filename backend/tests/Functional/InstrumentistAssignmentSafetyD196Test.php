@@ -10,6 +10,7 @@ use App\Entity\PlanningVersion;
 use App\Entity\SiteMembership;
 use App\Entity\User;
 use App\Enum\AuditEventType;
+use App\Enum\EligibilityEnforcementPolicy;
 use App\Enum\EligibilityReason;
 use App\Enum\EmploymentType;
 use App\Enum\MissionStatus;
@@ -18,6 +19,7 @@ use App\Enum\PlanningAlertType;
 use App\Enum\PlanningVersionStatus;
 use App\Enum\SchedulePrecision;
 use App\Exception\InstrumentistIneligibleException;
+use App\Service\Availability\InstrumentistEngagementGuard;
 use App\Service\MissionEligibilityService;
 use App\Service\MissionPostDeployService;
 use App\Service\PlanningDraftRevalidationService;
@@ -390,5 +392,304 @@ final class InstrumentistAssignmentSafetyD196Test extends WebTestCase
             ->revalidate($this->em->find(PlanningVersion::class, $version->getId()))['blockingConflicts'];
 
         self::assertSame(['NOT_AFFILIATED'], array_column($conflicts, 'type'));
+    }
+
+    // ── D-196 revision of D-091 (2026-12-08) — future conflicts block everywhere ──
+
+    private function conflictAlertsOn(int ...$missionIds): int
+    {
+        return (int) $this->em->getConnection()->fetchOne(
+            'SELECT COUNT(*) FROM planning_alert WHERE type = ? AND status IN (?, ?) AND mission_id IN (' . implode(',', array_map('intval', $missionIds)) . ')',
+            [PlanningAlertType::INSTRUMENTIST_CONFLICT->value, 'OPEN', 'ACKNOWLEDGED'],
+        );
+    }
+
+    private function changeTimes(Mission $mission, User $manager, \DateTimeImmutable $day, ?string $from, ?string $to, EligibilityEnforcementPolicy $policy): void
+    {
+        $tz = new \DateTimeZone('Europe/Brussels');
+        $this->postDeploy()->updateSchedule(
+            $this->freshMission($mission->getId()), $this->em->find(User::class, $manager->getId()),
+            $from !== null ? new \DateTimeImmutable($day->format('Y-m-d') . ' ' . $from, $tz) : null,
+            $to !== null ? new \DateTimeImmutable($day->format('Y-m-d') . ' ' . $to, $tz) : null,
+            null, null, false, $policy,
+        );
+    }
+
+    private function hhmm(int $missionId): string
+    {
+        $m = $this->freshMission($missionId);
+        $tz = new \DateTimeZone('Europe/Brussels');
+
+        return $m->getStartAt()->setTimezone($tz)->format('H:i') . '-' . $m->getEndAt()->setTimezone($tz)->format('H:i');
+    }
+
+    public function test_modification_mode_a_time_change_creating_a_conflict_is_refused(): void
+    {
+        [, , $manager, $siteA, $siteB, $surgeon, $day] = $this->world();
+        $x = $this->instrumentist(EmploymentType::EMPLOYEE, $siteA, $siteB);
+        $this->mission($siteB, $this->makeUser('ROLE_SURGEON'), $x, MissionStatus::ASSIGNED, $day, '12:00', '16:00');
+        $moved = $this->mission($siteA, $surgeon, $x, MissionStatus::ASSIGNED, $day, '08:00', '11:00');
+
+        try {
+            $this->changeTimes($moved, $manager, $day, null, '13:00', EligibilityEnforcementPolicy::PLANNING_MODIFICATION);
+            self::fail('Mode Modification no longer lets a future conflict through (D-196 revision of D-091).');
+        } catch (InstrumentistIneligibleException $e) {
+            self::assertSame([EligibilityReason::SCHEDULE_CONFLICT], $e->getReasons());
+        }
+        self::assertSame('08:00-11:00', $this->hhmm($moved->getId()));
+    }
+
+    public function test_a_time_change_without_conflict_succeeds_in_both_modes(): void
+    {
+        [, , $manager, $siteA, $siteB, $surgeon, $day] = $this->world();
+        $x = $this->instrumentist(EmploymentType::EMPLOYEE, $siteA, $siteB);
+        $this->mission($siteB, $this->makeUser('ROLE_SURGEON'), $x, MissionStatus::ASSIGNED, $day, '12:00', '16:00');
+        $moved = $this->mission($siteA, $surgeon, $x, MissionStatus::ASSIGNED, $day, '08:00', '11:00');
+
+        $this->changeTimes($moved, $manager, $day, '07:30', '12:00', EligibilityEnforcementPolicy::PLANNING_MODIFICATION);
+        self::assertSame('07:30-12:00', $this->hhmm($moved->getId()), 'touching the other mission is not overlapping it');
+        $this->changeTimes($moved, $manager, $day, '08:00', null, EligibilityEnforcementPolicy::STRICT_ASSIGNMENT);
+        self::assertSame('08:00-12:00', $this->hhmm($moved->getId()));
+    }
+
+    public function test_a_date_change_creating_a_cross_site_conflict_is_refused(): void
+    {
+        [, , $manager, $siteA, $siteB, $surgeon, $day] = $this->world();
+        $x = $this->instrumentist(EmploymentType::EMPLOYEE, $siteA, $siteB);
+        $next = $day->modify('+1 day');
+        $this->mission($siteB, $this->makeUser('ROLE_SURGEON'), $x, MissionStatus::ASSIGNED, $next, '08:00', '13:00');
+        $moved = $this->mission($siteA, $surgeon, $x, MissionStatus::ASSIGNED, $day, '09:00', '12:00');
+        $tz = new \DateTimeZone('Europe/Brussels');
+
+        try {
+            $this->postDeploy()->updateSchedule(
+                $this->freshMission($moved->getId()), $this->em->find(User::class, $manager->getId()),
+                new \DateTimeImmutable($next->format('Y-m-d') . ' 09:00', $tz), new \DateTimeImmutable($next->format('Y-m-d') . ' 12:00', $tz),
+                null, null, false, EligibilityEnforcementPolicy::PLANNING_MODIFICATION,
+            );
+            self::fail('Moving it to a day where she works on another site at that time must be refused.');
+        } catch (InstrumentistIneligibleException $e) {
+            self::assertSame([EligibilityReason::SCHEDULE_CONFLICT], $e->getReasons());
+        }
+        self::assertSame($day->format('Y-m-d'), $this->freshMission($moved->getId())->getStartAt()->setTimezone($tz)->format('Y-m-d'));
+    }
+
+    public function test_modification_mode_assignment_and_reassignment_without_conflict_succeed_and_with_conflict_are_refused(): void
+    {
+        [, , $manager, $siteA, $siteB, $surgeon, $day] = $this->world();
+        $x = $this->instrumentist(EmploymentType::EMPLOYEE, $siteA, $siteB);
+        $y = $this->instrumentist(EmploymentType::EMPLOYEE, $siteA);
+        $this->mission($siteB, $this->makeUser('ROLE_SURGEON'), $x, MissionStatus::ASSIGNED, $day, '08:00', '12:00');
+        $open = $this->mission($siteA, $surgeon, null, MissionStatus::OPEN, $day, '10:00', '14:00');
+        $actor = fn () => $this->em->find(User::class, $manager->getId());
+
+        try {
+            $this->postDeploy()->assign($this->freshMission($open->getId()), $actor(), $x->getId(), false, EligibilityEnforcementPolicy::PLANNING_MODIFICATION);
+            self::fail('A conflicting assignment is refused in Mode Modification too.');
+        } catch (InstrumentistIneligibleException $e) {
+            self::assertSame([EligibilityReason::SCHEDULE_CONFLICT], $e->getReasons());
+        }
+        $this->postDeploy()->assign($this->freshMission($open->getId()), $actor(), $y->getId(), false, EligibilityEnforcementPolicy::PLANNING_MODIFICATION);
+        self::assertSame($y->getId(), $this->freshMission($open->getId())->getInstrumentist()?->getId());
+
+        try {
+            $this->postDeploy()->reassign($this->freshMission($open->getId()), $actor(), $x->getId(), false, EligibilityEnforcementPolicy::PLANNING_MODIFICATION);
+            self::fail('A conflicting reassignment is refused in Mode Modification too.');
+        } catch (InstrumentistIneligibleException $e) {
+            self::assertSame([EligibilityReason::SCHEDULE_CONFLICT], $e->getReasons());
+        }
+        self::assertSame($y->getId(), $this->freshMission($open->getId())->getInstrumentist()?->getId());
+    }
+
+    public function test_a_historical_conflict_is_signalled_never_deleted_and_never_aggravated(): void
+    {
+        [, , $manager, $siteA, $siteB, $surgeon, $day] = $this->world();
+        $x = $this->instrumentist(EmploymentType::EMPLOYEE, $siteA, $siteB);
+        // Kept from before D-196 (D-091 let Mode Modification create it): written directly.
+        $a = $this->mission($siteA, $surgeon, $x, MissionStatus::ASSIGNED, $day, '08:00', '12:00');
+        $b = $this->mission($siteB, $this->makeUser('ROLE_SURGEON'), $x, MissionStatus::ASSIGNED, $day, '10:00', '14:00');
+
+        // Signalled, nothing deleted.
+        static::getContainer()->get(\App\Service\PlanningConflictDetectionService::class)->syncAlertsForMission($this->freshMission($a->getId()));
+        self::assertSame(1, $this->conflictAlertsOn($a->getId(), $b->getId()));
+        self::assertSame(MissionStatus::ASSIGNED, $this->freshMission($a->getId())->getStatus());
+        self::assertSame(MissionStatus::ASSIGNED, $this->freshMission($b->getId())->getStatus());
+
+        // A change of A that does not aggravate it (overlap reduced) is accepted, traced, still signalled.
+        $this->changeTimes($a, $manager, $day, null, '11:00', EligibilityEnforcementPolicy::STRICT_ASSIGNMENT);
+        self::assertSame('08:00-11:00', $this->hhmm($a->getId()));
+        $this->em->clear();
+        $audit = $this->em->getRepository(AuditEvent::class)->findOneBy(['mission' => $a->getId(), 'eventType' => AuditEventType::MISSION_TIME_CHANGED_POST_DEPLOY], ['id' => 'DESC']);
+        self::assertSame(InstrumentistEngagementGuard::TOLERANCE_NOT_AGGRAVATED, $audit->getPayload()['toleratedConflict']['tolerance'] ?? null);
+        self::assertSame([$b->getId()], $audit->getPayload()['toleratedConflict']['conflictingMissionIds'] ?? null);
+        self::assertSame(1, $this->conflictAlertsOn($a->getId(), $b->getId()));
+
+        // Widening the overlap is aggravating it: refused.
+        try {
+            $this->changeTimes($a, $manager, $day, null, '13:00', EligibilityEnforcementPolicy::PLANNING_MODIFICATION);
+            self::fail('A wider overlap aggravates the kept conflict.');
+        } catch (InstrumentistIneligibleException $e) {
+            self::assertSame([EligibilityReason::SCHEDULE_CONFLICT], $e->getReasons());
+        }
+        self::assertSame('08:00-11:00', $this->hhmm($a->getId()));
+
+        // A new assignment over it is refused.
+        // (another surgeon: the same surgeon's simultaneous BLOC room on the same site would be one
+        // multi-room prestation, D-156, never a conflict)
+        $third = $this->mission($siteA, $this->makeUser('ROLE_SURGEON'), null, MissionStatus::OPEN, $day, '09:00', '10:00');
+        try {
+            $this->postDeploy()->assign($this->freshMission($third->getId()), $this->em->find(User::class, $manager->getId()), $x->getId());
+            self::fail('A new assignment never aggravates a kept conflict.');
+        } catch (InstrumentistIneligibleException $e) {
+            self::assertSame([EligibilityReason::SCHEDULE_CONFLICT], $e->getReasons());
+        }
+        self::assertNull($this->freshMission($third->getId())->getInstrumentist());
+    }
+
+    public function test_an_administrative_correction_of_a_past_mission_in_conflict_is_accepted_traced_and_signalled(): void
+    {
+        [, , $manager, $siteA, $siteB, $surgeon] = $this->world();
+        $x = $this->instrumentist(EmploymentType::EMPLOYEE, $siteA, $siteB);
+        $past = new \DateTimeImmutable('-3 days');
+        $other = $this->mission($siteB, $this->makeUser('ROLE_SURGEON'), $x, MissionStatus::ASSIGNED, $past, '13:00', '17:00');
+        $corrected = $this->mission($siteA, $surgeon, $x, MissionStatus::ASSIGNED, $past, '08:00', '12:00');
+
+        // The real end was 14:00: recorded as it happened.
+        $this->changeTimes($corrected, $manager, $past, null, '14:00', EligibilityEnforcementPolicy::STRICT_ASSIGNMENT);
+        self::assertSame('08:00-14:00', $this->hhmm($corrected->getId()));
+        $this->em->clear();
+        $audit = $this->em->getRepository(AuditEvent::class)->findOneBy(['mission' => $corrected->getId(), 'eventType' => AuditEventType::MISSION_TIME_CHANGED_POST_DEPLOY], ['id' => 'DESC']);
+        self::assertSame(InstrumentistEngagementGuard::TOLERANCE_ADMINISTRATIVE_CORRECTION, $audit->getPayload()['toleratedConflict']['tolerance'] ?? null);
+        self::assertSame(1, $this->conflictAlertsOn($corrected->getId(), $other->getId()));
+        self::assertSame(MissionStatus::ASSIGNED, $this->freshMission($other->getId())->getStatus());
+
+        // Moving a past mission into the future is not an administrative correction.
+        $tomorrow = new \DateTimeImmutable('+1 day');
+        $this->mission($siteB, $this->makeUser('ROLE_SURGEON'), $x, MissionStatus::ASSIGNED, $tomorrow, '08:00', '12:00');
+        $tz = new \DateTimeZone('Europe/Brussels');
+        try {
+            $this->postDeploy()->updateSchedule(
+                $this->freshMission($corrected->getId()), $this->em->find(User::class, $manager->getId()),
+                new \DateTimeImmutable($tomorrow->format('Y-m-d') . ' 09:00', $tz), new \DateTimeImmutable($tomorrow->format('Y-m-d') . ' 11:00', $tz),
+                null, null, false,
+            );
+            self::fail('A future slot is checked in full.');
+        } catch (InstrumentistIneligibleException $e) {
+            self::assertSame([EligibilityReason::SCHEDULE_CONFLICT], $e->getReasons());
+        }
+    }
+
+    #[WithoutErrorHandler]
+    public function test_a_declared_mission_actually_performed_in_conflict_is_recorded_with_an_alert(): void
+    {
+        [$client, , , $siteA, , $surgeon, $day] = $this->world();
+        $x = $this->instrumentist(EmploymentType::EMPLOYEE, $siteA);
+        $busy = $this->mission($siteA, $this->makeUser('ROLE_SURGEON'), $x, MissionStatus::ASSIGNED, $day, '08:00', '13:00');
+
+        $res = $this->api($client, $this->login($client, $x), 'POST', '/api/missions/declare', [
+            'siteId' => $siteA->getId(), 'type' => 'BLOCK', 'schedulePrecision' => 'EXACT',
+            'startAt' => $this->at($day, '12:00'), 'endAt' => $this->at($day, '15:00'),
+            'surgeonUserId' => $surgeon->getId(), 'comment' => 'Urgence',
+        ]);
+        self::assertSame(201, $res->getStatusCode(), (string) $res->getContent());
+        $declaredId = (int) $this->body($res)['id'];
+
+        $this->em->clear();
+        self::assertSame(MissionStatus::DECLARED, $this->em->find(Mission::class, $declaredId)->getStatus(), 'recorded');
+        self::assertSame(1, $this->conflictAlertsOn($busy->getId(), $declaredId), 'signalled to the managers');
+        self::assertSame(MissionStatus::ASSIGNED, $this->em->find(Mission::class, $busy->getId())->getStatus(), 'nothing cancelled');
+        $audit = $this->em->getRepository(AuditEvent::class)->findOneBy(['mission' => $declaredId, 'eventType' => AuditEventType::MISSION_DECLARED]);
+        self::assertContains('SCHEDULE_CONFLICT', $audit->getPayload()['declarationReview']['reasons'] ?? [], 'traced');
+    }
+
+    public function test_generation_never_gives_one_person_two_overlapping_lines_of_the_same_batch(): void
+    {
+        [, , $manager, $siteA, $siteB, $surgeon, $day] = $this->world();
+        $x = $this->instrumentist(EmploymentType::EMPLOYEE, $siteA, $siteB);
+        $version = $this->version($manager, $siteA);
+        $tz = new \DateTimeZone('Europe/Brussels');
+        $line = function (Hospital $site, string $from, string $to) use ($surgeon, $day, $tz, $version, $x): Mission {
+            $m = new Mission();
+            $m->setSite($this->ref($site))->setSurgeon($this->ref($surgeon))->setType(MissionType::CONSULTATION)
+                ->setSchedulePrecision(SchedulePrecision::EXACT)->setStatus(MissionStatus::DRAFT)->setCreatedBy($this->ref($surgeon))
+                ->setStartAt(new \DateTimeImmutable($day->format('Y-m-d') . ' ' . $from, $tz))
+                ->setEndAt(new \DateTimeImmutable($day->format('Y-m-d') . ' ' . $to, $tz))
+                ->setPlanningVersion($this->ref($version));
+
+            return $m;
+        };
+        $guard = static::getContainer()->get(InstrumentistEngagementGuard::class);
+        $person = $this->em->find(User::class, $x->getId());
+        $first = $line($siteA, '08:00', '12:00');
+        $second = $line($siteB, '11:00', '15:00');
+        $third = $line($siteB, '12:00', '15:00');
+
+        $this->em->getConnection()->beginTransaction();
+        try {
+            $guard->beginBatch();
+            self::assertTrue($guard->evaluateLocked($first, $person)->eligible);
+            $guard->recordBatchEngagement($first);
+            $first->setInstrumentist($person); // not flushed: invisible to the database read
+            self::assertSame([EligibilityReason::SCHEDULE_CONFLICT], $guard->evaluateLocked($second, $person)->reasons);
+            self::assertTrue($guard->evaluateLocked($third, $person)->eligible, 'adjacent, not overlapping');
+        } finally {
+            $guard->endBatch();
+            $this->em->getConnection()->rollBack();
+        }
+        // Outside a batch the register is gone.
+        $this->em->getConnection()->beginTransaction();
+        try {
+            self::assertTrue($guard->evaluateLocked($second, $person)->eligible);
+        } finally {
+            $this->em->getConnection()->rollBack();
+        }
+    }
+
+    public function test_the_manager_pickers_expose_the_affiliation_and_the_server_group(): void
+    {
+        [$client, $token, , $siteA, $siteB, $surgeon, $day] = $this->world();
+        $free     = $this->instrumentist(EmploymentType::EMPLOYEE, $siteA);
+        $busy     = $this->instrumentist(EmploymentType::EMPLOYEE, $siteA);
+        $outsider = $this->instrumentist(EmploymentType::FREELANCER, $siteB);
+        $this->mission($siteA, $this->makeUser('ROLE_SURGEON'), $busy, MissionStatus::ASSIGNED, $day, '07:00', '09:00');
+        $m = $this->mission($siteA, $surgeon, null, MissionStatus::OPEN, $day, '08:00', '13:00');
+
+        $check = function (array $candidates) use ($free, $busy, $outsider): void {
+            $byId = array_column($candidates, null, 'id');
+            self::assertSame([true, true, 'AVAILABLE'], [$byId[$free->getId()]['affiliated'], $byId[$free->getId()]['selectable'], $byId[$free->getId()]['pickerGroup']]);
+            self::assertSame([true, false, 'AFFILIATED_UNAVAILABLE'], [$byId[$busy->getId()]['affiliated'], $byId[$busy->getId()]['selectable'], $byId[$busy->getId()]['pickerGroup']]);
+            self::assertSame(['SCHEDULE_CONFLICT'], $byId[$busy->getId()]['reasons']);
+            self::assertSame([false, false, 'NOT_AFFILIATED'], [$byId[$outsider->getId()]['affiliated'], $byId[$outsider->getId()]['selectable'], $byId[$outsider->getId()]['pickerGroup']]);
+        };
+
+        $res = $this->api($client, $token, 'GET', "/api/missions/{$m->getId()}/eligible-instrumentists");
+        self::assertSame(200, $res->getStatusCode(), (string) $res->getContent());
+        $check($this->body($res)['candidates']);
+
+        // Mode Modification roster: the conflict blocks there too now.
+        $res = $this->api($client, $token, 'GET', '/api/planning/v2/eligible-instrumentists?' . http_build_query([
+            'siteId' => $siteA->getId(), 'date' => $day->format('Y-m-d'), 'startTime' => '08:00', 'endTime' => '13:00', 'policy' => 'PLANNING_MODIFICATION',
+        ]));
+        self::assertSame(200, $res->getStatusCode(), (string) $res->getContent());
+        $check($this->body($res)['candidates']);
+    }
+
+    public function test_access_rights_are_unchanged_on_the_pickers_and_assignment_endpoints(): void
+    {
+        [$client, , , $siteA, , $surgeon, $day] = $this->world();
+        $x = $this->instrumentist(EmploymentType::EMPLOYEE, $siteA);
+        $m = $this->mission($siteA, $surgeon, null, MissionStatus::OPEN, $day, '08:00', '13:00');
+        $xToken = $this->login($client, $x);
+        $surgeonToken = $this->login($client, $surgeon);
+
+        foreach ([$xToken, $surgeonToken] as $token) {
+            self::assertSame(403, $this->api($client, $token, 'GET', "/api/missions/{$m->getId()}/eligible-instrumentists")->getStatusCode());
+            self::assertSame(403, $this->api($client, $token, 'GET', '/api/planning/v2/eligible-instrumentists?' . http_build_query([
+                'siteId' => $siteA->getId(), 'date' => $day->format('Y-m-d'), 'startTime' => '08:00', 'endTime' => '13:00',
+            ]))->getStatusCode());
+            self::assertSame(403, $this->api($client, $token, 'POST', "/api/missions/{$m->getId()}/assign-directly", ['instrumentistId' => $x->getId()])->getStatusCode());
+            self::assertSame(403, $this->api($client, $token, 'POST', '/api/planning/v2/conflicts/authorize', ['conflicts' => [['missionId' => $m->getId(), 'conflictingMissionId' => $m->getId()]]])->getStatusCode());
+        }
+        self::assertNull($this->freshMission($m->getId())->getInstrumentist());
     }
 }

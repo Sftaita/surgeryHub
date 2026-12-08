@@ -519,20 +519,18 @@ final class MissionPostDeployServiceTest extends TestCase
     }
 
     /**
-     * D-101 — PLANNING_MODIFICATION policy: SCHEDULE_CONFLICT must NEVER block (D-091/
-     * D-052 — the manager's own conflict-alert mechanism, syncAlertsForMission(), is the
-     * intended non-blocking surface, called by PlanningModificationService after this
-     * succeeds).
+     * D-196 Révision 1 (2026-12-08, revises D-091/D-052) — PLANNING_MODIFICATION now blocks
+     * SCHEDULE_CONFLICT too: a future double-booking is refused on every path.
      */
-    public function test_reassign_with_planning_modification_policy_allows_schedule_conflict(): void
+    public function test_reassign_with_planning_modification_policy_blocks_schedule_conflict(): void
     {
         $fromInstrumentist = $this->makeInstrumentist('Ole', 'Salve');
         $toInstrumentist   = $this->makeInstrumentist('Perrine', 'Pineux');
         $mission           = $this->makeMission(MissionStatus::ASSIGNED, $fromInstrumentist);
         $actor             = $this->makeActor();
 
-        $this->em->method('flush');
         $this->em->method('find')->willReturn($toInstrumentist);
+        $this->em->expects($this->never())->method('flush');
 
         $this->eligibilityService = $this->createMock(MissionEligibilityService::class);
         $this->eligibilityService->method('evaluateForReassignment')
@@ -541,10 +539,14 @@ final class MissionPostDeployServiceTest extends TestCase
             $this->em, $this->bus, $this->audit, $this->eligibilityService,
         );
 
-        // Must NOT throw.
-        $this->service->reassign($mission, $actor, 99, policy: EligibilityEnforcementPolicy::PLANNING_MODIFICATION);
+        try {
+            $this->service->reassign($mission, $actor, 99, policy: EligibilityEnforcementPolicy::PLANNING_MODIFICATION);
+            $this->fail('Expected InstrumentistIneligibleException');
+        } catch (\App\Exception\InstrumentistIneligibleException $e) {
+            $this->assertSame([EligibilityReason::SCHEDULE_CONFLICT], $e->getReasons());
+        }
 
-        $this->assertSame($toInstrumentist, $mission->getInstrumentist());
+        $this->assertSame($fromInstrumentist, $mission->getInstrumentist(), 'instrumentist must be unchanged');
     }
 
     /**

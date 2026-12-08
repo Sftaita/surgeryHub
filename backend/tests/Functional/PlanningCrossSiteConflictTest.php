@@ -457,8 +457,8 @@ final class PlanningCrossSiteConflictTest extends WebTestCase
     {
         // Regression guard: outside the D-156 BLOC multi-room prestation, the same
         // instrumentist on two overlapping missions remains a real, blocking conflict — here
-        // CONSULTATION missions (not grouped in this version), for which D-091 follow-up's
-        // narrow waiver still exists (no waiver authorized here: it must stay blocked).
+        // CONSULTATION missions (not grouped in this version). D-196 Révision 1: no waiver
+        // exists any more for it either.
         $client  = $this->boot();
         $manager = $this->createUser('ROLE_MANAGER');
         $token   = $this->login($client, $manager);
@@ -478,7 +478,7 @@ final class PlanningCrossSiteConflictTest extends WebTestCase
         $conflict = current(array_filter($body['conflicts'], fn ($c) => $c['missionId'] === $mission->getId()));
         self::assertNotFalse($conflict);
         self::assertSame($instr->getId(), $conflict['instrumentistId'], 'The reported conflict must be the instrumentist overlap, not a stale surgeon one.');
-        self::assertTrue($conflict['waivable'], 'This exact shape (same surgeon+instrumentist+site) is still the D-091 follow-up waivable case.');
+        self::assertFalse($conflict['waivable'], 'D-196 Révision 1 — the former D-091 follow-up shape is no longer waivable.');
     }
 
     public function test_arnaud_deltour_delta_double_room_scenario_deploys_without_waiver(): void
@@ -643,9 +643,9 @@ final class PlanningCrossSiteConflictTest extends WebTestCase
         self::assertSame(200, $response->getStatusCode(), (string) $response->getContent());
     }
 
-    // ── Modification manuelle — visibilité (alerte non bloquante) ────────────
+    // ── Modification manuelle — D-196 Révision 1 : refusée (plus seulement signalée) ──
 
-    public function test_manual_reassignment_creating_instrumentist_conflict_raises_alert(): void
+    public function test_manual_reassignment_creating_instrumentist_conflict_is_refused(): void
     {
         $client  = $this->boot();
         $manager = $this->createUser('ROLE_MANAGER');
@@ -676,23 +676,22 @@ final class PlanningCrossSiteConflictTest extends WebTestCase
             ]],
         ]);
 
-        // Non-blocking: the save still succeeds (unlike deploy()).
-        self::assertSame(200, $response->getStatusCode(), (string) $response->getContent());
+        // D-196 Révision 1 (revises D-091): a future conflict of an instrumentist is refused in
+        // Mode Modification too — the whole batch is rolled back, nothing to signal.
+        self::assertSame(409, $response->getStatusCode(), (string) $response->getContent());
+        $fresh = $this->freshMission($mission->getId());
+        self::assertNull($fresh->getInstrumentist());
+        self::assertSame(MissionStatus::OPEN, $fresh->getStatus());
 
-        // The alert is anchored on whichever of the two missions has the lower id (D-091)
-        // — the pre-existing site B mission was created first, so it is expected to be the
-        // anchor here, but the assertion checks both sides to stay correct regardless of id
-        // ordering nuances in fixture creation.
-        $allMissionIds = $this->createdMissionIds;
         $conflictAlerts = [];
-        foreach (array_unique($allMissionIds) as $id) {
+        foreach (array_unique($this->createdMissionIds) as $id) {
             foreach ($this->findAlertsForMission($id) as $alert) {
                 if ($alert->getType()->value === 'INSTRUMENTIST_CONFLICT' && $alert->isOpenOrAcknowledged()) {
                     $conflictAlerts[] = $alert;
                 }
             }
         }
-        self::assertCount(1, $conflictAlerts, 'A manual reassignment creating a real conflict must raise exactly one INSTRUMENTIST_CONFLICT alert.');
+        self::assertCount(0, $conflictAlerts, 'Refused: no conflict was created, so none is signalled.');
     }
 
     // ── Alertes — dédoublonnage, type, résolution ────────────────────────────

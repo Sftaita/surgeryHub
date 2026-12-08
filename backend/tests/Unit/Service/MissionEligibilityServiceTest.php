@@ -921,12 +921,22 @@ final class MissionEligibilityServiceTest extends TestCase
      * SCHEDULE_CONFLICT-only candidate stays selectable (D-091/D-052), even though the
      * raw $eligible fact is false.
      */
-    public function test_selectable_under_planning_modification_allows_schedule_conflict_only(): void
+    /** D-196 Révision 1 — a schedule conflict blocks under PLANNING_MODIFICATION too (revises D-091). */
+    public function test_selectable_under_planning_modification_blocks_schedule_conflict(): void
     {
         $result = new \App\Dto\EligibilityResult($this->makeUser(), [EligibilityReason::SCHEDULE_CONFLICT]);
 
         $this->assertFalse($result->eligible, 'raw eligibility is still false — reasons[] is never hidden');
-        $this->assertTrue($result->selectableUnder(\App\Enum\EligibilityEnforcementPolicy::PLANNING_MODIFICATION));
+        $this->assertFalse($result->selectableUnder(\App\Enum\EligibilityEnforcementPolicy::PLANNING_MODIFICATION));
+    }
+
+    /** D-196 Révision 1 — the two policies block exactly the same reasons now. */
+    public function test_both_policies_block_the_same_reasons(): void
+    {
+        $this->assertEqualsCanonicalizing(
+            array_map(static fn ($r) => $r->value, \App\Enum\EligibilityEnforcementPolicy::STRICT_ASSIGNMENT->blockingReasons()),
+            array_map(static fn ($r) => $r->value, \App\Enum\EligibilityEnforcementPolicy::PLANNING_MODIFICATION->blockingReasons()),
+        );
     }
 
     public function test_selectable_under_strict_assignment_blocks_schedule_conflict(): void
@@ -964,7 +974,7 @@ final class MissionEligibilityServiceTest extends TestCase
         $this->assertNull($entry['conflict']);
     }
 
-    public function test_serialize_candidate_schedule_conflict_selectable_under_planning_modification(): void
+    public function test_serialize_candidate_schedule_conflict_not_selectable_under_planning_modification(): void
     {
         $user     = $this->makeUser();
         $conflict = $this->makeConflictMission($user);
@@ -973,7 +983,9 @@ final class MissionEligibilityServiceTest extends TestCase
         $entry = $this->service->serializeCandidate($result, \App\Enum\EligibilityEnforcementPolicy::PLANNING_MODIFICATION);
 
         $this->assertFalse($entry['eligible']);
-        $this->assertTrue($entry['selectable'], 'PLANNING_MODIFICATION: SCHEDULE_CONFLICT never blocks');
+        $this->assertFalse($entry['selectable'], 'D-196 Révision 1 — PLANNING_MODIFICATION blocks SCHEDULE_CONFLICT');
+        $this->assertSame('AFFILIATED_UNAVAILABLE', $entry['pickerGroup'], 'affiliation unknown here (null): never the non-affiliated group');
+        $this->assertNull($entry['affiliated']);
         $this->assertSame(['SCHEDULE_CONFLICT'], $entry['reasons']);
         $this->assertNotNull($entry['conflict']);
         $this->assertSame($conflict->getId(), $entry['conflict']['missionId']);
@@ -987,9 +999,23 @@ final class MissionEligibilityServiceTest extends TestCase
 
         $this->assertTrue($entry['eligible']);
         $this->assertTrue($entry['selectable']);
+        $this->assertSame('AVAILABLE', $entry['pickerGroup']);
         $this->assertSame([], $entry['reasons']);
         $this->assertNull($entry['unavailability']);
         $this->assertNull($entry['conflict']);
+    }
+
+    /** D-196 — a non-affiliated person is never selectable, whatever the reasons reported. */
+    public function test_serialize_candidate_not_affiliated_is_its_own_group_and_never_selectable(): void
+    {
+        $entry = $this->service->serializeCandidate(
+            new \App\Dto\EligibilityResult($this->makeUser(), [], null, null, null, false),
+            \App\Enum\EligibilityEnforcementPolicy::STRICT_ASSIGNMENT,
+        );
+
+        $this->assertFalse($entry['selectable']);
+        $this->assertFalse($entry['affiliated']);
+        $this->assertSame('NOT_AFFILIATED', $entry['pickerGroup']);
     }
 
     // ── evaluateRoster() — D-102 (Lot 2), Preview Editor missionless slots ───────
