@@ -262,8 +262,15 @@ final class PlanningMultiRoomConfirmationTest extends WebTestCase
         $other = $this->makeUser('ROLE_SURGEON', 'Yorick', 'Berger');
         $this->post($other, $this->sophie, ShiftPeriod::MATIN);
         $versionId = $this->generate();
-        $lines = $this->reopen($versionId);
         $first = $this->wednesdays()[0];
+        // D-196 Révision 1 — generation itself refuses the second overlapping line now; the
+        // conflicting draft is the one a generation made before the revision: written directly.
+        $this->em->getConnection()->executeStatement(
+            'UPDATE mission SET instrumentist_id = ? WHERE planning_version_id = ? AND instrumentist_id IS NULL AND DATE(start_at) = ?
+               AND (surgeon_id = ? OR (surgeon_id = ? AND TIME(start_at) = ? AND TIME(end_at) = ?))',
+            [$this->sophie->getId(), $versionId, $first, $other->getId(), $this->deltour->getId(), '07:45:00', '18:00:00'],
+        );
+        $lines = $this->reopen($versionId);
         $sophieLines = array_values(array_filter($lines, fn (array $l) => $l['date'] === $first && $l['instrumentistId'] === $this->sophie->getId()));
         self::assertCount(2, $sophieLines);
         self::assertSame(['CONFLICT'], array_values(array_unique(array_column($sophieLines, 'status'))));
