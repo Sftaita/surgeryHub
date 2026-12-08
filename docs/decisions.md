@@ -6343,6 +6343,11 @@ préexistante, hors périmètre).
 
 ---
 
+> **Révisé par D-196 (Révision 1, 2026-12-08)** : un conflit horaire d'un instrumentiste sur un
+> engagement futur bloque désormais aussi en Mode Modification (plus seulement au déploiement) ;
+> seuls une correction administrative d'une mission passée et un conflit conservé non aggravé
+> restent acceptés, signalés et tracés.
+
 ## D-091 follow-up — dérogation manager pour un conflit « double salle » au déploiement (2026-09-11)
 
 > **Modifié par D-156 (2026-10-18), sur ce seul cas :** missions BLOC avec le même instrumentiste, le même chirurgien, le même site et la même date locale qui se chevauchent = prestation multi-salles légitime, jamais un conflit, sans dérogation. Tous les autres cas, et les dérogations existantes (historique), sont inchangés.
@@ -6418,6 +6423,9 @@ conflits détectés sur un vrai brouillon multi-postes, dont 4 paires réellemen
 correctement laissés bloquants.
 
 ---
+
+> **Clos par D-196 (Révision 1, 2026-12-08)** : plus aucune dérogation n'est accordée ni
+> appliquée ; les lignes existantes sont conservées.
 
 ## D-092 — Refonte Catalogue/Prestations : politique commerciale "présence d'un délégué", distinction facturable/non-facturable, explicabilité complète des calculs (2026-08-02)
 
@@ -17631,3 +17639,112 @@ mission passée, retrait d'affiliation, suspension, déclaration en conflit, dé
 brouillon non affilié) ; `InstrumentistCommitmentArchitectureTest` ; tests unitaires mis à jour
 (freelance plus jamais exempté, `evaluateForReassignment()` vérifie l'affiliation) ; frontend
 `DeclarationReviewNotice.test.tsx`.
+
+### Révision 1 (2026-12-08) — conflits horaires bloquants partout, exceptions tracées, sélecteurs par affiliation
+
+Arbitrage définitif du 2026-12-08 sur le rapport du Batch 01.
+
+**R1-1 — un conflit horaire d'un engagement futur bloque sur tous les parcours, Mode
+Modification compris (révise D-091 / D-052 et D-101 / D-102).** `EligibilityEnforcementPolicy::
+PLANNING_MODIFICATION` bloque désormais `SCHEDULE_CONFLICT` : les deux politiques bloquent les
+mêmes motifs (le nom est gardé pour la compatibilité du paramètre `policy` de l'API et la
+traçabilité des appelants). Plus aucun parcours ne crée ni ne déplace un engagement futur sur un
+créneau occupé : affectation manager, prise, réaffectation, relais, attribution directe,
+changement d'heure ou de date, ajout et modification après déploiement (Mode Modification),
+génération, éditeur de version, déploiement, restauration, actions d'alerte ; le point
+d'extension des préaffectations est lu par le même garde. Vérification globale (tous sites,
+groupes et versions, `InstrumentistCommitmentReader`), verrou + relecture + écriture dans la
+même transaction (inchangé).
+
+**R1-2 — fin de la dérogation « double salle » (révise le D-091 follow-up).**
+`MissionConflictWaiverService::isWaivable()` répond toujours non, `authorize()` refuse donc
+chaque paire (`POST /api/planning/v2/conflicts/authorize` → `failed`), et `findActiveWaiver()`
+ne laisse plus aucune dérogation, même accordée avant, masquer un conflit au déploiement ni dans
+les alertes. Les lignes `mission_conflict_waiver` existantes sont conservées telles quelles
+(historique ; un retour au code antérieur leur rend leur effet). Une vraie prestation
+multi-salles (D-156 : même instrumentiste, chirurgien, site, jour, BLOC) n'est pas un conflit et
+n'a jamais eu besoin de dérogation.
+
+**R1-3 — deux lignes d'un même lot.** La génération et l'éditeur de version n'écrivent les
+missions qu'en fin de lot : une ligne n'était pas vue des suivantes. `InstrumentistEngagementGuard`
+tient pendant le lot un registre des lignes acceptées (`beginBatch()` / `recordBatchEngagement()` /
+`endBatch()`) et `evaluateLocked()` y cherche aussi les chevauchements : la seconde ligne qui
+chevauche est refusée (`rejectedAssignments`, motif `SCHEDULE_CONFLICT`), comme une mission
+enregistrée.
+
+**R1-4 — ce qui reste autorisé : signalé et tracé, jamais annulé.** Ce sont des faits du
+changement, jamais une politique ni une dérogation manager, décidés par
+`InstrumentistEngagementGuard::guardSlotChange()` pour le changement de créneau d'un engagement
+existant dont l'instrumentiste ne change pas (`updateSchedule`) :
+- `ADMINISTRATIVE_CORRECTION` — la mission est terminée avant ET après la correction (heures
+  réelles d'une activité passée) ;
+- `PRE_EXISTING_CONFLICT_NOT_AGGRAVATED` — l'engagement chevauchait déjà les mêmes missions
+  (conflit conservé d'avant D-196) et le changement, sur le même site et le même type, n'ajoute
+  aucune mission au chevauchement et ne l'élargit pas.
+Le changement est alors écrit, l'audit `MISSION_TIME_CHANGED_POST_DEPLOY` porte
+`toleratedConflict {tolerance, conflictingMissionIds}`, et l'alerte `INSTRUMENTIST_CONFLICT`
+est synchronisée. Une **nouvelle** affectation (affectation, prise, réaffectation, relais,
+génération, déploiement, préaffectation) n'a jamais de tolérance : un conflit conservé n'est
+jamais aggravé. Restent aussi autorisés, inchangés : la mission imprévue réellement prestée
+(B01-3 — désormais aussi signalée par l'alerte `INSTRUMENTIST_CONFLICT` dès la déclaration et
+resynchronisée à l'approbation) et la conservation des engagements lors d'un retrait
+d'affiliation (B01-2).
+
+**R1-5 — sélecteurs d'instrumentistes.** `serializeCandidate()` ajoute `affiliated` (le fait
+d'affiliation au site du créneau, `null` si inconnu ou sans site) et `pickerGroup`
+(`AVAILABLE` / `AFFILIATED_UNAVAILABLE` / `NOT_AFFILIATED`) ; un non-affilié n'est jamais
+`selectable`. Tous les sélecteurs manager (mission, réaffectation unitaire et groupée, alerte,
+éditeur et Mode Modification, attribution directe, planning) affichent par défaut les seuls
+affiliés, en deux groupes (« Disponibles et éligibles », « Affiliés mais indisponibles », grisés
+avec le motif exact) ; « Afficher les instrumentistes non affiliés » ajoute un troisième groupe
+grisé, non sélectionnable. Le frontend ne fait que regrouper selon ces champs ; le serveur
+refuse de toute façon.
+
+**R1-6 — ordre d'acquisition des verrous.** Ligne métier d'abord, puis les instrumentistes par
+id croissant dans une seule requête ; un lot prend tous ses verrous d'emblée ; un parcours
+unitaire ne verrouille que la personne engagée. Deux lots croisés attendent au lieu de
+s'interbloquer (test). Si une transaction ajoute une personne plus tard (boucle de réaffectations
+après une absence) et croise une transaction inverse, InnoDB annule l'une d'elles :
+`DeadlockException` est maintenant traduite comme l'attente dépassée en 409 explicite, sans
+écriture partielle.
+
+**Configuration des sites (production, lecture seule, 2026-12-08 06:30 UTC).** Aucune affiliation
+créée (B01-5 : décision des managers).
+
+| Site | Instrumentistes actifs affiliés | Chirurgiens affiliés | Postes actifs | Missions (total / 90 derniers jours) | Missions futures vivantes | dont OPEN sans instrumentiste | Salles libérées futures | Classement |
+|---|---|---|---|---|---|---|---|---|
+| Delta (1) | 10 | 12 | 18 | 378 / 210 | 40 | 9 (7 déc., 1 janv., 1 févr.) | 20 | **utilisé, configuré** |
+| Basilique (3) | **0** | 1 | 1 (poste #23, une semaine sur deux, sans instrumentiste) | 10 / 6 | 1 | **1** (#1195, 18/12/2026) | 1 (#31, 01/01/2027) | **actif, non configuré** |
+| Edith Cavell (8) | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | sans activité prévue |
+| Braine-l'Alleud (12) | 0 | 1 | 0 | 0 / 0 | 0 | 0 | 0 | sans activité prévue |
+
+Basilique fait partie du groupe BOOST (Delta + Basilique) couvert par la version ACTIVE #21
+(décembre 2026). Ses 9 missions OPEN passées n'ont jamais été pourvues (aucun instrumentiste
+n'y a jamais été affilié, aucune exemption freelance n'existait en pratique : 0 freelance).
+Après activation, sa mission future #1195 et toute mission issue de la salle libérée #31 ou du
+poste #23 ne pourront être pourvues par personne tant qu'un manager n'aura pas affilié au
+moins un instrumentiste à la Basilique — c'est le **seul site opérationnel à configurer
+avant activation**. Cavell et Braine n'ont aucune activité : leur absence d'affiliation ne
+bloque rien aujourd'hui (prérequis seulement le jour où une activité y est planifiée — les
+postes libres de janvier 2027 à Cavell supposent d'abord ces affiliations). Autres constats :
+0 mission future dont l'instrumentiste n'est pas affilié, 0 poste dont l'instrumentiste par
+défaut n'est pas affilié, **0 conflit futur conservé** (aucun engagement existant ne tombe sous
+la tolérance « non aggravé »), **0 dérogation `mission_conflict_waiver`** jamais accordée (la
+clôture de R1-2 ne retire rien d'utilisé), les 10 instrumentistes actifs sont affiliés à Delta
+seulement.
+
+**Repli.** Aucun schéma. Ancien code : les nouvelles clés d'audit (`toleratedConflict`) et de
+réponse (`affiliated`, `pickerGroup`) sont ignorées ; les dérogations conservées reprennent
+leur effet.
+
+**Tests ajoutés.** `InstrumentistAssignmentSafetyD196Test` : changement d'heure en conflit refusé
+en Mode Modification, sans conflit accepté (deux modes), changement de date en conflit
+intersite refusé, affectation / réaffectation Mode Modification avec et sans conflit, conflit
+historique signalé sans suppression, non aggravé accepté et tracé, élargi refusé, nouvelle
+affectation refusée, correction administrative d'une mission passée acceptée, tracée et
+signalée, déplacement vers le futur revérifié, déclaration en conflit enregistrée avec alerte,
+deux lignes d'un même lot, champs `affiliated` / `pickerGroup` des sélecteurs (mission et Mode
+Modification), droits d'accès inchangés. `InstrumentistScheduleConcurrencyTest` : prise pendant
+un changement d'horaire, changement d'horaire pendant une prise, affectation manager pendant un
+changement d'horaire, verrous croisés sans interblocage. `MissionConflictWaiverTest` adapté
+(plus aucune dérogation). Frontend : `candidatePickerGroups.test.ts`, sélecteurs.

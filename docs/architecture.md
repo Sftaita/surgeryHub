@@ -4587,3 +4587,42 @@ Mission B (07:45–18:00) ─┴─ PrestationGrouping ──┤
   chevauchement classées, aucune lecture d'`EmploymentType` dans les règles, écrivains sous
   verrou) ; concurrence sur deux vraies connexions :
   `tests/Integration/InstrumentistScheduleConcurrencyTest.php`.
+
+### 33.1 Révision 1 (2026-12-08) — conflits bloquants partout
+
+- **Conflits futurs** — `EligibilityEnforcementPolicy::PLANNING_MODIFICATION` bloque
+  `SCHEDULE_CONFLICT` (révise D-091/D-052) : les deux politiques bloquent les mêmes motifs.
+  La dérogation « double salle » (`MissionConflictWaiverService`) est close : jamais
+  dérogeable, aucune dérogation appliquée, lignes conservées.
+- **Lots** — `InstrumentistEngagementGuard::beginBatch()` / `recordBatchEngagement()` /
+  `endBatch()` : la génération et l'éditeur de version voient les lignes du lot pas encore
+  écrites ; deux lignes qui se chevauchent pour la même personne ne passent plus.
+- **Tolérances (faits du changement, jamais une politique)** —
+  `InstrumentistEngagementGuard::guardSlotChange()` pour `updateSchedule()` d'un engagement
+  existant : `ADMINISTRATIVE_CORRECTION` (mission terminée avant et après) et
+  `PRE_EXISTING_CONFLICT_NOT_AGGRAVATED` (mêmes missions chevauchées, chevauchement non
+  élargi, même site et type). Tracées (`toleratedConflict` dans l'audit) et signalées
+  (`PlanningConflictDetectionService::syncAlertsForMission()`). Une nouvelle affectation n'en a
+  jamais. Mission imprévue déclarée : enregistrée, alerte de conflit synchronisée à la
+  déclaration et à l'approbation.
+- **Sélecteurs** — `serializeCandidate()` : `affiliated` + `pickerGroup` (`AVAILABLE`,
+  `AFFILIATED_UNAVAILABLE`, `NOT_AFFILIATED`) ; le frontend regroupe
+  (`candidatePickerGroups.ts`, `candidatePickerOptions.ts`, `NonAffiliatedToggle`), masque les
+  non-affiliés par défaut, ne décide rien.
+- **Ordre d'acquisition des verrous (déterministe)** :
+  1. la ligne métier (mission, créneau libéré, version) ;
+  2. les instrumentistes, **dans une seule requête, par id croissant**
+     (`SELECT id FROM user WHERE id IN (…) ORDER BY id FOR UPDATE`) ;
+  3. un lot (génération, éditeur, déploiement) prend tous ses instrumentistes d'emblée ; un
+     parcours unitaire ne verrouille que la personne engagée ;
+  4. lectures verrouillantes (`FOR SHARE`) des engagements et de l'incompatibilité ensuite.
+  Deux lots croisés attendent l'un l'autre (test). Seule une transaction qui ajoute une
+  personne en cours de route (boucle de réactions à une absence) peut croiser une transaction
+  inverse : InnoDB annule alors l'une des deux, traduite en 409 (`DeadlockException`), sans
+  écriture partielle.
+- **Durées mesurées (MySQL local de test, 276 missions DRAFT, 14 instrumentistes)** : prise des
+  14 verrous ≈ 4 ms ; relecture sous verrou ≈ 5–6 ms par ligne générée (≈ 1,5 s pour 276
+  lignes) ; déploiement ≈ 6,3 s dont ≈ 3,6 s par passe de revalidation — la revalidation
+  préexistante hors verrou plus la revalidation sous verrou ajoutée par D-196 ; les verrous
+  sont donc tenus ≈ 3 s pendant un déploiement de cette taille, très en deçà de
+  `innodb_lock_wait_timeout` (50 s).
