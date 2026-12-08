@@ -89,6 +89,8 @@ class MissionPostDeployService
         private readonly ?MissionEncodingWorkflowService $encodingWorkflow = null,
         // D-196 — lock + eligibility re-read in the writing transaction; always autowired.
         ?InstrumentistEngagementGuard $engagementGuard = null,
+        // D-196 revision of D-091 — signals a tolerated conflict (PlanningAlert); always autowired.
+        private readonly ?PlanningConflictDetectionService $conflictDetection = null,
     ) {
         // Always autowired; a plain unit test that omits it still gets the real writer (built
         // on the same EntityManager), never a shortcut that would skip the history.
@@ -1222,6 +1224,9 @@ class MissionPostDeployService
         // D-196 — B01-1: a future schedule change re-runs the full eligibility (affiliation,
         // active account, absences, engagements) of the current instrumentist, under her
         // schedule lock, in the transaction that writes it (joins the caller's one).
+        // Revision of D-091 (2026-12-08): a schedule conflict blocks under every policy; only an
+        // administrative correction of a past mission, or a pre-existing conflict this change
+        // does not aggravate, is tolerated — traced below and signalled (PlanningAlert).
         $payload = $this->engagementGuard->transactional(function () use ($mission, $actor, $startAt, $endAt, $site, $type, $policy, $fromStartAt, $fromEndAt, $fromSite, $fromType): array {
             if ($startAt !== null) {
                 $mission->setStartAt($startAt);
@@ -1241,9 +1246,13 @@ class MissionPostDeployService
             // Revalidate the current instrumentist (if any) against the mission's now-updated
             // fields; revert before throwing so nothing incompatible is ever left staged.
             $currentInstrumentist = $mission->getInstrumentist();
+            $tolerated = ['tolerance' => null, 'conflictingMissionIds' => []];
             if ($currentInstrumentist !== null) {
                 try {
-                    $this->guardEligibility($mission, $currentInstrumentist, $policy);
+                    if (!$this->em->getConnection()->isTransactionActive()) {
+                        throw new \LogicException('updateSchedule() must guard inside the writing transaction (D-196).');
+                    }
+                    $tolerated = $this->engagementGuard->guardSlotChange($mission, $currentInstrumentist, $policy, $fromStartAt, $fromEndAt, $fromSite?->getId(), $fromType);
                 } catch (InstrumentistIneligibleException $e) {
                     $mission->setStartAt($fromStartAt);
                     $mission->setEndAt($fromEndAt);
@@ -1265,6 +1274,10 @@ class MissionPostDeployService
                 'actorId'     => $actor->getId(),
                 'actorName'   => $this->displayName($actor),
             ];
+            if ($tolerated['tolerance'] !== null) {
+                // D-196 — traced: the change was accepted although it overlaps these missions.
+                $payload['toleratedConflict'] = $tolerated;
+            }
 
             $this->audit->record($mission, $actor, AuditEventType::MISSION_TIME_CHANGED_POST_DEPLOY, $payload);
 
@@ -1272,6 +1285,11 @@ class MissionPostDeployService
 
             return $payload;
         });
+
+        // D-196 — a tolerated conflict is signalled to the managers (never cancelled).
+        if (isset($payload['toleratedConflict'])) {
+            $this->conflictDetection?->syncAlertsForMission($mission);
+        }
 
         if (!$notify) {
             return;

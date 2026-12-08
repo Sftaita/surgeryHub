@@ -139,9 +139,11 @@ class PlanningModificationService
 
                 // D-091 — a manual reassignment/reschedule can create (or resolve) a cross-site
                 // conflict; re-sync SURGEON_CONFLICT/INSTRUMENTIST_CONFLICT alerts for every
-                // touched mission so the Alertes tab reflects reality immediately. Deliberately
-                // non-blocking here (unlike deploy()): the alert makes the conflict visible for
-                // manager review, it does not reject the save itself. D-167: a mission cancelled
+                // touched mission so the Alertes tab reflects reality immediately. D-196 revision
+                // of D-091: a NEW conflict of an instrumentist is now refused by the save itself
+                // (PLANNING_MODIFICATION blocks SCHEDULE_CONFLICT); what remains to signal here is
+                // a tolerated one (past correction, pre-existing conflict not aggravated), a
+                // surgeon conflict, or a conflict resolved by this batch. D-167: a mission cancelled
                 // by this batch is synced too — it raises nothing, but the conflict alerts it took
                 // part in are re-evaluated (and resolved) instead of outliving it.
                 if ($mission !== null && $mission->getStatus() !== MissionStatus::REJECTED) {
@@ -367,8 +369,8 @@ class PlanningModificationService
         }
 
         if ($mission->getStatus() === MissionStatus::OPEN) {
-            // D-101 — Mode Modification: ABSENT/INACTIVE block, SCHEDULE_CONFLICT does
-            // not (D-091/D-052 — surfaced instead via syncAlertsForMission() below).
+            // D-101 / D-196 — Mode Modification: every reason blocks, SCHEDULE_CONFLICT included
+            // since the D-196 revision of D-091 (no future double-booking by any path).
             $this->postDeploy->assign($mission, $actor, $newInstrumentistId, notify: false, policy: EligibilityEnforcementPolicy::PLANNING_MODIFICATION);
             $detail['assigned']++;
             return true;

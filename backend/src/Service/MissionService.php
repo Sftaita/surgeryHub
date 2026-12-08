@@ -54,6 +54,8 @@ class MissionService
         ?MissionAssignmentService $assignments = null,
         // D-196 — lock + eligibility re-read in the writing transaction; always autowired.
         ?InstrumentistEngagementGuard $engagementGuard = null,
+        // D-196 — a declared mission revealing a conflict is signalled (PlanningAlert); always autowired.
+        private readonly ?PlanningConflictDetectionService $conflictDetection = null,
     ) {
         // D-150 — always autowired; a plain unit test that omits it still gets the real writer.
         $this->assignments = $assignments ?? new MissionAssignmentService($em);
@@ -154,7 +156,7 @@ class MissionService
         // really happened, never hidden nor refused. Serialised with her other engagements
         // (schedule lock) so the conflicts it reveals are read against committed data and kept
         // in the audit; the manager sees them again, re-read, when approving.
-        $this->engagementGuard->transactional(function () use ($mission, $currentUser): void {
+        $review = $this->engagementGuard->transactional(function () use ($mission, $currentUser): array {
             $this->em->persist($mission);
             $this->engagementGuard->lock($currentUser);
             // D-150 — a declared mission is a real affectation of its declarer, from the start.
@@ -166,7 +168,14 @@ class MissionService
             $this->auditService->missionDeclared($mission, $currentUser, $review['reasons'] !== [] ? ['declarationReview' => $review] : []);
 
             $this->em->flush();
+
+            return $review;
         });
+        // D-196 (B01-3) — recorded AND signalled: a conflict it reveals raises the usual
+        // instrumentist-conflict alert for the managers; nothing is cancelled.
+        if ($review['conflicts'] !== []) {
+            $this->conflictDetection?->syncAlertsForMission($mission);
+        }
         // H5b (D-132) — after the flush: the dispatcher needs the mission's id.
         $this->notificationService->missionDeclaredNotifyManagersAdmins($mission);
 
@@ -181,6 +190,8 @@ class MissionService
 
             $this->em->flush();
         });
+        // D-196 (B01-3) — the alert follows the mission's new status (or resolves).
+        $this->conflictDetection?->syncAlertsForMission($mission);
         $this->notificationService->missionDeclaredApprovedNotifyInstrumentist($mission);
 
         return $mission;

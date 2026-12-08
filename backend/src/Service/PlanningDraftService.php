@@ -218,7 +218,13 @@ final class PlanningDraftService
                 $lines,
             ))));
 
-            return $this->applyUpdate($version, $lines, $actor);
+            // D-196 — two lines of this save never give one person overlapping missions.
+            $this->engagementGuard->beginBatch();
+            try {
+                return $this->applyUpdate($version, $lines, $actor);
+            } finally {
+                $this->engagementGuard->endBatch();
+            }
         });
     }
 
@@ -814,6 +820,9 @@ final class PlanningDraftService
             ? $this->engagementGuard->evaluateLocked($mission, $candidate)
             : $this->eligibilityService->evaluateForReassignment($mission, $candidate);
         if ($eligibility->eligible) {
+            // D-196 — the next lines of this batch are checked against this one too.
+            $this->engagementGuard->recordBatchEngagement($mission);
+
             return $candidate;
         }
 

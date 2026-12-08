@@ -53,6 +53,11 @@ use Symfony\Component\Clock\Clock;
  */
 class MissionEligibilityService
 {
+    /** D-196 — picker groups (serializeCandidate()). */
+    public const PICKER_GROUP_AVAILABLE = 'AVAILABLE';
+    public const PICKER_GROUP_AFFILIATED_UNAVAILABLE = 'AFFILIATED_UNAVAILABLE';
+    public const PICKER_GROUP_NOT_AFFILIATED = 'NOT_AFFILIATED';
+
     private readonly InstrumentistCommitmentReader $commitments;
 
     public function __construct(
@@ -788,7 +793,7 @@ class MissionEligibilityService
                 }
             }
 
-            $results[] = new EligibilityResult($candidate, array_values(array_unique($reasons, SORT_REGULAR)), $matchedAbsence, $matchedConflict);
+            $results[] = new EligibilityResult($candidate, array_values(array_unique($reasons, SORT_REGULAR)), $matchedAbsence, $matchedConflict, null, isset($memberIds[$uid]));
         }
 
         return $results;
@@ -950,7 +955,7 @@ class MissionEligibilityService
                 $reasons[] = $commitment->reason;
             }
 
-            $results[] = new EligibilityResult($candidate, array_values(array_unique($reasons, SORT_REGULAR)), $matchedAbsence, $matchedConflict, $proposedConflict);
+            $results[] = new EligibilityResult($candidate, array_values(array_unique($reasons, SORT_REGULAR)), $matchedAbsence, $matchedConflict, $proposedConflict, $site !== null ? isset($membershipUserIds[$uid]) : null);
         }
 
         return $results;
@@ -1036,8 +1041,14 @@ class MissionEligibilityService
      * is contextualized under `$policy` (D-101's `EligibilityEnforcementPolicy` — the
      * SAME enum, never a frontend-side reimplementation of which reasons block where).
      * `reasons` always lists everything found, even when non-blocking under this policy,
-     * so a UI can still show an informational badge (e.g. a non-blocking
-     * SCHEDULE_CONFLICT warning under PLANNING_MODIFICATION).
+     * so a UI can still show an informational badge.
+     *
+     * D-196 (picker UX, 2026-12-08) — `affiliated` (the membership fact, null when unknown or
+     * no site) and `pickerGroup`, the group the picker shows the candidate in, decided here
+     * and never recomputed by the frontend:
+     *   - AVAILABLE — affiliated (or no site) and selectable under $policy;
+     *   - AFFILIATED_UNAVAILABLE — affiliated (or no site) but not selectable (greyed, reasons);
+     *   - NOT_AFFILIATED — not affiliated to the site: hidden by default, never selectable.
      */
     public function serializeCandidate(EligibilityResult $result, EligibilityEnforcementPolicy $policy): array
     {
@@ -1060,12 +1071,23 @@ class MissionEligibilityService
             ?? ($result->conflictingMission !== null ? ScheduleConflictDetail::fromMission($result->conflictingMission) : null)
         )?->toArray();
 
+        $selectable = $result->selectableUnder($policy);
+        if ($result->affiliated === false) {
+            // Never selectable, even on a mission already over (no NO_SITE_MEMBERSHIP reported then).
+            $selectable = false;
+            $pickerGroup = self::PICKER_GROUP_NOT_AFFILIATED;
+        } else {
+            $pickerGroup = $selectable ? self::PICKER_GROUP_AVAILABLE : self::PICKER_GROUP_AFFILIATED_UNAVAILABLE;
+        }
+
         return [
             'id'             => $candidate->getId(),
             'name'           => $name !== '' ? $name : $candidate->getEmail(),
             'email'          => $candidate->getEmail(),
             'eligible'       => $result->eligible,
-            'selectable'     => $result->selectableUnder($policy),
+            'selectable'     => $selectable,
+            'affiliated'     => $result->affiliated,
+            'pickerGroup'    => $pickerGroup,
             'reasons'        => array_map(static fn (EligibilityReason $r) => $r->value, $result->reasons),
             'unavailability' => $unavailability,
             'conflict'       => $conflict,

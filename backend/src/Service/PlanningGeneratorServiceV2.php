@@ -540,6 +540,8 @@ class PlanningGeneratorServiceV2
                 static fn (array $l) => isset($l['instrumentistId']) ? (int) $l['instrumentistId'] : null,
                 $lines,
             ))));
+            // D-196 — two lines of this batch never give one person overlapping missions.
+            $this->engagementGuard->beginBatch();
 
             $created  = 0;
             $updated  = 0;
@@ -648,6 +650,8 @@ class PlanningGeneratorServiceV2
                 $connection->rollBack();
             }
             throw $e;
+        } finally {
+            $this->engagementGuard->endBatch();
         }
 
         // D-091 — surface cross-site conflicts as PlanningAlert rows right after
@@ -689,6 +693,9 @@ class PlanningGeneratorServiceV2
             ? $this->engagementGuard->evaluateLocked($mission, $candidate)
             : $this->eligibilityService->evaluateForReassignment($mission, $candidate);
         if ($eligibility->eligible) {
+            // D-196 — the next lines of this batch are checked against this one too.
+            $this->engagementGuard->recordBatchEngagement($mission);
+
             return $candidate;
         }
 
