@@ -1073,8 +1073,10 @@ final class PlanningV2GenerationControllerTest extends WebTestCase
         $modResponse = $this->getJson($client, $token, "/api/missions/{$mission->getId()}/eligible-instrumentists?policy=PLANNING_MODIFICATION");
         $modBody = $this->json($modResponse);
         $modEntry = current(array_filter($modBody['candidates'], fn ($c) => $c['id'] === $busy->getId()));
-        self::assertContains('SCHEDULE_CONFLICT', $modEntry['reasons'], 'reason still reported, just not blocking under this policy');
-        self::assertTrue($modEntry['selectable'], 'PLANNING_MODIFICATION: SCHEDULE_CONFLICT never blocks (D-091/D-052)');
+        self::assertContains('SCHEDULE_CONFLICT', $modEntry['reasons']);
+        // D-196 Révision 1 (revises D-091/D-052) — blocking under PLANNING_MODIFICATION too.
+        self::assertFalse($modEntry['selectable'], 'PLANNING_MODIFICATION: SCHEDULE_CONFLICT blocks since D-196 Révision 1');
+        self::assertSame('AFFILIATED_UNAVAILABLE', $modEntry['pickerGroup']);
         self::assertNotNull($modEntry['conflict']);
         self::assertSame($busyMission->getId(), $modEntry['conflict']['missionId']);
     }
