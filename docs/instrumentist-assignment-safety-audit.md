@@ -1,6 +1,11 @@
 # Batch 01 — Sécurisation des affectations : affiliations, disponibilité globale, concurrence
 
-> **Statut : PRÉPARATION — décision d'affiliation validée, implémentation non lancée.**
+> **Statut : arbitrages B01-1 à B01-5 validés (2026-12-07), complétés le 2026-12-08 (conflit
+> horaire bloquant y compris en mode Modification, exceptions des activités réellement prestées,
+> listes d'instrumentistes affiliés par défaut). Implémentation : PR #106, ADR D-196 (fait foi) —
+> ni fusionnée ni déployée.** Ce document conserve l'audit de préparation.
+>
+> *Préparation :*
 > Rédigé le 2026-12-07 sur `origin/main` @ `0e5f22f7` (production v2026.12.05-prod).
 > Données de production lues **en lecture seule** (`SET SESSION TRANSACTION READ ONLY`, `SELECT`
 > uniquement) le 2026-12-07. Aucune règle modifiée, aucune migration, aucun déploiement.

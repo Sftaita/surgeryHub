@@ -1,12 +1,35 @@
 # Batch 00 — Récurrences : semaines ISO paires / impaires et alternance stricte
 
-> **Statut : PRÉPARATION — décision métier validée, implémentation non lancée.**
+> **Statut : RÉALISÉ — ADR D-195 (fait foi), PR #105 fusionnée, en production depuis
+> `v2026.12.08-prod` (2026-12-08) ; 11 postes classés.** Ce document conserve l'audit de
+> préparation ; les écarts entre la préparation et la réalisation sont listés au §0.
+>
+> *Préparation :*
 > Rédigé le 2026-12-07 sur `origin/main` @ `0e5f22f7` (production v2026.12.05-prod).
 > Données de production lues **en lecture seule** (`SET SESSION TRANSACTION READ ONLY`, requêtes
 > `SELECT` uniquement) le 2026-12-07. Aucune écriture, aucune migration, aucun déploiement.
 > Identifiants seulement (aucun nom de personne) dans ce document.
 > Chantier indépendant et prioritaire, préalable aux postes libres
 > (`docs/planning-v2-free-posts-spec.md`, ADR proposée D-194, décision 0).
+
+---
+
+## 0. Réalisation (2026-12-08)
+
+| Sujet | Préparation (ci-dessous) | Réalisé (D-195) |
+|---|---|---|
+| Modèle | `weekPattern` nullable, noms indicatifs | `RecurrenceWeekPattern` : `EVERY_WEEK`, `ISO_EVEN`, `ISO_ODD`, `ALTERNATING` ; `NULL` = comportement historique ; `effectiveWeekPattern` exposé par l'API |
+| Moteur | `RecurrenceExpander` extrait du générateur | Fait ; test d'architecture : parité ISO et alternance calculées uniquement par `RecurrenceExpander`, anciennes ancres connues uniquement de `RecurrenceWeekPatternClassifier` |
+| Hash de preview | inclut `weekPattern` | inclus seulement s'il est non nul (hash des postes non classés inchangé) |
+| Poste à ancre non standard | état `AMBIGU` | état `REAL_ALTERNATION`, jamais converti (aucun en production) |
+| Libellés | « Semaines paires (ISO) », « Une semaine sur deux, à partir du … » | « Semaines ISO paires / impaires », « Une semaine sur N (depuis le jj/mm/aaaa) », « (à confirmer) » pour un poste non classé ; les numéros de semaine (W01, W03…) ne sont **pas** affichés dans le résumé |
+| Commande | vérification / `--apply --post` | + `--revert --post`, `--from` / `--to` ; codes de sortie 0 (rien à faire / fait), 1 (classable ou ignoré), 2 (options invalides) |
+| Ancre de repli | recommandée | appliquée : 2027-01-04 (impaires), 2027-01-11 (paires) |
+
+**Production (2026-12-08)** : migration `Version20261207100000` ; postes #10, 11, 12, 13, 16, 17,
+19, 23, 25 → `ISO_ODD`, #21 et #24 → `ISO_EVEN` ; dates modifiées seulement à partir du
+2027-01-04 ; missions, exceptions, salles libérées et versions inchangées (empreintes) ; planning
+de janvier 2027 non généré (action manager). Détail : `docs/production.md` (`v2026.12.08-prod`).
 
 ---
 

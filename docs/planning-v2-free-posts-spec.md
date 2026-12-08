@@ -5,6 +5,12 @@
 > modifiés. Décisions validées : voir §15.0 ; décisions ouvertes : §15.2. Toute implémentation
 > attend la validation explicite **du lot concerné** (§14).
 >
+> **État des lots prioritaires (2026-12-08)** : Batch 00 **implémenté et en production**
+> (ADR **D-195**, PR #105, `v2026.12.08-prod`, 11 postes classés) ; Batch 01 **en cours de
+> correction et de recette** (ADR **D-196**, PR #106, ni fusionné ni déployé). Les ADR D-195 / D-196
+> font foi pour ces deux lots ; les documents de préparation ci-dessous restent l'historique de
+> l'audit.
+>
 > Documents de préparation des deux lots prioritaires :
 > - `docs/planning-week-parity-iso.md` (Batch 00 — semaines ISO / alternance) ;
 > - `docs/instrumentist-assignment-safety-audit.md` (Batch 01 — affiliations, disponibilité
@@ -69,7 +75,8 @@ Annexe A. Incohérences préexistantes relevées pendant l'audit
   postes nominatifs existants « pair/impair » sont concernés dès le premier planning de janvier.
   **Décidé le 2026-12-07 (D-0) : parité ISO 8601 stricte, trois modes distincts** — lot
   indépendant Batch 00, `docs/planning-week-parity-iso.md` (8 postes actifs concernés, aucune
-  donnée publiée fausse ; échéance : avant la génération de janvier 2027).
+  donnée publiée fausse ; échéance : avant la génération de janvier 2027). **Corrigé : D-195,
+  déployé le 2026-12-08 (`v2026.12.08-prod`) avant toute génération de janvier.**
 - 🟠 **Aucun verrou par instrumentiste** : deux affectations concurrentes de la même personne sur
   deux missions qui se chevauchent peuvent toutes deux réussir aujourd'hui. **Décidé : lot
   indépendant Batch 01**, applicable aux missions existantes, couvrant tous les parcours
@@ -1048,7 +1055,7 @@ matérialisation quotidienne n'annonce rien.
 
 | # | Risque | Gravité | Mitigation |
 |---|---|---|---|
-| R-1 | Parité 2027 (Annexe A-1) : postes pair/impair décalés d'une semaine dès janvier, y compris les postes libres | **Critique** | D-0 décidée (ISO) ; Batch 00 en production avant la génération de janvier ; tests 52/53 semaines (`docs/planning-week-parity-iso.md` §6) |
+| R-1 | Parité 2027 (Annexe A-1) : postes pair/impair décalés d'une semaine dès janvier, y compris les postes libres | ~~Critique~~ **Traité** | D-0 décidée (ISO) ; **D-195 en production le 2026-12-08** (11 postes classés, aucune génération de janvier avant) ; les postes libres utiliseront le même `RecurrenceExpander` |
 | R-2 | Refactor de l'expansion change le comportement | Élevé | tests de caractérisation (toutes récurrences, années à 53 semaines, mensuel) **avant** l'extraction ; diff de preview sur copie de production : 0 ligne différente |
 | R-3 | Verrou par instrumentiste : interblocages | Élevé | ordre global documenté (ligne métier → instrumentistes par id croissant) ; tests deux connexions ; timeout de verrou → 409 explicite |
 | R-4 | Une voie d'affectation oublie le lecteur d'engagements | Élevé | test d'architecture : toute requête de conflit horaire passe par `InstrumentistCommitmentReader` (liste nominative des fichiers autorisés, patron D-150) |
@@ -1256,18 +1263,19 @@ livrable, testable et déployable seul. Aucun batch n'est lancé sans validation
 | **D-6a** | **Aucune priorité automatique au chirurgien historiquement titulaire** | 2026-12-07 | idem |
 | **D-8** | **Affiliation hospitalière obligatoire pour tous les instrumentistes**, freelances compris ; le manager décide des sites autorisés ; condition nécessaire, pas suffisante ; plus aucune distinction d'éligibilité freelance / salarié ; transition sans suppression ni annulation (Batch 01) | 2026-12-07 | décision 2 |
 | **D-12** | Sécurisation des affectations en **lot indépendant**, applicable aux missions existantes ; verrou par instrumentiste couvrant **tous** les parcours qui créent un engagement concurrent | 2026-12-07 | validation §5 (modalités : B01-1 à B01-5) |
+| B00-1 | Anciens presets : ancre 2024-01-01 → ISO impaires, 2024-01-08 → ISO paires ; 8 postes actifs + 3 inactifs vérifiés individuellement ; vraies alternances jamais converties ; missions publiées jamais modifiées | 2026-12-07 | Batch 00 — **appliqué en production le 2026-12-08** (D-195) |
+| B00-2 | Réécriture de l'ancre (2027-01-04 / 2027-01-11) pour la compatibilité de repli, documentée et réversible (`--revert`) | 2026-12-07 | Batch 00 — appliqué (D-195) |
+| B01-1 | Tout changement d'horaire futur déclenche la vérification complète (affiliation, compte actif, absences, conflits) ; corrections administratives du passé non bloquées. **Précisé le 2026-12-08 : un conflit horaire sur un engagement futur est bloquant, y compris en mode Modification du planning (révision de D-091)** | 2026-12-07 / 2026-12-08 | Batch 01 (D-196) |
+| B01-2 | Retrait d'affiliation ou suspension : alerte manager, aucune annulation, nouvelles affectations interdites | 2026-12-07 | Batch 01 (D-196) |
+| B01-3 | Mission imprévue réellement prestée : toujours enregistrée, conflit signalé et tracé à l'approbation ; un conflit historique n'est jamais aggravé par une nouvelle affectation | 2026-12-07 / 2026-12-08 | Batch 01 (D-196) |
+| B01-4 | Statuts bloquants : toute mission avec instrumentiste sauf CANCELLED et REJECTED ; mission OPEN sans instrumentiste ne bloque personne | 2026-12-07 | Batch 01 (D-196) |
+| B01-5 | Affiliations définies uniquement par les managers, aucune exemption freelance, aucune affiliation automatique ; sites opérationnels configurés avant activation | 2026-12-07 / 2026-12-08 | Batch 01 (D-196) |
+| B01-UX | Listes de choix : instrumentistes affiliés seulement par défaut (disponibles / indisponibles grisés avec motif) ; option « Afficher les instrumentistes non affiliés » (groupe distinct, non sélectionnable) | 2026-12-08 | Batch 01 (D-196) |
 
 ### 15.1 Synthèse des décisions restantes
 
 | Réf. | Sujet | Urgence | Requis pour |
 |---|---|---|---|
-| B00-1 | Confirmation poste par poste des 8 postes pair/impair actifs (+ 3 inactifs) | **Critique** (avant génération de janvier) | Batch 00 |
-| B00-2 | Réécriture de l'ancre lors de la classification (compatibilité de repli) | Haute | Batch 00 |
-| B01-1 | « Nouvellement affecté » : pas de revérification d'affiliation sur simple changement d'horaire | Haute | Batch 01 |
-| B01-2 | Alerte non bloquante `INSTRUMENTIST_NOT_AFFILIATED` (écarts, retrait d'affiliation, suspension) | Haute | Batch 01 |
-| B01-3 | Mission déclarée (imprévue) en conflit : signalée, non bloquante | Moyenne | Batch 01 |
-| B01-4 | Ensemble unique des statuts bloquants : tous sauf CANCELLED et REJECTED | Haute | Batch 01 |
-| B01-5 | Affiliations à créer avant activation (Cavell, Basilique, Braine) | Haute | Batch 01 |
 | D-2 | Annulation d'une réservation | Haute | Batch 03 |
 | D-3 | Échéance de réponse, délai de libération, désistement | Moyenne | Batch 04 |
 | D-4 | Réservations tardives et cycle de publication | **Haute** | Batch 03 |
@@ -1469,6 +1477,11 @@ Les points B00-x et B01-x sont détaillés dans les documents des lots (§7 de
 > À insérer dans `docs/decisions.md` **lors du premier lot implémenté**, sous le prochain numéro
 > libre (D-193 est réservé par la PR #103 ouverte) : **D-194**. Les décisions 0 et 10, mises en œuvre
 > par les Batches 00 et 01 indépendants, peuvent être extraites dans leurs propres ADR à ce moment-là.
+>
+> **Mise à jour 2026-12-08** : c'est ce qui a été fait. La décision 0 est l'ADR **D-195** (dans
+> `docs/decisions.md`, en production) ; la décision 10 est l'ADR **D-196** (PR #106, en cours).
+> D-194 reste la proposition du chantier postes libres (Batches 02 à 05) et sera insérée avec le
+> Batch 02 ; prochain numéro libre après D-196 : **D-197**.
 
 ### D-194 — Postes libres récurrents, réservation par occurrence et préaffectation conditionnelle ; parité ISO des semaines ; affiliation obligatoire (2026-12-07)
 
