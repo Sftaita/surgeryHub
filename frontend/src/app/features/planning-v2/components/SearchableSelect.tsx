@@ -22,6 +22,11 @@ export interface SearchableOption {
   disabled?: boolean;
   /** Small informational pill after the label — e.g. "En congé", "Déjà affecté ailleurs". */
   badge?: string;
+  /**
+   * D-196 — section header of the option (instrumentist pickers: the server's pickerGroup
+   * label). When any option has one, the list is shown in sections, in the options' order.
+   */
+  group?: string;
 }
 
 interface Props {
@@ -33,6 +38,8 @@ interface Props {
   icon?: React.ReactNode;
   disabled?: boolean;
   required?: boolean;
+  /** D-196 — rendered under the field (e.g. the « non affiliés » toggle). */
+  footer?: React.ReactNode;
 }
 
 /**
@@ -57,8 +64,9 @@ export function matchesSearch(option: Pick<SearchableOption, "label" | "sub">, q
  * than a custom dropdown, per the handoff spec: "Utiliser le Select du DS si extensible".
  * Styled to read as a single rounded trigger rather than a traditional outlined field.
  */
-export function SearchableSelect({ label, placeholder, options, value, onChange, icon, disabled, required }: Props) {
+export function SearchableSelect({ label, placeholder, options, value, onChange, icon, disabled, required, footer }: Props) {
   const selected = options.find((o) => o.id === value) ?? null;
+  const grouped = options.some((o) => o.group !== undefined);
 
   return (
     <Box>
@@ -82,6 +90,7 @@ export function SearchableSelect({ label, placeholder, options, value, onChange,
           onChange(v?.id ?? null);
         }}
         getOptionLabel={(o) => o.label}
+        groupBy={grouped ? (o) => o.group ?? "" : undefined}
         filterOptions={(opts, state) => opts.filter((o) => matchesSearch(o, state.inputValue))}
         isOptionEqualToValue={(o, v) => o.id === v.id}
         getOptionDisabled={(o) => !!o.disabled}
@@ -136,6 +145,7 @@ export function SearchableSelect({ label, placeholder, options, value, onChange,
           />
         )}
       />
+      {footer}
     </Box>
   );
 }

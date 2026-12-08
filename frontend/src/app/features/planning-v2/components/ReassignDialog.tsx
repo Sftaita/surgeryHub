@@ -9,6 +9,8 @@ import { useQuery } from "@tanstack/react-query";
 import type { CandidateEligibility, PlanningAlertV2 } from "../api/planningV2.types";
 import { getEligibleInstrumentists, extractErrorV2 } from "../api/planningV2.api";
 import { candidateGhostLabel } from "../api/eligibilityReasons";
+import { groupCandidatesForPicker } from "../api/candidatePickerGroups";
+import { NonAffiliatedToggle } from "./NonAffiliatedToggle";
 import { PersonAvatar } from "../../../ui/avatar/PersonAvatar";
 import { planningV2Colors, planningV2Radii, planningV2Shadows } from "../theme/tokens";
 
@@ -26,12 +28,14 @@ export function ReassignDialog({ open, onClose, alert, onConfirm, submitting }: 
   const [selectedId, setSelectedId] = React.useState<number | null>(null);
   const [note, setNote] = React.useState("");
   const [view, setView] = React.useState<View>("list");
+  const [showNonAffiliated, setShowNonAffiliated] = React.useState(false);
 
   React.useEffect(() => {
     if (open) {
       setSelectedId(null);
       setNote("");
       setView("list");
+      setShowNonAffiliated(false);
     }
   }, [open, alert?.id]);
 
@@ -43,7 +47,8 @@ export function ReassignDialog({ open, onClose, alert, onConfirm, submitting }: 
 
   if (!alert) return null;
 
-  const candidates = eligibleQuery.data?.candidates ?? [];
+  // D-196 — sections and selectability from the server; non-affiliated hidden by default.
+  const { sections, nonAffiliatedCount, visible: candidates } = groupCandidatesForPicker(eligibleQuery.data?.candidates ?? [], showNonAffiliated);
   const selected = candidates.find((c) => c.id === selectedId && c.selectable) ?? null;
 
   function selectCandidate(c: CandidateEligibility) {
@@ -72,6 +77,9 @@ export function ReassignDialog({ open, onClose, alert, onConfirm, submitting }: 
           <ViewTab active={view === "list"} onClick={() => setView("list")} label="Liste classée" />
           <ViewTab active={view === "compare"} onClick={() => setView("compare")} label="Comparer" />
         </Stack>
+        <Box sx={{ mt: 1 }}>
+          <NonAffiliatedToggle checked={showNonAffiliated} onChange={setShowNonAffiliated} count={nonAffiliatedCount} />
+        </Box>
       </Box>
 
       <Box sx={{ flex: 1, overflowY: "auto", px: 2.75, py: 2, minHeight: 200 }}>
@@ -83,7 +91,10 @@ export function ReassignDialog({ open, onClose, alert, onConfirm, submitting }: 
           <Alert severity="warning">Aucune instrumentiste éligible trouvée pour ce créneau.</Alert>
         ) : view === "list" ? (
           <Stack spacing={1.1}>
-            {candidates.map((c) => {
+            {sections.map((section) => (
+            <Stack key={section.group} spacing={1.1} data-testid={`reassign-section-${section.group}`}>
+            <SectionHeader label={section.label} />
+            {section.candidates.map((c) => {
               const isSelected = c.id === selectedId && c.selectable;
               const ghostLabel = candidateGhostLabel(c);
               return (
@@ -122,10 +133,16 @@ export function ReassignDialog({ open, onClose, alert, onConfirm, submitting }: 
                 </Stack>
               );
             })}
+            </Stack>
+            ))}
           </Stack>
         ) : (
-          <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1.25 }}>
-            {candidates.map((c) => {
+          <Stack spacing={1.5}>
+          {sections.map((section) => (
+          <Box key={section.group}>
+          <SectionHeader label={section.label} />
+          <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1.25, mt: 1 }}>
+            {section.candidates.map((c) => {
               const isSelected = c.id === selectedId && c.selectable;
               const ghostLabel = candidateGhostLabel(c);
               return (
@@ -156,6 +173,9 @@ export function ReassignDialog({ open, onClose, alert, onConfirm, submitting }: 
               );
             })}
           </Box>
+          </Box>
+          ))}
+          </Stack>
         )}
       </Box>
 
@@ -180,6 +200,14 @@ export function ReassignDialog({ open, onClose, alert, onConfirm, submitting }: 
         </Stack>
       </Stack>
     </Dialog>
+  );
+}
+
+function SectionHeader({ label }: { label: string }) {
+  return (
+    <Typography sx={{ fontSize: 11, fontWeight: 700, letterSpacing: ".04em", textTransform: "uppercase", color: planningV2Colors.textSecondary }}>
+      {label}
+    </Typography>
   );
 }
 

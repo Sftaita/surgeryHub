@@ -41,6 +41,8 @@ import { useRosterEligibility, useMergedRosterEligibility, type RosterSlot } fro
 import { candidateGhostLabel, conflictSentence, eligibilityReasonLabel } from "../api/eligibilityReasons";
 import { useToast } from "../../../ui/toast/useToast";
 import { SearchableSelect, type SearchableOption } from "../components/SearchableSelect";
+import { candidatePickerOptions } from "../components/candidatePickerOptions";
+import { NonAffiliatedToggle } from "../components/NonAffiliatedToggle";
 import { Inspector, type LineEditability, type NewMissionDraft } from "../components/Inspector";
 import { PersonAvatar, EmptyAvatar } from "../../../ui/avatar/PersonAvatar";
 import { resolveApiAssetUrl } from "../../../api/apiAssetUrl";
@@ -957,10 +959,23 @@ export function GeneratePlanningTab() {
     isModification ? "PLANNING_MODIFICATION" : "STRICT_ASSIGNMENT",
   );
 
+  // D-196 — the pickers show the site's affiliated instrumentists (server pickerGroup);
+  // the non-affiliated ones only on request, greyed and never selectable.
+  const [showNonAffiliated, setShowNonAffiliated] = React.useState(false);
+
   // Per-option annotations scoped to the line currently selected — the backend roster
   // reflects that exact slot for ABSENT/SCHEDULE_CONFLICT (saved missions AND, D-165, the
-  // editor's proposed lines)/INACTIVE/NO_SITE_MEMBERSHIP. A non-blocking conflict (Mode
-  // Modification, D-091) stays selectable, muted, with who/when in its badge.
+  // editor's proposed lines)/INACTIVE/NO_SITE_MEMBERSHIP. D-196: a conflict blocks under every
+  // policy (the server's `selectable`), Mode Modification included.
+  const selectedPicker = React.useMemo(() => {
+    if (!selectedLine || !selectedLineRosterQuery.data) return null;
+    return candidatePickerOptions(selectedLineRosterQuery.data.candidates, showNonAffiliated, selectedLine.instrumentistId, (c): SearchableOption => {
+      const base = instrumentistOptions.find((o) => o.id === c.id);
+      return c.selectable
+        ? { id: c.id, label: c.name, avatarUrl: base?.avatarUrl, badge: candidateGhostLabel(c) ?? undefined }
+        : { id: c.id, label: c.name, avatarUrl: base?.avatarUrl, disabled: true, badge: candidateGhostLabel(c) ?? undefined };
+    });
+  }, [instrumentistOptions, selectedLine, selectedLineRosterQuery.data, showNonAffiliated]);
   const instrumentistOptionsForSelected: SearchableOption[] = React.useMemo(() => {
     if (!selectedLine) return instrumentistOptions;
     // D-152 — until the backend roster for this slot is known, nobody is selectable: a
@@ -968,21 +983,8 @@ export function GeneratePlanningTab() {
     if (!selectedLineRosterQuery.data) {
       return instrumentistOptions.map((o) => ({ ...o, disabled: true, badge: "Vérification de l'éligibilité…" }));
     }
-    return selectedLineRosterQuery.data.candidates.map((c) => {
-      const base = instrumentistOptions.find((o) => o.id === c.id);
-      if (!c.selectable) {
-        return {
-          id: c.id, label: c.name, avatarUrl: base?.avatarUrl,
-          disabled: true, badge: candidateGhostLabel(c) ?? undefined,
-        };
-      }
-      return {
-        id: c.id, label: c.name, avatarUrl: base?.avatarUrl,
-        muted: c.reasons.includes("SCHEDULE_CONFLICT"),
-        badge: candidateGhostLabel(c) ?? undefined,
-      };
-    });
-  }, [instrumentistOptions, selectedLine, selectedLineRosterQuery.data]);
+    return selectedPicker?.options ?? [];
+  }, [instrumentistOptions, selectedLine, selectedLineRosterQuery.data, selectedPicker]);
 
   // D-165 — why the line's CURRENT instrumentist is in conflict, in full ("X est déjà
   // affectée au Dr Y de 07:45 à 18:00 — planning publié."), straight from the roster.
@@ -1014,9 +1016,9 @@ export function GeneratePlanningTab() {
     [selectedKeys, effectiveLines, editedKeys],
   );
   const bulkRoster = useMergedRosterEligibility(bulkSlots, isModification ? "PLANNING_MODIFICATION" : "STRICT_ASSIGNMENT");
-  const bulkInstrumentistOptions: SearchableOption[] = React.useMemo(() => {
-    if (bulkSlots.length === 0 || bulkRoster.candidates.length === 0) return instrumentistOptions;
-    return bulkRoster.candidates.map((c) => {
+  const bulkPicker = React.useMemo(() => {
+    if (bulkSlots.length === 0 || bulkRoster.candidates.length === 0) return null;
+    return candidatePickerOptions(bulkRoster.candidates, showNonAffiliated, null, (c): SearchableOption => {
       const base = instrumentistOptions.find((o) => o.id === c.id);
       return {
         id: c.id,
@@ -1028,7 +1030,8 @@ export function GeneratePlanningTab() {
           : undefined,
       };
     });
-  }, [instrumentistOptions, bulkSlots.length, bulkRoster.candidates]);
+  }, [instrumentistOptions, bulkSlots.length, bulkRoster.candidates, showNonAffiliated]);
+  const bulkInstrumentistOptions: SearchableOption[] = bulkPicker?.options ?? instrumentistOptions;
 
   const monthsLabel = selectedMonthIds.length === 0
     ? "Sélectionnez au moins un mois"
@@ -1774,6 +1777,7 @@ export function GeneratePlanningTab() {
                   value={bulkInstrumentistId === "" ? null : bulkInstrumentistId}
                   onChange={(id) => setBulkInstrumentistId(id ?? "")}
                   placeholder="Choisir un instrumentiste…"
+                  footer={<NonAffiliatedToggle checked={showNonAffiliated} onChange={setShowNonAffiliated} count={bulkPicker?.nonAffiliatedCount ?? 0} />}
                 />
               </Box>
               <Button
@@ -2134,6 +2138,9 @@ export function GeneratePlanningTab() {
           onReset={() => selectedLineKey && handleResetLine(selectedLineKey)}
           editability={selectedLine ? editabilityOf(selectedLine) : undefined}
           conflictMessage={selectedConflictMessage}
+          showNonAffiliated={showNonAffiliated}
+          onShowNonAffiliatedChange={setShowNonAffiliated}
+          nonAffiliatedCount={selectedPicker?.nonAffiliatedCount ?? 0}
           previousLine={selectedLine && selectedLineKey && editedLines.has(selectedLineKey) ? baseByKey.get(selectedLineKey) ?? null : null}
           canAddMission={isModification || (draftVersionId !== null && !draftScopeNeedsConfirmation)}
           isCreating={isCreatingMission}

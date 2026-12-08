@@ -4,6 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 
 import { SearchableSelect, type SearchableOption } from "../../planning-v2/components/SearchableSelect";
 import { candidateGhostLabel } from "../../planning-v2/api/eligibilityReasons";
+import { candidatePickerOptions } from "../../planning-v2/components/candidatePickerOptions";
+import { NonAffiliatedToggle } from "../../planning-v2/components/NonAffiliatedToggle";
 import { fetchDispatchCandidates, type DispatchMode, type DispatchSlot, type MissionDispatchChoice } from "./missionDispatch.api";
 
 const MODES: Array<{ mode: DispatchMode; label: string; help: string }> = [
@@ -49,16 +51,18 @@ export default function MissionDispatchFields({ value, onChange, slot, disabled 
     staleTime: 30_000,
   });
 
-  const options: SearchableOption[] = React.useMemo(
+  // D-196 — affiliated candidates in two server-decided sections; non-affiliated on request.
+  const [showNonAffiliated, setShowNonAffiliated] = React.useState(false);
+  const { options, nonAffiliatedCount } = React.useMemo(
     () =>
-      (candidatesQuery.data ?? []).map((c) => ({
+      candidatePickerOptions(candidatesQuery.data ?? [], showNonAffiliated, value.instrumentistId, (c): SearchableOption => ({
         id: c.id,
         label: c.name,
         sub: c.email,
         disabled: !c.selectable,
         badge: c.selectable ? undefined : (candidateGhostLabel(c) ?? undefined),
       })),
-    [candidatesQuery.data],
+    [candidatesQuery.data, showNonAffiliated, value.instrumentistId],
   );
 
   return (
@@ -99,11 +103,12 @@ export default function MissionDispatchFields({ value, onChange, slot, disabled 
               onChange={(id) => onChange({ mode: value.mode, instrumentistId: id })}
               disabled={disabled || candidatesQuery.isLoading}
               required
+              footer={<NonAffiliatedToggle checked={showNonAffiliated} onChange={setShowNonAffiliated} count={nonAffiliatedCount} />}
             />
           )}
           {candidatesQuery.isSuccess && options.length === 0 && (
             <Typography variant="caption" color="text.secondary">
-              Aucun instrumentiste n'est rattaché à ce site.
+              Aucun instrumentiste n'est affilié à ce site.
             </Typography>
           )}
         </Box>

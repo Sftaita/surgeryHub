@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { fetchRosterEligibility, type RosterProposal } from "./planningV2.api";
-import type { CandidateEligibility, EligibilityEnforcementPolicy } from "./planningV2.types";
+import type { CandidateEligibility, CandidatePickerGroup, EligibilityEnforcementPolicy } from "./planningV2.types";
 
 export interface RosterSlot {
   siteId: number | null;
@@ -83,6 +83,9 @@ export function useMergedRosterEligibility(slots: RosterSlot[], policy: Eligibil
             selectable: existing.selectable && c.selectable,
             eligible: existing.eligible && c.eligible,
             reasons: Array.from(new Set([...existing.reasons, ...c.reasons])),
+            // D-196 — the most restrictive of the server's groups across the selected slots.
+            affiliated: existing.affiliated === false || c.affiliated === false ? false : (existing.affiliated ?? c.affiliated),
+            pickerGroup: mergePickerGroup(existing.pickerGroup, c.pickerGroup),
           });
         }
       }
@@ -92,4 +95,10 @@ export function useMergedRosterEligibility(slots: RosterSlot[], policy: Eligibil
   }, [results, uniqueSlots.length]);
 
   return { candidates, isLoading };
+}
+
+const PICKER_GROUP_RANK: Record<CandidatePickerGroup, number> = { AVAILABLE: 0, AFFILIATED_UNAVAILABLE: 1, NOT_AFFILIATED: 2 };
+
+function mergePickerGroup(a: CandidatePickerGroup, b: CandidatePickerGroup): CandidatePickerGroup {
+  return PICKER_GROUP_RANK[a] >= PICKER_GROUP_RANK[b] ? a : b;
 }

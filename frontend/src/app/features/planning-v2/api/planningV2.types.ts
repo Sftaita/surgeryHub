@@ -618,12 +618,21 @@ export interface ConflictDetail {
  * always lists everything found, even when non-blocking under this policy (e.g. a
  * SCHEDULE_CONFLICT warning that stays selectable under PLANNING_MODIFICATION).
  */
+/**
+ * D-196 — the group a manager picker shows a candidate in, decided by the server
+ * (MissionEligibilityService::serializeCandidate()), never recomputed here.
+ */
+export type CandidatePickerGroup = "AVAILABLE" | "AFFILIATED_UNAVAILABLE" | "NOT_AFFILIATED";
+
 export interface CandidateEligibility {
   id: number;
   name: string;
   email: string;
   eligible: boolean;
   selectable: boolean;
+  /** D-196 — affiliated to the slot's site (null: unknown / slot without site). */
+  affiliated: boolean | null;
+  pickerGroup: CandidatePickerGroup;
   reasons: EligibilityReason[];
   unavailability: UnavailabilityDetail | null;
   conflict: ConflictDetail | null;

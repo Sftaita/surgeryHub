@@ -9,6 +9,8 @@ import { fetchMissionById } from "../api/missions.api";
 import type { Mission } from "../api/missions.types";
 import { fetchMissionEligibleInstrumentists } from "../../planning-v2/api/planningV2.api";
 import { eligibilityReasonLabel } from "../../planning-v2/api/eligibilityReasons";
+import { groupCandidatesForPicker } from "../../planning-v2/api/candidatePickerGroups";
+import { NonAffiliatedToggle } from "../../planning-v2/components/NonAffiliatedToggle";
 import type { CandidateEligibility, EligibilityReason } from "../../planning-v2/api/planningV2.types";
 import { invalidateOperationalPlanning } from "../dispatch/missionDispatch.api";
 import {
@@ -42,7 +44,7 @@ export function reassignmentErrorText(error: ReassignmentResultItem["error"]): s
 function sortedCandidates(candidates: CandidateEligibility[], currentId: number | null): CandidateEligibility[] {
   return candidates
     .filter((c) => c.id !== currentId)
-    .sort((a, b) => Number(b.selectable) - Number(a.selectable) || a.name.localeCompare(b.name, "fr"));
+    .sort((a, b) => a.name.localeCompare(b.name, "fr"));
 }
 
 interface Props {
@@ -65,10 +67,12 @@ export function ChangeInstrumentistDialog({ missionId, open, onClose }: Props) {
   const [relayTime, setRelayTime] = React.useState("");
   const [comment, setComment] = React.useState("");
   const [result, setResult] = React.useState<ReassignmentResult | null>(null);
+  const [showNonAffiliated, setShowNonAffiliated] = React.useState(false);
 
   React.useEffect(() => {
     if (open) {
       setSelected(null);
+      setShowNonAffiliated(false);
       setMode(null);
       setRelayTime("");
       setComment("");
@@ -112,7 +116,11 @@ export function ChangeInstrumentistDialog({ missionId, open, onClose }: Props) {
 
   const item = result?.results[0] ?? null;
   const done = item?.status === "DONE";
-  const candidates = sortedCandidates(candidatesQuery.data?.candidates ?? [], mission?.instrumentist?.id ?? null);
+  // D-196 — server-decided sections; non-affiliated hidden unless the manager asks for them.
+  const { sections, nonAffiliatedCount, visible: candidates } = groupCandidatesForPicker(
+    sortedCandidates(candidatesQuery.data?.candidates ?? [], mission?.instrumentist?.id ?? null),
+    showNonAffiliated,
+  );
   const selectedCandidate = candidates.find((c) => c.id === selected) ?? null;
   const canConfirm = selected !== null && effectiveMode !== null && (effectiveMode !== "RELAY" || relayTime !== "") && !mutation.isPending && !done;
 
@@ -168,31 +176,39 @@ export function ChangeInstrumentistDialog({ missionId, open, onClose }: Props) {
                   {candidatesQuery.isLoading && <CircularProgress size={20} />}
                   {candidatesQuery.isError && <Alert severity="error">Impossible de charger les instrumentistes.</Alert>}
                   {candidatesQuery.data && candidates.length === 0 && (
-                    <Typography variant="body2" color="text.secondary">Aucune autre instrumentiste rattachée à ce site.</Typography>
+                    <Typography variant="body2" color="text.secondary">Aucune autre instrumentiste affiliée à ce site.</Typography>
                   )}
                   <Stack spacing={0.75} sx={{ maxHeight: 260, overflowY: "auto" }} data-testid="change-instrumentist-candidates">
-                    {candidates.map((c) => {
-                      const isSelected = c.id === selected;
-                      return (
-                        <Stack
-                          key={c.id} direction="row" alignItems="center" spacing={1}
-                          onClick={() => c.selectable && setSelected(c.id)}
-                          aria-disabled={!c.selectable} data-testid={`candidate-${c.id}`}
-                          sx={{
-                            p: 1, borderRadius: 1.5, border: "1px solid", cursor: c.selectable ? "pointer" : "not-allowed",
-                            borderColor: isSelected ? "primary.main" : "divider", bgcolor: isSelected ? "action.selected" : "transparent",
-                            opacity: c.selectable ? 1 : 0.55,
-                          }}
-                        >
-                          <Typography variant="body2" fontWeight={600} sx={{ flex: 1 }}>{c.name}</Typography>
-                          {!c.selectable && c.reasons.map((r) => (
-                            <Chip key={r} label={eligibilityReasonLabel(r)} size="small" variant="outlined" sx={{ fontSize: 10, height: 18 }} />
-                          ))}
-                          {isSelected && <CheckIcon fontSize="small" color="primary" />}
-                        </Stack>
-                      );
-                    })}
+                    {sections.map((section) => (
+                      <Stack key={section.group} spacing={0.75} data-testid={`change-instrumentist-section-${section.group}`}>
+                        <Typography variant="caption" fontWeight={700} color="text.secondary" sx={{ textTransform: "uppercase", letterSpacing: ".04em" }}>
+                          {section.label}
+                        </Typography>
+                        {section.candidates.map((c) => {
+                          const isSelected = c.id === selected;
+                          return (
+                            <Stack
+                              key={c.id} direction="row" alignItems="center" spacing={1}
+                              onClick={() => c.selectable && setSelected(c.id)}
+                              aria-disabled={!c.selectable} data-testid={`candidate-${c.id}`}
+                              sx={{
+                                p: 1, borderRadius: 1.5, border: "1px solid", cursor: c.selectable ? "pointer" : "not-allowed",
+                                borderColor: isSelected ? "primary.main" : "divider", bgcolor: isSelected ? "action.selected" : "transparent",
+                                opacity: c.selectable ? 1 : 0.55,
+                              }}
+                            >
+                              <Typography variant="body2" fontWeight={600} sx={{ flex: 1 }}>{c.name}</Typography>
+                              {!c.selectable && c.reasons.map((r) => (
+                                <Chip key={r} label={eligibilityReasonLabel(r)} size="small" variant="outlined" sx={{ fontSize: 10, height: 18 }} />
+                              ))}
+                              {isSelected && <CheckIcon fontSize="small" color="primary" />}
+                            </Stack>
+                          );
+                        })}
+                      </Stack>
+                    ))}
                   </Stack>
+                  <NonAffiliatedToggle checked={showNonAffiliated} onChange={setShowNonAffiliated} count={nonAffiliatedCount} />
                 </Stack>
 
                 <TextField

@@ -43,15 +43,15 @@ vi.mock("../../../features/planning-v2/api/planningV2.api", () => ({
     missionStatus: "ASSIGNED",
     policy: "STRICT_ASSIGNMENT",
     candidates: [
-      { id: 20, name: "Claire Dubois", email: "claire@test.com", eligible: true, selectable: true, reasons: [], unavailability: null, conflict: null },
-      { id: 21, name: "Marc Leroy", email: "marc@test.com", eligible: false, selectable: false, reasons: ["ABSENT"], unavailability: null, conflict: null },
+      { id: 20, name: "Claire Dubois", email: "claire@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", reasons: [], unavailability: null, conflict: null },
+      { id: 21, name: "Marc Leroy", email: "marc@test.com", eligible: false, selectable: false, affiliated: true, pickerGroup: "AFFILIATED_UNAVAILABLE", reasons: ["ABSENT"], unavailability: null, conflict: null },
     ],
   }),
   // D-102 — ScheduleInstrumentistCell's OPEN-mission picker; default everyone selectable.
   fetchRosterEligibility: vi.fn().mockResolvedValue({
     policy: "STRICT_ASSIGNMENT",
     candidates: [
-      { id: 20, name: "Claire Dubois", email: "claire@test.com", eligible: true, selectable: true, reasons: [], unavailability: null, conflict: null },
+      { id: 20, name: "Claire Dubois", email: "claire@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", reasons: [], unavailability: null, conflict: null },
     ],
   }),
 }));
@@ -385,9 +385,9 @@ describe("PlanningSchedulePage — ScheduleInstrumentistCell D-102 ghost UX (OPE
     vi.mocked(planningApi.fetchRosterEligibility).mockResolvedValueOnce({
       policy: "STRICT_ASSIGNMENT",
       candidates: [
-        { id: 20, name: "Claire Dubois", email: "claire@test.com", eligible: true, selectable: true, reasons: [], unavailability: null, conflict: null },
+        { id: 20, name: "Claire Dubois", email: "claire@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", reasons: [], unavailability: null, conflict: null },
         {
-          id: 19, name: "Sophie Collette", email: "sophie@test.com", eligible: false, selectable: false,
+          id: 19, name: "Sophie Collette", email: "sophie@test.com", eligible: false, selectable: false, affiliated: true, pickerGroup: "AFFILIATED_UNAVAILABLE",
           reasons: ["ABSENT"], unavailability: { type: "ABSENCE", dateStart: "2026-07-01", dateEnd: "2026-07-01" }, conflict: null,
         },
       ],
@@ -407,7 +407,7 @@ describe("PlanningSchedulePage — ScheduleInstrumentistCell D-102 ghost UX (OPE
     vi.mocked(planningApi.fetchRosterEligibility).mockResolvedValueOnce({
       policy: "STRICT_ASSIGNMENT",
       candidates: [
-        { id: 20, name: "Claire Dubois", email: "claire@test.com", eligible: true, selectable: true, reasons: [], unavailability: null, conflict: null },
+        { id: 20, name: "Claire Dubois", email: "claire@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", reasons: [], unavailability: null, conflict: null },
       ],
     });
     const user = await loadMissions([makeMission({ status: "OPEN" })]);
@@ -494,7 +494,7 @@ describe("PlanningSchedulePage — cohérence avec Missions (D-156 lot 1)", () =
     vi.mocked(planningApi.fetchRosterEligibility).mockResolvedValueOnce({
       policy: "STRICT_ASSIGNMENT",
       candidates: [
-        { id: 20, name: "Claire Dubois", email: "claire@test.com", eligible: true, selectable: true, reasons: [], unavailability: null, conflict: null },
+        { id: 20, name: "Claire Dubois", email: "claire@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", reasons: [], unavailability: null, conflict: null },
       ],
     });
     vi.mocked(apiClient.post).mockClear();

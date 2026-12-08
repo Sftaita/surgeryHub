@@ -10,6 +10,8 @@ import type { FreedInstrumentist } from "../api/generatePreviewGrouping";
 import { SearchableSelect, type SearchableOption } from "./SearchableSelect";
 import { useRosterEligibility, type RosterSlot } from "../api/useRosterEligibility";
 import { candidateGhostLabel } from "../api/eligibilityReasons";
+import { candidatePickerOptions } from "./candidatePickerOptions";
+import { NonAffiliatedToggle } from "./NonAffiliatedToggle";
 import { planningV2Colors, planningV2Radii } from "../theme/tokens";
 
 export interface InspectorAccent {
@@ -56,6 +58,11 @@ interface InspectorProps {
   editability?: LineEditability;
   /** D-165 — backend-sourced explanation of the current instrumentist's schedule conflict. */
   conflictMessage?: string | null;
+  /** D-196 — « Afficher les instrumentistes non affiliés » (shared by the editor's pickers). */
+  showNonAffiliated?: boolean;
+  onShowNonAffiliatedChange?: (show: boolean) => void;
+  /** D-196 — non-affiliated candidates of the selected line's roster (toggle hidden at 0). */
+  nonAffiliatedCount?: number;
   /** D-165 — the line as saved/published, when it has local unsaved edits. */
   previousLine?: PreviewLineV2 | null;
   // ── Create-new-mission mode (Modification, or a reopened DRAFT — CAS C) ──
@@ -78,6 +85,7 @@ export function Inspector({
   line, isDirty, isModification, instrumentistOptions, freedInstrumentists, absencesLoading, accent,
   onInstrumentistChange, onScheduleChange, onCancelMission, onReleaseMission, onReset,
   editability = { schedule: true, instrumentist: true, cancel: true }, conflictMessage = null, previousLine = null,
+  showNonAffiliated = false, onShowNonAffiliatedChange, nonAffiliatedCount = 0,
   canAddMission, isCreating, surgeonOptions, siteOptions, onStartCreate, onSubmitCreate, onCancelCreate,
 }: InspectorProps) {
   const [draft, setDraft] = React.useState<NewMissionDraft>({
@@ -100,9 +108,10 @@ export function Inspector({
     ? { siteId: draft.siteId, date: draft.date, startTime: draft.startTime, endTime: draft.endTime, surgeonId: draft.surgeonId }
     : null;
   const createRosterQuery = useRosterEligibility(createSlot, isModification ? "PLANNING_MODIFICATION" : "STRICT_ASSIGNMENT");
-  const createInstrumentistOptions: SearchableOption[] = React.useMemo(() => {
-    if (!createSlot || !createRosterQuery.data) return instrumentistOptions;
-    return createRosterQuery.data.candidates.map((c) => {
+  // D-196 — same sections as every manager picker (server pickerGroup).
+  const createPicker = React.useMemo(() => {
+    if (!createSlot || !createRosterQuery.data) return null;
+    return candidatePickerOptions(createRosterQuery.data.candidates, showNonAffiliated, draft.instrumentistId, (c): SearchableOption => {
       const base = instrumentistOptions.find((o) => o.id === c.id);
       return {
         id: c.id,
@@ -112,7 +121,11 @@ export function Inspector({
         badge: candidateGhostLabel(c) ?? undefined,
       };
     });
-  }, [instrumentistOptions, createSlot, createRosterQuery.data]);
+  }, [instrumentistOptions, createSlot, createRosterQuery.data, showNonAffiliated, draft.instrumentistId]);
+  const createInstrumentistOptions: SearchableOption[] = createPicker?.options ?? instrumentistOptions;
+  const nonAffiliatedToggle = (count: number) => onShowNonAffiliatedChange
+    ? <NonAffiliatedToggle checked={showNonAffiliated} onChange={onShowNonAffiliatedChange} count={count} />
+    : null;
 
   return (
     <Box
@@ -178,6 +191,7 @@ export function Inspector({
                 value={draft.instrumentistId}
                 onChange={(id) => setDraft((d) => ({ ...d, instrumentistId: id }))}
                 placeholder="Rechercher un instrumentiste…"
+                footer={nonAffiliatedToggle(createPicker?.nonAffiliatedCount ?? 0)}
               />
               {createSlot && createRosterQuery.isLoading && (
                 <Typography sx={{ fontSize: 11, color: planningV2Colors.textSecondary, mt: 0.5 }}>
@@ -249,6 +263,7 @@ export function Inspector({
                   onChange={onInstrumentistChange}
                   disabled={!editability.instrumentist}
                   placeholder="Rechercher un instrumentiste…"
+                  footer={editability.instrumentist ? nonAffiliatedToggle(nonAffiliatedCount) : null}
                 />
                 {isModification && line.existingMissionId !== null && !editability.instrumentist && (
                   <Typography data-testid="inspector-locked" sx={{ fontSize: 11.5, color: planningV2Colors.textSecondary, mt: 0.5 }}>
