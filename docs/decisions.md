@@ -17733,6 +17733,25 @@ la tolérance « non aggravé »), **0 dérogation `mission_conflict_waiver`** j
 clôture de R1-2 ne retire rien d'utilisé), les 10 instrumentistes actifs sont affiliés à Delta
 seulement.
 
+**Recette sur copie assainie de la production (2026-12-08).** Copie prise en lecture
+(`mysqldump --single-transaction`) directement dans une base MySQL locale jetable, anonymisée
+aussitôt (noms, e-mails, téléphones, TVA, commentaires, corps et charges utiles de
+notifications, jetons, abonnements push supprimés ; 0 e-mail réel restant), base supprimée après
+la recette ; chaque écriture faite dans une transaction annulée. Résultats : sélecteurs des 41
+missions futures — Delta : 331 entrées « disponibles », 149 « affiliés indisponibles » ;
+Basilique : 10 entrées, toutes « non affiliés » ; 0 engagement futur existant devenu
+non conforme ; prise de la mission Basilique #1195 par une instrumentiste de Delta refusée
+(`NO_SITE_MEMBERSHIP`) ; allongement d'une mission (Mode Modification) sur une autre mission de
+la même instrumentiste chez un autre chirurgien refusé (`SCHEDULE_CONFLICT`, horaire inchangé),
+allongement jusqu'au début de l'autre accepté ; mission imprévue déclarée sur un créneau occupé
+enregistrée, alerte `INSTRUMENTIST_CONFLICT` créée, approuvable ; retrait d'affiliation d'une
+instrumentiste engagée 12 fois : 12 alertes `SITE_AFFILIATION_REMOVED`, 12 engagements
+conservés ; aperçu de janvier 2027 du groupe BOOST (postes classés D-195, `RecurrenceExpander`) :
+59 lignes en 34–85 ms, génération de 56 missions en 335–544 ms (2 affectations écartées pour
+incompatibilité D-152, aucune pour conflit), verrou des 6 instrumentistes du brouillon < 1 ms et
+revalidation sous verrou 410 ms ; le déploiement de ce brouillon s'arrête, comme avant D-196,
+sur la confirmation multi-salles D-156 (4 groupes à confirmer), avant toute prise de verrou.
+
 **Repli.** Aucun schéma. Ancien code : les nouvelles clés d'audit (`toleratedConflict`) et de
 réponse (`affiliated`, `pickerGroup`) sont ignorées ; les dérogations conservées reprennent
 leur effet.
