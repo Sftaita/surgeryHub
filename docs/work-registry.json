@@ -1314,6 +1314,49 @@
       },
       "nextAction": "Relecture utilisateur des PDF et de la page ; PR puis fusion et déploiement uniquement sur accord explicite.",
       "lastReviewed": "2026-11-10"
+    },
+    {
+      "id": "D-195",
+      "title": "Planning V2 : semaines ISO paires / impaires distinctes de l'alternance stricte (Batch 00)",
+      "description": "Les presets « semaines paires / impaires » étaient une alternance ancrée au 2024-01-01 / 2024-01-08 qui s'inverse après une année ISO de 53 semaines (2026). weekPattern explicite (ISO_EVEN / ISO_ODD / ALTERNATING / EVERY_WEEK), moteur RecurrenceExpander unique, classification des 11 postes historiques par commande. Migration Version20261207100000.",
+      "kind": "fix",
+      "priority": "P1",
+      "userImpact": "Sans correctif, le planning de janvier 2027 aurait placé les postes « semaines impaires / paires » sur la mauvaise semaine.",
+      "status": "deploye",
+      "statusSince": "2026-12-08",
+      "refs": {
+        "branches": [
+          "feat/planning-iso-week-parity"
+        ],
+        "decision": "D-195",
+        "worktrees": [
+          "SurgicalHub-b00-parity"
+        ],
+        "prs": [
+          105
+        ],
+        "commits": [
+          "0f0c67a8e61ce461856d2ef5876eca4b1b61eed3",
+          "1d77990609906ebff0a32d95067b90baf777b547",
+          "2b3fe637e57c7c8261b6936635fb356ba22302f6",
+          "b075c029a7b4d64fc16850f2adf2ab88a479aa07"
+        ],
+        "migrations": [
+          "Version20261207100000"
+        ]
+      },
+      "nextAction": "Génération du planning de janvier 2027 par le manager (jamais automatique).",
+      "lastReviewed": "2026-12-08",
+      "validationNeeded": "Répétition complète sur copie de production (dump vérifié du 08/12), puis classification en production des 11 postes.",
+      "prodEvidence": "v2026.12.08-prod (b075c02) : migration 101/101, 11 postes classés (8 ISO_ODD, 3 ISO_EVEN), empreintes missions / exceptions / salles / versions identiques, idempotence vérifiée, 0 5xx hors redémarrage, mark OFFICIAL ; voir docs/production.md.",
+      "pendingOps": [
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "utilisateur",
+          "description": "Génération et relecture du planning de janvier 2027 par le manager."
+        }
+      ]
     }
   ]
 }
