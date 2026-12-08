@@ -3,6 +3,7 @@
 namespace App\Entity;
 
 use App\Enum\RecurrenceFrequency;
+use App\Enum\RecurrenceWeekPattern;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Attribute\Groups;
 
@@ -24,9 +25,11 @@ class RecurrenceRule
     private array $weekdays = [];
 
     /**
-     * Reference date used to compute recurrence phase: an ISO week W is active iff
-     * (isoWeekIndex(W) - isoWeekIndex(anchorDate)) % interval === 0. Generalizes
-     * PAIR/IMPAIR (interval=2) and arbitrary one-week-on-N patterns.
+     * Reference date of an ALTERNATING (or legacy NULL-pattern, interval ≥ 2) WEEKLY rule: a week
+     * W is active iff (weeksBetween(monday(anchorDate), monday(W))) % interval === 0 — strict
+     * alternation, which does NOT follow ISO parity across a 53-week ISO year (D-195). Ignored by
+     * ISO_EVEN / ISO_ODD rules (kept, normalised, for rollback compatibility — see
+     * RecurrenceWeekPatternClassifier). MONTHLY: reference month of the month interval.
      */
     #[ORM\Column(type: 'date_immutable')]
     #[Groups(['planning:read'])]
@@ -40,6 +43,15 @@ class RecurrenceRule
     #[ORM\Column(type: 'json')]
     #[Groups(['planning:read'])]
     private array $monthWeeks = [];
+
+    /**
+     * D-195 — WEEKLY only: EVERY_WEEK, ISO_EVEN, ISO_ODD or ALTERNATING. NULL = rule created
+     * before D-195 and not classified yet: historical behaviour (effectiveWeekPattern()).
+     * Always NULL for MONTHLY.
+     */
+    #[ORM\Column(enumType: RecurrenceWeekPattern::class, length: 16, nullable: true)]
+    #[Groups(['planning:read'])]
+    private ?RecurrenceWeekPattern $weekPattern = null;
 
     public function getFrequency(): RecurrenceFrequency { return $this->frequency; }
     public function setFrequency(RecurrenceFrequency $frequency): static { $this->frequency = $frequency; return $this; }
@@ -55,4 +67,22 @@ class RecurrenceRule
 
     public function getMonthWeeks(): array { return $this->monthWeeks; }
     public function setMonthWeeks(array $monthWeeks): static { $this->monthWeeks = $monthWeeks; return $this; }
+
+    public function getWeekPattern(): ?RecurrenceWeekPattern { return $this->weekPattern; }
+    public function setWeekPattern(?RecurrenceWeekPattern $weekPattern): static { $this->weekPattern = $weekPattern; return $this; }
+
+    /**
+     * The behaviour actually applied to a WEEKLY rule (null for MONTHLY): the stored pattern,
+     * or — for a legacy unclassified rule — exactly what the engine always did: interval 1 →
+     * every week, otherwise alternation from the anchor. Never inferred from the anchor value
+     * (classification of the historical presets is an explicit, audited step — D-195).
+     */
+    public function effectiveWeekPattern(): ?RecurrenceWeekPattern
+    {
+        if ($this->frequency !== RecurrenceFrequency::WEEKLY) {
+            return null;
+        }
+
+        return $this->weekPattern ?? ($this->interval <= 1 ? RecurrenceWeekPattern::EVERY_WEEK : RecurrenceWeekPattern::ALTERNATING);
+    }
 }

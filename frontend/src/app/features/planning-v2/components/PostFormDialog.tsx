@@ -155,6 +155,24 @@ export function PostFormDialog({
     ? `${surgeonName} · ${siteName} · ${periodLabel} · ${presetLabel.toLowerCase()}`
     : "Complétez le formulaire pour voir le résumé.";
 
+  /**
+   * D-195 — the recurrence sent to the server.
+   * - An existing alternation keeps its own reference date (never silently re-phased).
+   * - A rule created before D-195 and not yet classified, saved without changing its
+   *   recurrence, is sent without a pattern: the server applies the validated reading of the
+   *   historical presets (B00-1) instead of the form guessing it.
+   */
+  function recurrencePayload() {
+    const original = editingPost?.recurrence;
+    const isAlternation = original?.frequency === "WEEKLY" && original.interval >= 2
+      && (original.weekPattern === "ALTERNATING" || original.weekPattern == null);
+    const payload = presetToRecurrence(preset, weekdays, startDate, monthWeeks, isAlternation ? original?.anchorDate : undefined);
+    if (original && original.frequency === "WEEKLY" && original.weekPattern == null && preset === recurrenceToPreset(original)) {
+      return { ...payload, weekPattern: null };
+    }
+    return payload;
+  }
+
   function handleSubmit() {
     if (!canSubmit) return;
     onSubmit({
@@ -165,7 +183,7 @@ export function PostFormDialog({
       instrumentistId: instrumentistId ?? null,
       startDate,
       endDate: endDate || null,
-      recurrence: presetToRecurrence(preset, weekdays, startDate, monthWeeks),
+      recurrence: recurrencePayload(),
     });
   }
 

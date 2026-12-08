@@ -2401,10 +2401,16 @@ Le menu latéral "Planning" et le chemin nu `/app/m/planning` pointent vers
 
 **Modèle** : `SurgeonSchedulePost` (poste récurrent d'un chirurgien, rattaché à un site
 obligatoire) porte une `RecurrenceRule` embarquée (`frequency` WEEKLY/MONTHLY,
-`interval`, `weekdays`, `anchorDate`, `monthlyNthWeekday`) qui généralise PAIR/IMPAIR
-(`interval=2` avec une phase arbitraire, pas seulement la parité ISO calendaire) et
-ajoute des récurrences que V1 ne pouvait pas exprimer (toutes les 3 semaines, jours
-spécifiques, mensuel). Les horaires viennent de `ShiftPeriodConfig` (MATIN/APRES_MIDI/
+`interval`, `weekdays`, `anchorDate`, `monthWeeks`, et depuis D-195 `weekPattern`) :
+semaines ISO 8601 paires / impaires (`ISO_EVEN` / `ISO_ODD`, jamais décalées par une année
+ISO de 53 semaines), alternance stricte une semaine sur N depuis une date de référence
+(`ALTERNATING`), chaque semaine, ou mensuel (n-ièmes jours du mois). **Moteur unique** :
+`RecurrenceExpander` (service pur, sans base) — le générateur, les résolveurs d'absence, les
+salles libérées et, demain, les postes libres l'utilisent ; aucune autre classe ne calcule une
+phase de semaine ou une parité ISO (test d'architecture `SingleRecurrenceEngineTest`). Un
+poste antérieur à D-195 non classé (`weekPattern` NULL) garde exactement le comportement
+historique (alternance depuis l'ancre) jusqu'à sa classification explicite
+(`app:recurrence:classify-week-pattern`). Les horaires viennent de `ShiftPeriodConfig` (MATIN/APRES_MIDI/
 JOURNEE configurables par site), jamais codés en dur sur le poste.
 
 ```

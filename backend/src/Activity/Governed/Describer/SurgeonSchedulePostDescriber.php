@@ -30,6 +30,7 @@ final class SurgeonSchedulePostDescriber extends AbstractGovernedDescriber
             'recurrence.frequency' => 'Fréquence', 'recurrence.interval' => 'Intervalle',
             'recurrence.weekdays' => 'Jours', 'recurrence.monthWeeks' => 'Semaines du mois',
             'recurrence.anchorDate' => 'Date de référence',
+            'recurrence.weekPattern' => 'Semaines (ISO paires / impaires, alternance)',
             'instrumentist' => 'Instrumentiste habituelle', 'startDate' => 'Début', 'endDate' => 'Fin',
             'active' => 'Actif',
         ];

@@ -35,12 +35,23 @@ export interface SiteRefV2 {
 
 // ── Recurrence ───────────────────────────────────────────────────────────────
 
+/**
+ * D-195 — which weeks a WEEKLY rule is active in: ISO 8601 even / odd weeks, strict
+ * alternation from a reference date, or every week. Decided by the backend (never inferred
+ * from the anchor on the client).
+ */
+export type RecurrenceWeekPattern = "EVERY_WEEK" | "ISO_EVEN" | "ISO_ODD" | "ALTERNATING";
+
 export interface RecurrenceRuleV2 {
   frequency: RecurrenceFrequency;
   interval: number;
   weekdays: number[]; // ISO 1=Monday..7=Sunday — required for both WEEKLY and MONTHLY
   anchorDate: string; // YYYY-MM-DD
   monthWeeks: number[]; // MONTHLY only: occurrence numbers in the month (1-5), empty for WEEKLY
+  /** D-195 — stored pattern; null = rule created before D-195 and not classified yet. */
+  weekPattern?: RecurrenceWeekPattern | null;
+  /** D-195 — behaviour actually applied by the engine (null for MONTHLY). */
+  effectiveWeekPattern?: RecurrenceWeekPattern | null;
 }
 
 const WEEKDAY_LABELS = ["", "lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
@@ -72,8 +83,29 @@ export function summarizeRecurrence(rule: RecurrenceRuleV2): string {
     }
     return rule.interval === 1 ? "Tous les mois" : `Tous les ${rule.interval} mois`;
   }
-  const cadence = rule.interval === 1 ? "Toutes les semaines" : `Une semaine sur ${rule.interval}`;
+  const cadence = weeklyCadence(rule);
   return days ? `${cadence} · ${days}` : cadence;
+}
+
+/** D-195 — wording of a WEEKLY rule; an unclassified every-other-week rule is flagged. */
+function weeklyCadence(rule: RecurrenceRuleV2): string {
+  switch (rule.weekPattern) {
+    case "ISO_EVEN":
+      return "Semaines ISO paires";
+    case "ISO_ODD":
+      return "Semaines ISO impaires";
+    case "ALTERNATING":
+      return `Une semaine sur ${rule.interval} (depuis le ${formatShortDate(rule.anchorDate)})`;
+    case "EVERY_WEEK":
+      return "Toutes les semaines";
+    default:
+      return rule.interval === 1 ? "Toutes les semaines" : `Une semaine sur ${rule.interval} (à confirmer)`;
+  }
+}
+
+function formatShortDate(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  return d && m && y ? `${d}/${m}/${y}` : iso;
 }
 
 // ── Surgeon posts ────────────────────────────────────────────────────────────
@@ -107,6 +139,8 @@ export interface SurgeonPostInput {
     weekdays?: number[];
     anchorDate: string;
     monthWeeks?: number[];
+    /** D-195 — explicit for WEEKLY presets; null lets the server read an unclassified legacy rule. */
+    weekPattern?: RecurrenceWeekPattern | null;
   };
 }
 
