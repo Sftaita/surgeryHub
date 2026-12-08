@@ -288,3 +288,59 @@ occurrence), puis relecture des engagements et de l'affiliation sous verrou.
 3. Déclaration d'une mission imprévue (P11) : conflit signalé, pas bloquant.
 4. Ensemble unique des statuts bloquants : tous sauf CANCELLED et REJECTED (§6.2).
 5. Liste des affiliations à créer avant activation (Cavell, Basilique, Braine) : décision managers.
+
+## 10. Arbitrage complémentaire et mise en œuvre (2026-12-08) — D-196 Révision 1
+
+Mise en œuvre : PR #106 (non fusionnée, non déployée). Les décisions font foi dans D-196
+(section « Révision 1 ») ; cette section en résume l'effet pour l'audit.
+
+### 10.1 Conflits horaires
+Un conflit horaire sur un engagement **futur** est bloquant sur tous les parcours P1–P20, Mode
+Modification compris (révise D-091 / D-052) ; vérification globale (sites, groupes, versions),
+verrou + relecture + écriture dans la même transaction. La dérogation « double salle » (D-091
+follow-up) est close : jamais dérogeable, aucune dérogation appliquée, lignes conservées
+(0 existante en production). Deux lignes d'un même lot (génération, éditeur) ne peuvent plus
+donner deux missions qui se chevauchent à la même personne.
+
+### 10.2 Exceptions — signalées (alerte `INSTRUMENTIST_CONFLICT`) et tracées, jamais annulées
+- correction administrative d'une mission terminée avant et après la correction
+  (`ADMINISTRATIVE_CORRECTION`) ;
+- conflit conservé d'avant D-196 que la modification n'aggrave pas
+  (`PRE_EXISTING_CONFLICT_NOT_AGGRAVATED` : mêmes missions, chevauchement non élargi, même site
+  et type) — 0 cas en production ;
+- mission imprévue réellement prestée (enregistrée, alerte dès la déclaration) ;
+- engagements conservés lors d'un retrait d'affiliation (alerte `SITE_AFFILIATION_REMOVED`).
+
+Une nouvelle affectation n'a jamais de tolérance : un conflit conservé n'est jamais aggravé.
+
+### 10.3 Sélecteurs d'instrumentistes
+Par défaut les seuls affiliés au site : « Disponibles et éligibles », puis « Affiliés mais
+indisponibles » (grisés, motif exact). « Afficher les instrumentistes non affiliés » ajoute un
+groupe grisé non sélectionnable. Groupes décidés par le serveur (`affiliated`, `pickerGroup`).
+
+### 10.4 Ordre de verrouillage
+Ligne métier → instrumentistes par id croissant en une requête (`ORDER BY id FOR UPDATE`) ; un
+lot verrouille tous ses instrumentistes d'emblée ; deux lots croisés attendent sans
+s'interbloquer (test réel). Interblocage InnoDB résiduel (personne ajoutée en cours de
+transaction) → 409, sans écriture partielle. Mesures : 14 verrous ≈ 4 ms ; déploiement de
+276 missions ≈ 6,3 s dont ≈ 3 s sous verrou (< `innodb_lock_wait_timeout` 50 s).
+
+### 10.5 Configuration des sites (production, lecture seule, 2026-12-08)
+
+| Site | Instr. affiliés actifs | Postes actifs | Missions futures | OPEN sans instr. | Classement |
+|---|---|---|---|---|---|
+| Delta (1) | 10 | 18 | 40 | 9 | utilisé, configuré |
+| Basilique (3) | 0 | 1 (#23) | 1 | 1 (#1195, 18/12/2026) + salle libérée #31 (01/01/2027) | actif, **non configuré** |
+| Edith Cavell (8) | 0 | 0 | 0 | 0 | sans activité prévue |
+| Braine (12) | 0 | 0 | 0 | 0 | sans activité prévue |
+
+Seule la Basilique doit être configurée par les managers avant activation ; Cavell et Braine ne
+bloquent rien tant qu'aucune activité n'y est planifiée (prérequis des postes libres à Cavell).
+Aucune affiliation n'est créée automatiquement.
+
+### 10.6 Recette (copie de production anonymisée, supprimée après usage)
+Sélecteurs conformes ; 0 engagement futur devenu non conforme ; claim Basilique refusé
+(`NO_SITE_MEMBERSHIP`) ; conflit en Mode Modification refusé ; déclaration en conflit enregistrée
+avec alerte ; retrait d'affiliation : 12 alertes, 0 annulation ; génération de janvier 2027 avec
+`RecurrenceExpander` : 56 missions, 0 rejet pour conflit (transaction annulée, rien écrit en
+production).
