@@ -5057,11 +5057,37 @@ créer/modifier une exception avec `source = SURGEON_ABSENCE`.
 `SurgeonSchedulePost.recurrence` (objet `RecurrenceRule`) :
 
 ```json
-{ "frequency": "WEEKLY", "interval": 1, "weekdays": [1, 3], "anchorDate": "2026-01-05", "monthlyNthWeekday": null }
+{ "frequency": "WEEKLY", "interval": 2, "weekdays": [4], "anchorDate": "2027-01-04", "monthWeeks": [],
+  "weekPattern": "ISO_ODD", "effectiveWeekPattern": "ISO_ODD" }
 ```
 
-`interval=2` généralise PAIR/IMPAIR (n'importe quelle phase, pas seulement la parité ISO).
-`weekdays` est requis et non vide pour `WEEKLY` ; ignoré pour `MONTHLY`.
+> *Errata (D-195, 2026-12-07)* : le champ `monthlyNthWeekday` n'existe plus depuis
+> `Version20260623120000` ; le mensuel utilise `weekdays` + `monthWeeks` (1-5).
+
+**D-195 — `weekPattern` (WEEKLY uniquement)** : trois comportements distincts, plus « chaque
+semaine » :
+
+| `weekPattern` | Sens | `interval` / `anchorDate` |
+|---|---|---|
+| `EVERY_WEEK` | chaque semaine | `interval` = 1 |
+| `ISO_EVEN` | semaines ISO 8601 **paires** (numéro de semaine de l'année ISO) | ignorés par le moteur ; stockés sous forme canonique `2` / `2027-01-11` |
+| `ISO_ODD` | semaines ISO 8601 **impaires** — W53 puis W01 : deux semaines consécutives | ignorés ; stockés `2` / `2027-01-04` |
+| `ALTERNATING` | une semaine sur `interval` (≥ 2), strictement, depuis `anchorDate` | utilisés ; jamais recalés sur la parité ISO |
+
+- Écriture (`POST`/`PATCH .../surgeon-posts`) : `recurrence.weekPattern` est facultatif. Absent
+  ou `null` : un ancien modèle « paires / impaires » (`interval` 2 et ancre `2024-01-08` /
+  `2024-01-01`) est lu comme `ISO_EVEN` / `ISO_ODD` (décision B00-1) ; sinon `interval` 1 →
+  `EVERY_WEEK`, `interval` ≥ 2 → `ALTERNATING`. Toute règle WEEKLY écrite a donc un mode
+  explicite. `anchorDate` est facultatif pour un mode ISO.
+- `400` : `weekPattern` inconnu, `weekPattern` sur une règle `MONTHLY`, `ALTERNATING` avec
+  `interval` < 2, `EVERY_WEEK` avec `interval` ≠ 1.
+- Lecture : `weekPattern` = valeur stockée (`null` = poste antérieur à D-195 non encore classé,
+  comportement historique : alternance depuis l'ancre) ; `effectiveWeekPattern` = comportement
+  réellement appliqué par le moteur (`null` pour `MONTHLY`).
+- Classification des postes historiques : commande `app:recurrence:classify-week-pattern`
+  (D-195), jamais automatique.
+
+`weekdays` est requis et non vide pour `WEEKLY` comme pour `MONTHLY`.
 
 #### Alertes (Batch 3–5)
 

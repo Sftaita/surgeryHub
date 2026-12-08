@@ -17400,6 +17400,110 @@ transaction → 409, rien supprimé ; modification validée après le contrôle 
 approbation / verrouillage d'un calcul invalidé entre-temps → refusés) ; rollback
 complet après la suppression du matériel.
 
+## D-195 — Récurrences : semaines ISO 8601 paires / impaires distinctes de l'alternance stricte ; moteur de récurrence unique (Batch 00, 2026-12-07)
+
+**Statut : implémenté sur `feat/planning-iso-week-parity` ; non fusionné, non déployé.**
+Préparation et audit des données : `docs/planning-week-parity-iso.md` (PR documentaire #104).
+Numérotation : D-193 = PR #103, D-194 = postes libres (PR #104).
+
+### Contexte
+
+Les presets « Semaines paires / impaires » étaient une alternance stricte (`interval` 2) depuis
+une ancre fixe de 2024 (2024-01-08 / 2024-01-01). Juste en 2024–2026 (années ISO de 52
+semaines), cette alternance s'inverse après une année ISO de 53 semaines : à partir du
+2027-01-04, « paires » tombe sur les semaines ISO impaires. En production (audit en lecture
+seule du 2026-12-07) : 11 postes « une semaine sur deux » (8 actifs, 3 inactifs), **tous**
+construits avec ces deux ancres ; décembre 2026 identique dans les deux lectures ; aucun
+planning de janvier 2027 encore généré.
+
+### Décision 1 — trois modes distincts (validée le 2026-12-07)
+
+`RecurrenceRule.weekPattern` (colonne `recurrence_week_pattern`, VARCHAR(16), nullable) :
+`EVERY_WEEK`, `ISO_EVEN`, `ISO_ODD` (numéro de semaine ISO 8601 dans l'année ISO — le
+vendredi 2027-01-01 appartient à 2026-W53), `ALTERNATING` (une semaine sur N depuis
+`anchorDate`, jamais recalée sur l'ISO). Après une année de 53 semaines, un poste « impair »
+travaille W53 puis W01 (deux semaines consécutives) et un poste « pair » W52 puis W02 : règle
+métier assumée. `NULL` (poste antérieur non classé) = comportement historique à l'identique.
+MONTHLY inchangé (`weekPattern` toujours NULL).
+
+### Décision 2 — moteur unique `RecurrenceExpander`
+
+Service pur extrait de `PlanningGeneratorServiceV2` (`isOccurrenceActive`, `weekPhaseMatches`)
+— même comportement prouvé pour le mensuel et les règles non classées (comparaison jour par
+jour avec l'ancien algorithme, 17 020 cas). Le générateur, `theoreticalOccurrenceDates()` (donc
+les résolveurs d'absence, salles libérées, réconciliation) le consomment ; il servira aux postes
+libres (D-194). `SingleRecurrenceEngineTest` interdit tout autre calcul de phase de semaine ou de
+numéro de semaine ISO dans `src/`. L'empreinte de preview (R-10) inclut `weekPattern` seulement
+quand il est renseigné : les empreintes des postes non classés sont inchangées.
+
+### Décision 3 — classification explicite des postes historiques (B00-1, validée)
+
+`RecurrenceWeekPatternClassifier` est le seul à connaître les deux ancres historiques :
+WEEKLY + `interval` 2 + ancre `2024-01-01` → `ISO_ODD`, ancre `2024-01-08` → `ISO_EVEN`. Toute
+autre ancre est une vraie alternance : jamais convertie. Commande
+`app:recurrence:classify-week-pattern` :
+
+- sans option : **vérification, aucune écriture** — chaque poste, sa classification proposée,
+  les dates ajoutées / retirées dans la fenêtre (`--from`/`--to`, défaut 13 semaines), et ce qui
+  existe déjà sur ces dates (exceptions, salles libérées, missions liées) ; code 1 s'il reste des
+  postes classables ;
+- `--apply --post=<id>` (répétable, obligatoire) : une transaction, verrou du poste, refus si un
+  planning **brouillon** couvre une date future du site du poste, refus d'une vraie alternance,
+  idempotent (« déjà classé ») ; postes inactifs classés sans être réactivés ; journal gouverné
+  (`activity_event`, avant → après) ;
+- `--revert --post=<id>` : retour exact à l'état antérieur (pattern NULL + ancre historique).
+
+**Jamais modifiés** : `Mission` (une mission déjà générée ou publiée garde sa date, R-01 — le
+rapport la signale pour décision humaine), exceptions d'occurrence, salles libérées.
+
+L'API applique la même lecture à un client antérieur (PWA en cache) qui enverrait encore un
+ancien preset sans `weekPattern` ; toute règle WEEKLY écrite reçoit désormais un mode explicite.
+
+### Décision 4 — forme canonique et compatibilité de repli (B00-2, validée)
+
+Une règle ISO est stockée avec `interval` 2 et l'ancre du lundi de 2027-W01 (`ISO_ODD`,
+2027-01-04) ou de 2027-W02 (`ISO_EVEN`, 2027-01-11). Le moteur ISO ignore l'ancre ; un code
+antérieur à D-195 (repli) qui ne connaît que l'alternance calcule alors les **bonnes** dates du
+2027-01-04 au 2032-12-26 (prochaine année ISO de 53 semaines : 2032), au lieu de se tromper dès
+janvier 2027 avec les ancres historiques. Contrepartie documentée : ce code antérieur se
+tromperait d'une semaine sur les dates de 2026 (décembre 2026 est déjà généré et publié, R-01).
+Réversibilité : déterministe (`--revert`), sans donnée conservée ailleurs.
+
+### Frontend
+
+Presets « Semaines ISO paires », « Semaines ISO impaires », « Une semaine sur deux (à partir de
+la date de début) » ; le mode stocké décide du preset affiché (jamais l'ancre) ; un poste non
+classé s'affiche « Une semaine sur 2 (à confirmer) » ; l'édition d'une alternance conserve sa
+date de référence ; un poste non classé enregistré sans changement de récurrence est envoyé sans
+mode (lecture serveur B00-1).
+
+### Migration et procédure de mise en production (sur accord explicite uniquement)
+
+1. `Version20261207100000` : `ADD recurrence_week_pattern VARCHAR(16) DEFAULT NULL` — additive,
+   aucune donnée modifiée ; à jouer avant la bascule (l'ancien code l'ignore).
+2. Bascule du code ; contrôle : `app:recurrence:classify-week-pattern --from=2026-12-01
+   --to=2027-03-31` (aucune écriture) doit lister les 11 postes et les dates de
+   `docs/planning-week-parity-iso.md` §3.3.
+3. `--apply --post=…` sur les 8 postes actifs et les 3 inactifs après vérification individuelle
+   (B00-1), **avant** la génération du planning de janvier 2027.
+
+Rollback : code seul (l'ancien code ignore la colonne ; postes classés corrects jusqu'en 2032,
+Décision 4). Retour exact : `--revert --post=…` puis, si indispensable, `down` (suppression de la
+colonne).
+
+### Tests
+
+`RecurrenceExpanderTest` (transitions 2015, 2020, 2026, 2032, 2037 de 53 semaines et 2024,
+2025, 2027 de 52 ; deux semaines ISO impaires consécutives ; semaine ISO de l'année ISO ;
+alternance stricte à travers W53 et toutes les 3 semaines ; mensuel ; fenêtre ; équivalence avec
+l'ancien moteur), `RecurrenceWeekPatternClassifierTest` (seuls les deux presets ; forme
+canonique ; compatibilité de repli 2027–2032 prouvée semaine par semaine),
+`RecurrenceWeekPatternFunctionalTest` (base réelle : API, lecture d'un ancien client,
+validations, preview de janvier 2027 avant / après classification, exceptions, mission publiée
+intacte après classification et génération, commande vérification / écriture / idempotence /
+inactifs / vraie alternance / brouillon / annulation / journal), `SingleRecurrenceEngineTest`,
+tests frontend (`recurrencePresets.test.ts`, `planningV2.test.ts`, `PostFormDialog.test.tsx`).
+
 ## D-196 — Éligibilité et sécurisation des affectations : une seule règle d'affiliation, engagements globaux, verrou par instrumentiste (Batch 01, 2026-12-07)
 
 **Statut : implémenté sur `feat/instrumentist-assignment-safety` ; non fusionné, non déployé.**
