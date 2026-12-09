@@ -1,7 +1,7 @@
 // D-196 — SearchableSelect options for a manager instrumentist picker, in the server's sections
 // (pickerGroup). Display only: selectability and groups come from the server.
 import type { CandidateEligibility } from "../api/planningV2.types";
-import { groupCandidatesForPicker } from "../api/candidatePickerGroups";
+import { ADMINISTRATIVE_CORRECTION_LABEL, groupCandidatesForPicker, isAdministrativeCorrection } from "../api/candidatePickerGroups";
 import type { SearchableOption } from "./SearchableSelect";
 
 /**
@@ -18,7 +18,13 @@ export function candidatePickerOptions<T extends CandidateEligibility>(
   const options = sections.flatMap((section) =>
     section.candidates
       .filter((c) => section.group !== "NOT_AFFILIATED" || showNonAffiliated || c.id === selectedId)
-      .map((c) => ({ ...toOption(c), group: section.label })),
+      .map((c) => ({
+        ...toOption(c),
+        group: section.label,
+        // D-196 — offered only because the server allows an exceptional, traced correction of a
+        // mission already over: always said so on the option itself.
+        ...(isAdministrativeCorrection(c) ? { badge: `${ADMINISTRATIVE_CORRECTION_LABEL} · mission terminée` } : {}),
+      })),
   );
 
   return { options, nonAffiliatedCount };

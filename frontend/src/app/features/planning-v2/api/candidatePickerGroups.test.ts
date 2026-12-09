@@ -58,4 +58,11 @@ describe("candidatePickerOptions()", () => {
     expect(options[2]).toMatchObject({ group: "Non affiliés au site", disabled: true });
     expect(nonAffiliatedCount).toBe(1);
   });
+
+  it("flags a server-allowed administrative correction on the option itself", () => {
+    const admin = c(4, { pickerGroup: "NOT_AFFILIATED", affiliated: false, allowedActions: ["ASSIGN_ADMINISTRATIVE_CORRECTION"] });
+    const { options } = candidatePickerOptions([...candidates, admin], true, null, toOption);
+    expect(options.find((o) => o.id === 4)).toMatchObject({ disabled: false, badge: "Correction administrative · mission terminée" });
+    expect(options.find((o) => o.id === 3)?.badge).toBeUndefined();
+  });
 });

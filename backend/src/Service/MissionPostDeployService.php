@@ -1439,7 +1439,7 @@ class MissionPostDeployService
                 'actorName'          => $this->displayName($actor),
             ];
 
-            $this->audit->record($mission, $actor, AuditEventType::MISSION_ASSIGNED_DIRECTLY, $payload);
+            $this->audit->record($mission, $actor, AuditEventType::MISSION_ASSIGNED_DIRECTLY, $payload + $this->administrativeCorrectionTrace($mission, $instrumentist));
             $this->priorities?->closeActiveRequests($mission, $actor); // D-177
 
             $this->em->flush(); // R-05: flush before dispatch

@@ -781,4 +781,23 @@ final class InstrumentistAssignmentSafetyD196Test extends WebTestCase
             $conn->executeStatement('DELETE FROM firm WHERE id = ?', [$firm->getId()]);
         }
     }
+
+    #[WithoutErrorHandler]
+    public function test_a_past_open_mission_directly_assigned_to_a_non_affiliated_person_is_traced_as_an_administrative_correction(): void
+    {
+        [$client, $token, , $siteA, $siteB, $surgeon, $day] = $this->world();
+        $outsider = $this->instrumentist(EmploymentType::EMPLOYEE, $siteB);
+        $past = $this->mission($siteA, $surgeon, null, MissionStatus::OPEN, new \DateTimeImmutable('-2 days'), '08:00', '12:00');
+        $future = $this->mission($siteA, $surgeon, null, MissionStatus::OPEN, $day, '08:00', '12:00');
+
+        $res = $this->api($client, $token, 'POST', "/api/missions/{$future->getId()}/assign-directly", ['instrumentistId' => $outsider->getId()]);
+        self::assertSame(409, $res->getStatusCode(), (string) $res->getContent());
+        self::assertNull($this->freshMission($future->getId())->getInstrumentist());
+
+        $res = $this->api($client, $token, 'POST', "/api/missions/{$past->getId()}/assign-directly", ['instrumentistId' => $outsider->getId()]);
+        self::assertSame(200, $res->getStatusCode(), (string) $res->getContent());
+        self::assertSame($outsider->getId(), $this->freshMission($past->getId())->getInstrumentist()?->getId());
+        $audit = $this->em->getRepository(AuditEvent::class)->findOneBy(['mission' => $past->getId(), 'eventType' => AuditEventType::MISSION_ASSIGNED_DIRECTLY]);
+        self::assertSame('PAST_MISSION_NOT_AFFILIATED', $audit->getPayload()['administrativeCorrection']['kind'] ?? null);
+    }
 }
