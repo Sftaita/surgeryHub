@@ -4626,3 +4626,19 @@ Mission B (07:45–18:00) ─┴─ PrestationGrouping ──┤
   préexistante hors verrou plus la revalidation sous verrou ajoutée par D-196 ; les verrous
   sont donc tenus ≈ 3 s pendant un déploiement de cette taille, très en deçà de
   `innodb_lock_wait_timeout` (50 s).
+
+### 33.2 Révision 2 (2026-12-09)
+
+- **Actions par candidat** — `serializeCandidate()` renvoie `allowedActions` (`ASSIGN`,
+  `ASSIGN_ADMINISTRATIVE_CORRECTION` pour un créneau terminé et une personne non affiliée, sinon
+  rien) ; les sélecteurs n'activent un candidat que d'après ce champ. La correction
+  administrative est tracée (`administrativeCorrection` dans l'audit de réaffectation).
+- **Interblocages** — victime choisie par InnoDB : toute sa transaction est annulée.
+  `App\Doctrine\Middleware\LostSavepointMiddleware` (middleware DBAL) absorbe le seul
+  `ROLLBACK TO SAVEPOINT` en erreur 1305 qui masquait l'interblocage ; `ApiExceptionSubscriber`
+  traduit `DeadlockException` / `LockWaitTimeoutException` en `409 CONCURRENT_MODIFICATION`.
+  Les messages et notifications sont émis après validation : un lot annulé n'en émet aucun.
+- **Interventions** — plusieurs interventions d'une même mission ne sont pas des engagements
+  (seules les missions le sont, `InstrumentistCommitmentReader`).
+- **Piste de performance** — double revalidation au déploiement (hors verrou puis sous
+  verrou) : la première est une candidate à la suppression, à décider sur mesures de production.

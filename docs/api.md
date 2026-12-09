@@ -253,6 +253,13 @@ disparaître sans explication.
 > même sur une mission terminée). Mêmes champs sur `GET|POST /api/planning/v2/eligible-instrumentists`,
 > `GET /api/planning/alerts/{id}/eligible-instrumentists` et `GET /api/missions/dispatch-candidates`.
 > Les deux politiques bloquent désormais les mêmes motifs, `SCHEDULE_CONFLICT` compris.
+>
+> **D-196 Révision 2 (2026-12-09)** — `allowedActions` : ce que le manager peut faire de ce
+> candidat dans ce contexte, décidé par le serveur — `["ASSIGN"]`,
+> `["ASSIGN_ADMINISTRATIVE_CORRECTION"]` (mission **terminée**, personne non affiliée au site,
+> aucun autre motif bloquant : correction exceptionnelle d'une activité réellement prestée,
+> tracée `administrativeCorrection` dans l'audit `MISSION_REASSIGNED_POST_DEPLOY`) ou `[]`. Une
+> mission future ne reçoit jamais `ASSIGN_ADMINISTRATIVE_CORRECTION`.
 
 **Query params :**
 
@@ -380,7 +387,9 @@ Retourne le journal chronologique (DESC) des `AuditEvent` liés à une mission d
 > personne sur des missions qui se chevauchent ne peuvent plus réussir toutes les deux.
 > Un verrou tenu trop longtemps par une autre opération sur cette personne → `409`
 > « Le planning de cet instrumentiste est en cours de modification » (aussi en cas
-> d'interblocage détecté par MySQL, D-196 Révision 1).
+> d'interblocage détecté par MySQL, D-196 Révision 1). Un interblocage survenu pendant
+> l'écriture elle-même répond `409 CONCURRENT_MODIFICATION` « … rien n'a été enregistré.
+> Réessayez. » (D-196 Révision 2) — jamais une 500.
 > **D-196 Révision 1 (2026-12-08)** — `SCHEDULE_CONFLICT` bloque aussi en Mode Modification
 > (`apply-modifications`, `policy=PLANNING_MODIFICATION`) : aucun parcours ne crée ni ne
 > déplace un engagement futur sur un créneau occupé. Seul `updateSchedule()` d'un engagement

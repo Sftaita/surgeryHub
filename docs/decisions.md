@@ -17767,3 +17767,68 @@ Modification), droits d'accès inchangés. `InstrumentistScheduleConcurrencyTest
 un changement d'horaire, changement d'horaire pendant une prise, affectation manager pendant un
 changement d'horaire, verrous croisés sans interblocage. `MissionConflictWaiverTest` adapté
 (plus aucune dérogation). Frontend : `candidatePickerGroups.test.ts`, sélecteurs.
+
+### Révision 2 (2026-12-09) — arbitrages définitifs, correction administrative, interblocages
+
+**Arbitrages définitifs (2026-12-09)**, sur le rapport de la Révision 1 :
+- **R2-1** — la dérogation « double salle » (D-091 follow-up) est **supprimée** et la
+  génération / l'éditeur de version **refusent** les chevauchements d'une même personne dans un
+  même lot, tous sites, groupes et versions confondus (confirme R1-2 et R1-3). D-091 et son
+  follow-up restent dans ce journal tels qu'écrits ; seules leurs notes de renvoi pointent ici.
+- **R2-2** — plusieurs **missions** simultanées d'une personne ne se confondent pas avec
+  plusieurs **interventions** encodées dans une même mission : les interventions ne sont pas des
+  engagements, ne bloquent rien et fonctionnent comme avant (test
+  `test_several_interventions_encoded_in_one_mission_are_never_simultaneous_missions`).
+- **R2-3** — exceptions conservées : activité réellement prestée (mission imprévue déclarée),
+  corrections historiques (mission terminée), engagements conservés lors d'un retrait
+  d'affiliation — toujours signalées et tracées, jamais annulées.
+- **R2-4** — sites : Delta configuré ; **Basilique à configurer manuellement par les managers
+  avant activation** ; Edith Cavell configurée avant sa première activité ; Braine non bloquant.
+  Aucune affiliation automatique.
+
+**Correction administrative (B01-1) dans l'interface.** Le serveur accepte déjà qu'une mission
+**terminée** soit corrigée vers une personne non affiliée (activité réellement prestée).
+`serializeCandidate()` expose désormais, par candidat et par contexte, `allowedActions` :
+`["ASSIGN"]`, `["ASSIGN_ADMINISTRATIVE_CORRECTION"]` (créneau terminé, personne non affiliée,
+aucun autre motif bloquant) ou `[]`. « Changer d'instrumentiste » (unitaire et groupé) ne
+propose une personne non affiliée que si le serveur renvoie `ASSIGN_ADMINISTRATIVE_CORRECTION`,
+avec la mention « Correction administrative » et un avertissement explicite avant confirmation ;
+les droits restent ceux de `MissionVoter::REASSIGN` (manager / admin) ; l'audit
+`MISSION_REASSIGNED_POST_DEPLOY` porte `administrativeCorrection {kind:
+PAST_MISSION_NOT_AFFILIATED, siteId}`. Une mission future n'obtient jamais cette action : le
+garde la refuse (`NO_SITE_MEMBERSHIP`), quelle que soit l'interface.
+
+**Interblocages : réponse claire, rien de partiel.** Les lectures verrouillantes (`FOR SHARE`) des
+engagements posent des verrous d'intervalle ; deux transactions qui écrivent des missions de
+personnes différentes mais voisines dans l'index peuvent s'interbloquer, et une transaction qui
+engage une seconde personne en chemin (réactions à une absence, lignes du Mode Modification) peut
+croiser une transaction inverse. InnoDB annule alors toute la transaction victime. Deux défauts
+masquaient ce cas : (1) dans une transaction imbriquée (flush de l'ORM), Doctrine envoyait
+`ROLLBACK TO SAVEPOINT` sur une transaction déjà annulée, et l'erreur MySQL 1305 « SAVEPOINT …
+does not exist » remplaçait l'interblocage → 500 (constaté pendant la recette, deux générations
+concurrentes) ; (2) une `DeadlockException` / `LockWaitTimeoutException` non traduite répondait
+500. Corrigé : `App\Doctrine\Middleware\LostSavepointMiddleware` absorbe uniquement ce
+`ROLLBACK TO SAVEPOINT` en erreur 1305 (l'erreur d'origine continue de remonter) ;
+`ApiExceptionSubscriber` répond `409 CONCURRENT_MODIFICATION` « rien n'a été enregistré,
+réessayez » ; le verrou de personne répondait déjà 409. Preuve sur MySQL réel
+(`test_a_deadlocked_multi_person_batch_…`, deux processus) : lot victime → 409 explicite, aucune
+écriture partielle (affectation déjà faite dans le lot annulée), aucun message ni notification,
+relance identique réussie ; `LostSavepointMiddlewareTest`.
+
+**Deux tests instables de la suite complète du 2026-12-08 — cause.**
+`MeProfilePictureControllerTest` a reçu une erreur de **connexion** MySQL (SQLSTATE 2002 : la
+connexion TCP à 127.0.0.1 n'a pas abouti, journal de test 07:47:44) ; `PlanningResendControllerTest`
+est resté bloqué ~1 h (3 669 s) puis son jeton JWT (TTL 3 600 s) avait expiré (401). Aucun des deux
+parcours (`/api/me/profile-picture`, `/api/planning/versions/{id}/resend/{userId}`) n'utilise le
+verrou de personne ni l'éligibilité D-196. Relancés chacun 4 fois sous charge (deux suites
+lourdes en parallèle sur la même base) sur la branche **et** sur `origin/main` : 16 / 16 verts.
+Conclusion : défaillance de l'environnement local à ce moment-là (connexion au serveur MySQL de
+test refusée puis processus suspendu, pendant une forte pression mémoire de la machine), pas une
+dépendance entre tests ni une régression du verrouillage. Le seul effet réel de la charge
+concurrente était l'interblocage masqué en 500, corrigé ci-dessus.
+
+**Performances — piste ultérieure, aucune optimisation ici.** Le déploiement revalide deux fois
+le brouillon : la revalidation préexistante hors verrou (réponse rapide avant toute écriture) et
+la revalidation sous verrou ajoutée par D-196 (≈ 3,6 s chacune pour 276 missions en local). La
+première pourrait être supprimée ou réduite à un contrôle rapide, la seconde étant celle qui fait
+foi ; à mesurer en production avant de décider.
