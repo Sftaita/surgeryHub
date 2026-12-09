@@ -2,6 +2,8 @@
 
 namespace App\Service;
 
+use App\Exception\InstrumentistIneligibleException;
+
 use App\Message\PlanningModificationAppliedMessage;
 use App\Notification\OpenEpisode;
 use App\Enum\OpenEpisodeCause;
@@ -415,6 +417,8 @@ class PlanningModificationService
     private function applyLines(PlanningVersion $version, array $lines, User $actor, array &$counts, array &$touchedMissionIds, array &$detail, array &$removedBy, array &$createdIds): void
     {
             foreach ($this->orderForApplication($lines) as $line) {
+              // D-196 Révision 3 — a refusal names the planning line it comes from.
+              try {
                 $existingMissionId = $line['existingMissionId'] ?? null;
 
                 if ($existingMissionId === null) {
@@ -457,6 +461,9 @@ class PlanningModificationService
                 } else {
                     $counts['unchanged']++;
                 }
+              } catch (InstrumentistIneligibleException $e) {
+                  throw $e->onLine(self::lineContext($line));
+              }
             }
     }
 
@@ -507,6 +514,29 @@ class PlanningModificationService
             'created'          => $counts['created'],
             'unchanged'        => $counts['unchanged'],
         ] + $detail;
+    }
+
+    /**
+     * D-196 Révision 3 — the planning line a refusal comes from (editor identifiers + label).
+     *
+     * @param array<string, mixed> $line
+     * @return array<string, mixed>
+     */
+    private static function lineContext(array $line): array
+    {
+        $date = is_string($line['date'] ?? null) ? $line['date'] : null;
+
+        return [
+            'existingMissionId' => isset($line['existingMissionId']) ? (int) $line['existingMissionId'] : null,
+            'date'              => $date,
+            'dateLabel'         => $date !== null ? (\DateTimeImmutable::createFromFormat('Y-m-d', $date) ?: null)?->format('d/m/Y') : null,
+            'startTime'         => $line['startTime'] ?? null,
+            'endTime'           => $line['endTime'] ?? null,
+            'surgeonId'         => isset($line['surgeonId']) ? (int) $line['surgeonId'] : null,
+            'surgeonName'       => $line['surgeonName'] ?? null,
+            'postId'            => $line['postId'] ?? null,
+            'instrumentistId'   => isset($line['instrumentistId']) ? (int) $line['instrumentistId'] : null,
+        ];
     }
 
     private function createFromLine(PlanningVersion $version, array $line, User $actor): Mission

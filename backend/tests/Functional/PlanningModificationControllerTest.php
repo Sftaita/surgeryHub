@@ -495,7 +495,7 @@ final class PlanningModificationControllerTest extends WebTestCase
         $site     = $this->makeSite();
         $version  = $this->makeVersion($site, $manager);
         // instr already busy 08:00-13:00 on 2026-09-15.
-        $this->makeMission($version, $site, $surgeon1, $manager, MissionStatus::ASSIGNED, $instr);
+        $existingMission = $this->makeMission($version, $site, $surgeon1, $manager, MissionStatus::ASSIGNED, $instr);
 
         $response = $this->postJson(
             $client, $token,
@@ -506,6 +506,14 @@ final class PlanningModificationControllerTest extends WebTestCase
 
         self::assertSame(Response::HTTP_CONFLICT, $response->getStatusCode(), $response->getContent());
         self::assertStringContainsString('SCHEDULE_CONFLICT', (string) $response->getContent());
+        // D-196 Révision 3 — the refusal names the line and the engagement in conflict.
+        $error = json_decode((string) $response->getContent(), true)['error'];
+        self::assertNull($error['line']['existingMissionId']);
+        self::assertSame($surgeon2->getId(), $error['line']['surgeonId']);
+        self::assertNotNull($error['line']['date']);
+        self::assertSame($existingMission->getId(), $error['conflict']['missionId']);
+        self::assertStringStartsWith('Ligne du ', $error['message']);
+        self::assertStringContainsString('déjà engagée', $error['message']);
         self::assertNull($this->findCreatedMission($version, $surgeon2), 'nothing created: the whole batch is rolled back');
     }
 

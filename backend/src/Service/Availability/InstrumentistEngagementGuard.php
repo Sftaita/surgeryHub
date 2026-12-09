@@ -184,7 +184,7 @@ final class InstrumentistEngagementGuard
 
         $tolerance = $this->slotChangeTolerance($mission, $instrumentist, $fromStartAt, $fromEndAt, $fromSiteId, $fromType, $conflicts);
         if ($tolerance === null) {
-            throw new InstrumentistIneligibleException($blocking);
+            throw new InstrumentistIneligibleException($blocking, $this->conflictDetail($mission, $instrumentist));
         }
         $rest = array_values(array_filter($blocking, static fn (EligibilityReason $r) => $r !== EligibilityReason::SCHEDULE_CONFLICT));
         if ($rest !== []) {
@@ -264,8 +264,47 @@ final class InstrumentistEngagementGuard
     {
         $blocking = self::blockingUnder($this->evaluateLocked($mission, $candidate, $excludeMissionId), $policy);
         if ($blocking !== []) {
-            throw new InstrumentistIneligibleException($blocking);
+            throw new InstrumentistIneligibleException(
+                $blocking,
+                in_array(EligibilityReason::SCHEDULE_CONFLICT, $blocking, true) ? $this->conflictDetail($mission, $candidate, $excludeMissionId) : null,
+            );
         }
+    }
+
+    /**
+     * D-196 Révision 3 — the engagement that makes the SCHEDULE_CONFLICT (first overlapping
+     * mission not covered by a D-156 group, or a line of the running batch), for an exact
+     * refusal message. Read under the lock already held.
+     *
+     * @return array<string, mixed>|null ScheduleConflictDetail::toArray()
+     */
+    private function conflictDetail(Mission $mission, User $candidate, ?int $excludeMissionId = null): ?array
+    {
+        $startAt = $mission->getStartAt();
+        $endAt   = $mission->getEndAt();
+        $id      = $candidate->getId();
+        if ($startAt === null || $endAt === null || $id === null) {
+            return null;
+        }
+        foreach ($this->commitments->lockedOverlappingMissions($id, $startAt, $endAt, [$excludeMissionId ?? $mission->getId() ?? 0]) as $slot) {
+            if (PrestationGrouping::isMultiRoomLockedSlot($slot, $mission->getSurgeon(), $mission->getSite(), $mission->getType(), $startAt, $endAt)
+                && $this->multiRoom->allows($slot, $mission, $candidate, $endAt)) {
+                continue;
+            }
+            $other = $this->em->find(Mission::class, $slot->id);
+            if ($other !== null) {
+                return \App\Dto\ScheduleConflictDetail::fromMission($other)->toArray();
+            }
+        }
+        foreach ($this->batch ?? [] as $other) {
+            if ($other !== $mission && $other->getInstrumentist()?->getId() === $id
+                && $other->getStartAt() !== null && $other->getEndAt() !== null
+                && $other->getStartAt() < $endAt && $startAt < $other->getEndAt()) {
+                return \App\Dto\ScheduleConflictDetail::fromMission($other)->toArray();
+            }
+        }
+
+        return null;
     }
 
     /** @return EligibilityReason[] */

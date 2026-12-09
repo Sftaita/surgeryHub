@@ -133,6 +133,13 @@ final class ApiExceptionSubscriber implements EventSubscriberInterface
                 static fn ($r) => ['field' => 'instrumentistId', 'message' => $r->value],
                 $e->getReasons(),
             );
+            // D-196 Révision 3 — the engagement in conflict and the planning line refused.
+            if ($e->getConflict() !== null) {
+                $extra['conflict'] = $e->getConflict();
+            }
+            if ($e->getPlanningLine() !== null) {
+                $extra['line'] = $e->getPlanningLine();
+            }
         } elseif ($e instanceof MissionClaimIneligibleException) {
             $status = 409;
             $code = 'MISSION_CLAIM_INELIGIBLE';

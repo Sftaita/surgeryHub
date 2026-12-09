@@ -158,6 +158,9 @@ class MissionService
         // in the audit; the manager sees them again, re-read, when approving.
         $review = $this->engagementGuard->transactional(function () use ($mission, $currentUser): array {
             $this->em->persist($mission);
+            // D-196 — written first (same transaction): the audit and the review below need
+            // its id (MISSION_DECLARED used to be recorded with a null mission id).
+            $this->em->flush();
             $this->engagementGuard->lock($currentUser);
             // D-150 — a declared mission is a real affectation of its declarer, from the start.
             $this->assignments->assign($mission, $currentUser, MissionAssignmentSource::DECLARED, $currentUser);
