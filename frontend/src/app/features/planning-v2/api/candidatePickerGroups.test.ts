@@ -6,14 +6,14 @@ import type { CandidateEligibility } from "./planningV2.types";
 function c(id: number, overrides: Partial<CandidateEligibility>): CandidateEligibility {
   return {
     id, name: `P${id}`, email: `p${id}@x.be`, eligible: true, selectable: true,
-    affiliated: true, pickerGroup: "AVAILABLE", reasons: [], unavailability: null, conflict: null,
+    affiliated: true, pickerGroup: "AVAILABLE", allowedActions: ["ASSIGN"], reasons: [], unavailability: null, conflict: null,
     ...overrides,
   };
 }
 
 const candidates = [
-  c(3, { pickerGroup: "NOT_AFFILIATED", affiliated: false, selectable: false, eligible: false, reasons: ["NO_SITE_MEMBERSHIP"] }),
-  c(2, { pickerGroup: "AFFILIATED_UNAVAILABLE", selectable: false, eligible: false, reasons: ["ABSENT"] }),
+  c(3, { pickerGroup: "NOT_AFFILIATED", allowedActions: [], affiliated: false, selectable: false, eligible: false, reasons: ["NO_SITE_MEMBERSHIP"] }),
+  c(2, { pickerGroup: "AFFILIATED_UNAVAILABLE", allowedActions: [], selectable: false, eligible: false, reasons: ["ABSENT"] }),
   c(1, {}),
 ];
 

@@ -42,3 +42,10 @@ export function groupCandidatesForPicker<T extends CandidateEligibility>(
 
   return { sections, nonAffiliatedCount, visible: sections.flatMap((s) => s.candidates) };
 }
+
+/** D-196 — the server allows this candidate only as an exceptional, traced administrative correction. */
+export function isAdministrativeCorrection(candidate: CandidateEligibility): boolean {
+  return candidate.allowedActions.includes("ASSIGN_ADMINISTRATIVE_CORRECTION");
+}
+
+export const ADMINISTRATIVE_CORRECTION_LABEL = "Correction administrative";

@@ -624,6 +624,8 @@ export interface ConflictDetail {
  */
 export type CandidatePickerGroup = "AVAILABLE" | "AFFILIATED_UNAVAILABLE" | "NOT_AFFILIATED";
 
+export type CandidateAction = "ASSIGN" | "ASSIGN_ADMINISTRATIVE_CORRECTION";
+
 export interface CandidateEligibility {
   id: number;
   name: string;
@@ -633,6 +635,12 @@ export interface CandidateEligibility {
   /** D-196 — affiliated to the slot's site (null: unknown / slot without site). */
   affiliated: boolean | null;
   pickerGroup: CandidatePickerGroup;
+  /**
+   * D-196 — what the manager may do with this candidate in this context, decided by the
+   * server: ["ASSIGN"], ["ASSIGN_ADMINISTRATIVE_CORRECTION"] (mission already over, person not
+   * affiliated — exceptional, traced) or [] (not selectable).
+   */
+  allowedActions: CandidateAction[];
   reasons: EligibilityReason[];
   unavailability: UnavailabilityDetail | null;
   conflict: ConflictDetail | null;

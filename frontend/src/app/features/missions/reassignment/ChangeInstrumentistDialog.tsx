@@ -9,7 +9,7 @@ import { fetchMissionById } from "../api/missions.api";
 import type { Mission } from "../api/missions.types";
 import { fetchMissionEligibleInstrumentists } from "../../planning-v2/api/planningV2.api";
 import { eligibilityReasonLabel } from "../../planning-v2/api/eligibilityReasons";
-import { groupCandidatesForPicker } from "../../planning-v2/api/candidatePickerGroups";
+import { ADMINISTRATIVE_CORRECTION_LABEL, groupCandidatesForPicker, isAdministrativeCorrection } from "../../planning-v2/api/candidatePickerGroups";
 import { NonAffiliatedToggle } from "../../planning-v2/components/NonAffiliatedToggle";
 import type { CandidateEligibility, EligibilityReason } from "../../planning-v2/api/planningV2.types";
 import { invalidateOperationalPlanning } from "../dispatch/missionDispatch.api";
@@ -198,6 +198,9 @@ export function ChangeInstrumentistDialog({ missionId, open, onClose }: Props) {
                               }}
                             >
                               <Typography variant="body2" fontWeight={600} sx={{ flex: 1 }}>{c.name}</Typography>
+                              {isAdministrativeCorrection(c) && (
+                                <Chip label={ADMINISTRATIVE_CORRECTION_LABEL} size="small" color="warning" variant="outlined" sx={{ fontSize: 10, height: 18 }} data-testid={`candidate-admin-correction-${c.id}`} />
+                              )}
                               {!c.selectable && c.reasons.map((r) => (
                                 <Chip key={r} label={eligibilityReasonLabel(r)} size="small" variant="outlined" sx={{ fontSize: 10, height: 18 }} />
                               ))}
@@ -209,6 +212,14 @@ export function ChangeInstrumentistDialog({ missionId, open, onClose }: Props) {
                     ))}
                   </Stack>
                   <NonAffiliatedToggle checked={showNonAffiliated} onChange={setShowNonAffiliated} count={nonAffiliatedCount} />
+                  {selectedCandidate && isAdministrativeCorrection(selectedCandidate) && (
+                    <Alert severity="warning" data-testid="change-instrumentist-admin-correction">
+                      <strong>Correction administrative exceptionnelle.</strong> {selectedCandidate.name} n'est pas affiliée à{" "}
+                      {mission.site?.name ?? "ce site"}. Ce choix n'est possible que parce que cette mission est terminée et
+                      corrige une activité réellement prestée ; il est enregistré comme tel dans l'historique de la mission.
+                      Une mission future reste toujours réservée aux instrumentistes affiliés.
+                    </Alert>
+                  )}
                 </Stack>
 
                 <TextField

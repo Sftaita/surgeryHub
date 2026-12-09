@@ -76,8 +76,8 @@ beforeEach(() => {
   apiGetMock.mockResolvedValue({
     data: {
       candidates: [
-        { id: 41, name: "Salve Decorte", email: "salve@x.be", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", reasons: [], unavailability: null, conflict: null },
-        { id: 42, name: "Anne Absente", email: "anne@x.be", eligible: false, selectable: false, affiliated: true, pickerGroup: "AFFILIATED_UNAVAILABLE", reasons: ["ABSENT"], unavailability: { type: "ABSENCE", dateStart: "2026-09-10", dateEnd: "2026-09-10" }, conflict: null },
+        { id: 41, name: "Salve Decorte", email: "salve@x.be", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", allowedActions: ["ASSIGN"], reasons: [], unavailability: null, conflict: null },
+        { id: 42, name: "Anne Absente", email: "anne@x.be", eligible: false, selectable: false, affiliated: true, pickerGroup: "AFFILIATED_UNAVAILABLE", allowedActions: [], reasons: ["ABSENT"], unavailability: { type: "ABSENCE", dateStart: "2026-09-10", dateEnd: "2026-09-10" }, conflict: null },
       ],
     },
   });

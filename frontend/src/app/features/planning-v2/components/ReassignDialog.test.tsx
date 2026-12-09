@@ -14,7 +14,7 @@ import * as api from "../api/planningV2.api";
 function makeCandidate(overrides: Partial<CandidateEligibility> = {}): CandidateEligibility {
   return {
     id: 1, name: "Claire Dubois", email: "claire@test.com",
-    eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", reasons: [], unavailability: null, conflict: null,
+    eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", allowedActions: ["ASSIGN"], reasons: [], unavailability: null, conflict: null,
     ...overrides,
   };
 }
@@ -57,7 +57,7 @@ describe("ReassignDialog — D-102 ghost UX (alert-driven reassign)", () => {
       missionId: 398, policy: "STRICT_ASSIGNMENT",
       candidates: [
         makeCandidate({
-          id: 19, name: "Sophie Collette", eligible: false, selectable: false, affiliated: true, pickerGroup: "AFFILIATED_UNAVAILABLE", reasons: ["ABSENT"],
+          id: 19, name: "Sophie Collette", eligible: false, selectable: false, affiliated: true, pickerGroup: "AFFILIATED_UNAVAILABLE", allowedActions: [], reasons: ["ABSENT"],
           unavailability: { type: "ABSENCE", dateStart: "2026-08-01", dateEnd: "2026-08-16" },
         }),
       ],
@@ -77,7 +77,7 @@ describe("ReassignDialog — D-102 ghost UX (alert-driven reassign)", () => {
       missionId: 398, policy: "STRICT_ASSIGNMENT",
       candidates: [
         makeCandidate({
-          id: 10, name: "Marc Petit", eligible: false, selectable: false, affiliated: true, pickerGroup: "AFFILIATED_UNAVAILABLE", reasons: ["SCHEDULE_CONFLICT"],
+          id: 10, name: "Marc Petit", eligible: false, selectable: false, affiliated: true, pickerGroup: "AFFILIATED_UNAVAILABLE", allowedActions: [], reasons: ["SCHEDULE_CONFLICT"],
           conflict: { missionId: 55, siteName: "Alpha", startAt: "2026-08-14T08:00:00", endAt: "2026-08-14T18:00:00" },
         }),
       ],
@@ -91,7 +91,7 @@ describe("ReassignDialog — D-102 ghost UX (alert-driven reassign)", () => {
   it("INACTIVE — blocking ghost with reason label", async () => {
     renderDialog({
       missionId: 398, policy: "STRICT_ASSIGNMENT",
-      candidates: [makeCandidate({ id: 30, name: "Ancien Compte", eligible: false, selectable: false, affiliated: true, pickerGroup: "AFFILIATED_UNAVAILABLE", reasons: ["INACTIVE"] })],
+      candidates: [makeCandidate({ id: 30, name: "Ancien Compte", eligible: false, selectable: false, affiliated: true, pickerGroup: "AFFILIATED_UNAVAILABLE", allowedActions: [], reasons: ["INACTIVE"] })],
     });
 
     const row = await screen.findByTestId("reassign-candidate-30");
@@ -128,8 +128,8 @@ describe("ReassignDialog — D-102 ghost UX (alert-driven reassign)", () => {
       missionId: 398, policy: "STRICT_ASSIGNMENT",
       candidates: [
         makeCandidate({ id: 1, name: "Claire Dubois" }),
-        makeCandidate({ id: 2, name: "Anne Absente", eligible: false, selectable: false, pickerGroup: "AFFILIATED_UNAVAILABLE", reasons: ["ABSENT"] }),
-        makeCandidate({ id: 3, name: "Nora Externe", eligible: false, selectable: false, affiliated: false, pickerGroup: "NOT_AFFILIATED", reasons: ["NO_SITE_MEMBERSHIP"] }),
+        makeCandidate({ id: 2, name: "Anne Absente", eligible: false, selectable: false, pickerGroup: "AFFILIATED_UNAVAILABLE", allowedActions: [], reasons: ["ABSENT"] }),
+        makeCandidate({ id: 3, name: "Nora Externe", eligible: false, selectable: false, affiliated: false, pickerGroup: "NOT_AFFILIATED", allowedActions: [], reasons: ["NO_SITE_MEMBERSHIP"] }),
       ],
     });
 

@@ -8,7 +8,7 @@ import { fetchMissionById } from "../api/missions.api";
 import type { Mission } from "../api/missions.types";
 import { fetchMissionEligibleInstrumentists } from "../../planning-v2/api/planningV2.api";
 import { candidateGhostLabel } from "../../planning-v2/api/eligibilityReasons";
-import { groupCandidatesForPicker } from "../../planning-v2/api/candidatePickerGroups";
+import { ADMINISTRATIVE_CORRECTION_LABEL, groupCandidatesForPicker, isAdministrativeCorrection } from "../../planning-v2/api/candidatePickerGroups";
 import { NonAffiliatedToggle } from "../../planning-v2/components/NonAffiliatedToggle";
 import { invalidateOperationalPlanning } from "../dispatch/missionDispatch.api";
 import { reassignMissions, relayInstant, type ReassignmentMode, type ReassignmentResult } from "./reassignment.api";
@@ -133,7 +133,7 @@ export function BatchReassignmentDialog({ missionIds, open, onClose, onDone }: P
                           <ListSubheader key={`h-${section.group}`}>{section.label}</ListSubheader>,
                           ...section.candidates.map((cand) => (
                             <MenuItem key={cand.id} value={cand.id} disabled={!cand.selectable} data-testid={`batch-option-${m.id}-${cand.id}`}>
-                              {cand.name}{!cand.selectable ? ` — ${candidateGhostLabel(cand) ?? ""}` : ""}
+                              {cand.name}{!cand.selectable ? ` — ${candidateGhostLabel(cand) ?? ""}` : ""}{isAdministrativeCorrection(cand) ? ` — ${ADMINISTRATIVE_CORRECTION_LABEL} (mission terminée, non affiliée)` : ""}
                             </MenuItem>
                           )),
                         ])}

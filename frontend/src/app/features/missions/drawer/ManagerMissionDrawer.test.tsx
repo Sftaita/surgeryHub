@@ -514,8 +514,8 @@ describe("ManagerMissionDrawer — corrections (reassign, edit_hours, edit_encod
     apiGetMock.mockImplementation((url: string) => {
       if (url.endsWith("/eligible-instrumentists")) {
         return Promise.resolve({ data: { missionId: 42, candidates: [
-          { id: 15, name: "Julie Lambert", selectable: true, affiliated: true, pickerGroup: "AVAILABLE", eligible: true, reasons: [] },
-          { id: 16, name: "Marc Absent", selectable: false, affiliated: true, pickerGroup: "AFFILIATED_UNAVAILABLE", eligible: false, reasons: ["ABSENT"] },
+          { id: 15, name: "Julie Lambert", selectable: true, affiliated: true, pickerGroup: "AVAILABLE", allowedActions: ["ASSIGN"], eligible: true, reasons: [] },
+          { id: 16, name: "Marc Absent", selectable: false, affiliated: true, pickerGroup: "AFFILIATED_UNAVAILABLE", allowedActions: [], eligible: false, reasons: ["ABSENT"] },
         ] } });
       }
       if (url.startsWith("/api/missions/reassignment-operations/")) {

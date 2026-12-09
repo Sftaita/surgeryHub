@@ -56,8 +56,8 @@ vi.mock("../api/planningV2.api", () => ({
   fetchRosterEligibility: vi.fn().mockResolvedValue({
     policy: "STRICT_ASSIGNMENT",
     candidates: [
-      { id: 9, name: "Diane Lefebvre", email: "diane@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", reasons: [], unavailability: null, conflict: null },
-      { id: 10, name: "Marc Petit", email: "marc@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", reasons: [], unavailability: null, conflict: null },
+      { id: 9, name: "Diane Lefebvre", email: "diane@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", allowedActions: ["ASSIGN"], reasons: [], unavailability: null, conflict: null },
+      { id: 10, name: "Marc Petit", email: "marc@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", allowedActions: ["ASSIGN"], reasons: [], unavailability: null, conflict: null },
     ],
   }),
   // Real logic (not a dumb String(e) stub) — the 401 special-case is exactly what the
@@ -301,8 +301,8 @@ describe("GeneratePlanningTab — réaffectation d'instrumentiste (Preview Edito
     (planningV2Api.fetchRosterEligibility as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       policy: "STRICT_ASSIGNMENT",
       candidates: [
-        { id: 9, name: "Diane Lefebvre", email: "diane@test.com", eligible: false, selectable: false, affiliated: true, pickerGroup: "AFFILIATED_UNAVAILABLE", reasons: ["SURGEON_INCOMPATIBILITY"], unavailability: null, conflict: null },
-        { id: 10, name: "Marc Petit", email: "marc@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", reasons: [], unavailability: null, conflict: null },
+        { id: 9, name: "Diane Lefebvre", email: "diane@test.com", eligible: false, selectable: false, affiliated: true, pickerGroup: "AFFILIATED_UNAVAILABLE", allowedActions: [], reasons: ["SURGEON_INCOMPATIBILITY"], unavailability: null, conflict: null },
+        { id: 10, name: "Marc Petit", email: "marc@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", allowedActions: ["ASSIGN"], reasons: [], unavailability: null, conflict: null },
       ],
     });
 
@@ -432,10 +432,10 @@ describe("GeneratePlanningTab — indicateurs congé / déjà affecté dans le s
       policy: "STRICT_ASSIGNMENT",
       candidates: [
         {
-          id: 9, name: "Diane Lefebvre", email: "diane@test.com", eligible: false, selectable: false, affiliated: true, pickerGroup: "AFFILIATED_UNAVAILABLE",
+          id: 9, name: "Diane Lefebvre", email: "diane@test.com", eligible: false, selectable: false, affiliated: true, pickerGroup: "AFFILIATED_UNAVAILABLE", allowedActions: [],
           reasons: ["ABSENT"], unavailability: { type: "ABSENCE", dateStart: "2026-06-01", dateEnd: "2026-06-01" }, conflict: null,
         },
-        { id: 10, name: "Marc Petit", email: "marc@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", reasons: [], unavailability: null, conflict: null },
+        { id: 10, name: "Marc Petit", email: "marc@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", allowedActions: ["ASSIGN"], reasons: [], unavailability: null, conflict: null },
       ],
     });
     const preview: PreviewResponseV2 = {
@@ -511,11 +511,11 @@ describe("GeneratePlanningTab — indicateurs congé / déjà affecté dans le s
       policy: "STRICT_ASSIGNMENT",
       candidates: [
         {
-          id: 9, name: "Diane Lefebvre", email: "diane@test.com", eligible: false, selectable: false, affiliated: true, pickerGroup: "AFFILIATED_UNAVAILABLE",
+          id: 9, name: "Diane Lefebvre", email: "diane@test.com", eligible: false, selectable: false, affiliated: true, pickerGroup: "AFFILIATED_UNAVAILABLE", allowedActions: [],
           reasons: ["SCHEDULE_CONFLICT"], unavailability: null,
           conflict: { missionId: 77, siteName: "Alpha", startAt: "2026-06-01T08:00:00", endAt: "2026-06-01T13:00:00" },
         },
-        { id: 10, name: "Marc Petit", email: "marc@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", reasons: [], unavailability: null, conflict: null },
+        { id: 10, name: "Marc Petit", email: "marc@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", allowedActions: ["ASSIGN"], reasons: [], unavailability: null, conflict: null },
       ],
     });
     const preview: PreviewResponseV2 = {
@@ -623,9 +623,9 @@ describe("GeneratePlanningTab — Mode Modification (éditeur unifié)", () => {
     (planningV2Api.fetchRosterEligibility as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       policy: "PLANNING_MODIFICATION",
       candidates: [
-        { id: 9, name: "Diane Lefebvre", email: "diane@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", reasons: [], unavailability: null, conflict: null },
+        { id: 9, name: "Diane Lefebvre", email: "diane@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", allowedActions: ["ASSIGN"], reasons: [], unavailability: null, conflict: null },
         {
-          id: 10, name: "Marc Petit", email: "marc@test.com", eligible: false, selectable: true, affiliated: true, pickerGroup: "AVAILABLE",
+          id: 10, name: "Marc Petit", email: "marc@test.com", eligible: false, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", allowedActions: ["ASSIGN"],
           reasons: ["SCHEDULE_CONFLICT"], unavailability: null,
           conflict: { missionId: 77, siteName: "Alpha", startAt: "2026-06-15T08:00:00", endAt: "2026-06-15T13:00:00" },
         },
@@ -679,8 +679,8 @@ describe("GeneratePlanningTab — Mode Modification (éditeur unifié)", () => {
     const rosterWith = (francoiseCandidate: Record<string, unknown>) => ({
       policy: "PLANNING_MODIFICATION",
       candidates: [
-        { id: 24, name: "Françoise Detrembleur", email: "f@x.fr", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", reasons: [], unavailability: null, conflict: null, ...francoiseCandidate },
-        { id: 10, name: "Marc Petit", email: "marc@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", reasons: [], unavailability: null, conflict: null },
+        { id: 24, name: "Françoise Detrembleur", email: "f@x.fr", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", allowedActions: ["ASSIGN"], reasons: [], unavailability: null, conflict: null, ...francoiseCandidate },
+        { id: 10, name: "Marc Petit", email: "marc@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", allowedActions: ["ASSIGN"], reasons: [], unavailability: null, conflict: null },
       ],
     });
 
@@ -786,7 +786,7 @@ describe("GeneratePlanningTab — Mode Modification (éditeur unifié)", () => {
     it("explique un vrai conflit : mission responsable, chirurgien, horaires et origine (publié / proposé)", { timeout: 30000 }, async () => {
       mockDay("ASSIGNED", ["view", "cancel", "reassign", "reschedule"]);
       (planningV2Api.fetchRosterEligibility as ReturnType<typeof vi.fn>).mockResolvedValue(rosterWith({
-        eligible: false, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", reasons: ["SCHEDULE_CONFLICT"],
+        eligible: false, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", allowedActions: ["ASSIGN"], reasons: ["SCHEDULE_CONFLICT"],
         conflict: { missionId: 1085, siteName: "CHIREC Delta", surgeonName: "Philippe Schiepers", missionStatus: "ASSIGNED", source: "PERSISTED", startAt: "2026-10-23T07:45:00+02:00", endAt: "2026-10-23T18:00:00+02:00" },
       }));
       const user = userEvent.setup();
@@ -1441,7 +1441,7 @@ describe("GeneratePlanningTab — Brouillons (CAS D, D-115)", () => {
     // Its own roster: a D-165 Modification describe above leaves a roster without Diane.
     (planningV2Api.fetchRosterEligibility as ReturnType<typeof vi.fn>).mockReset().mockResolvedValue({
       policy: "STRICT_ASSIGNMENT",
-      candidates: [{ id: 9, name: "Diane Lefebvre", email: "diane@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", reasons: [], unavailability: null, conflict: null }],
+      candidates: [{ id: 9, name: "Diane Lefebvre", email: "diane@test.com", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", allowedActions: ["ASSIGN"], reasons: [], unavailability: null, conflict: null }],
     });
     const now = new Date();
     const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-14`;
