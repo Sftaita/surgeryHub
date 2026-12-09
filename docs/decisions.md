@@ -17795,7 +17795,9 @@ propose une personne non affiliée que si le serveur renvoie `ASSIGN_ADMINISTRAT
 avec la mention « Correction administrative » et un avertissement explicite avant confirmation ;
 les droits restent ceux de `MissionVoter::REASSIGN` (manager / admin) ; l'audit
 `MISSION_REASSIGNED_POST_DEPLOY` porte `administrativeCorrection {kind:
-PAST_MISSION_NOT_AFFILIATED, siteId}`. Une mission future n'obtient jamais cette action : le
+PAST_MISSION_NOT_AFFILIATED, siteId}`. Même règle pour l'attribution directe d'une mission OPEN
+terminée (sélecteur « Attribuer directement », mention « Correction administrative · mission
+terminée », audit `MISSION_ASSIGNED_DIRECTLY`, droits `MissionVoter::PUBLISH`). Une mission future n'obtient jamais cette action : le
 garde la refuse (`NO_SITE_MEMBERSHIP`), quelle que soit l'interface.
 
 **Interblocages : réponse claire, rien de partiel.** Les lectures verrouillantes (`FOR SHARE`) des
