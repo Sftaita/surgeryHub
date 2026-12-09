@@ -1000,6 +1000,7 @@ final class MissionEligibilityServiceTest extends TestCase
         $this->assertTrue($entry['eligible']);
         $this->assertTrue($entry['selectable']);
         $this->assertSame('AVAILABLE', $entry['pickerGroup']);
+        $this->assertSame(['ASSIGN'], $entry['allowedActions']);
         $this->assertSame([], $entry['reasons']);
         $this->assertNull($entry['unavailability']);
         $this->assertNull($entry['conflict']);
@@ -1016,6 +1017,27 @@ final class MissionEligibilityServiceTest extends TestCase
         $this->assertFalse($entry['selectable']);
         $this->assertFalse($entry['affiliated']);
         $this->assertSame('NOT_AFFILIATED', $entry['pickerGroup']);
+        $this->assertSame([], $entry['allowedActions']);
+    }
+
+    /** D-196 (B01-1) — a slot already over: the non-affiliated person is offered as an administrative correction only. */
+    public function test_serialize_candidate_not_affiliated_on_a_past_slot_is_an_administrative_correction(): void
+    {
+        $entry = $this->service->serializeCandidate(
+            new \App\Dto\EligibilityResult($this->makeUser(), [], null, null, null, false, true),
+            \App\Enum\EligibilityEnforcementPolicy::STRICT_ASSIGNMENT,
+        );
+        $this->assertTrue($entry['selectable']);
+        $this->assertSame('NOT_AFFILIATED', $entry['pickerGroup']);
+        $this->assertSame(['ASSIGN_ADMINISTRATIVE_CORRECTION'], $entry['allowedActions']);
+
+        // …never when another reason blocks (a conflict stays a conflict, past or not).
+        $blocked = $this->service->serializeCandidate(
+            new \App\Dto\EligibilityResult($this->makeUser(), [EligibilityReason::SCHEDULE_CONFLICT], null, null, null, false, true),
+            \App\Enum\EligibilityEnforcementPolicy::STRICT_ASSIGNMENT,
+        );
+        $this->assertFalse($blocked['selectable']);
+        $this->assertSame([], $blocked['allowedActions']);
     }
 
     // ── evaluateRoster() — D-102 (Lot 2), Preview Editor missionless slots ───────

@@ -478,6 +478,115 @@ final class InstrumentistScheduleConcurrencyTest extends KernelTestCase
         self::assertTrue(true, 'free again once the first batch committed');
     }
 
+    // ── 9. a real deadlock in a multi-person batch (absence reaction / Mode Modification) ──
+
+    /**
+     * A batch transaction that engages a SECOND instrumentist on its way (reactions to an
+     * absence, Mode Modification lines) can cross another transaction locking the same two
+     * people in the reverse order. InnoDB breaks the cycle by rolling the lighter one back. Here
+     * the batch (few rows) is the victim against a heavier concurrent transaction in another
+     * PHP process: it must get an explicit 409, leave no partial write, dispatch nothing, and
+     * succeed when simply run again.
+     */
+    public function test_a_deadlocked_multi_person_batch_is_rolled_back_whole_answers_409_dispatches_nothing_and_succeeds_on_retry(): void
+    {
+        $site = $this->site();
+        $x = $this->user('ROLE_INSTRUMENTIST', $site);
+        $y = $this->user('ROLE_INSTRUMENTIST', $site);
+        $manager = $this->user('ROLE_MANAGER');
+        $a = $this->mission($site, MissionStatus::OPEN, $this->day(), '08:00', '12:00');
+        $b = $this->mission($site, MissionStatus::OPEN, $this->day(), '13:00', '17:00');
+
+        $conn = $this->em->getConnection();
+        $conn->executeStatement('CREATE TABLE IF NOT EXISTS d196_deadlock_ballast (id INT AUTO_INCREMENT PRIMARY KEY, v INT NOT NULL)');
+        $dir = sys_get_temp_dir() . '/d196dl-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        $p = $conn->getParams();
+        $child = $dir . '/child.php';
+        file_put_contents($child, <<<'PHP'
+<?php
+[$self, $dsn, $user, $pass, $x, $y, $dir] = $argv;
+$pdo = new PDO($dsn, $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$pdo->exec('SET SESSION innodb_lock_wait_timeout = 20');
+$pdo->beginTransaction();
+$pdo->query("SELECT id FROM `user` WHERE id = $y FOR UPDATE")->fetchAll();
+$pdo->exec('INSERT INTO d196_deadlock_ballast (v) VALUES ' . implode(',', array_fill(0, 3000, '(1)')));
+touch("$dir/ready");
+while (!file_exists("$dir/go")) { usleep(20000); }
+usleep(400000);
+try {
+    $pdo->query("SELECT id FROM `user` WHERE id = $x FOR UPDATE")->fetchAll();
+    $pdo->commit();
+    file_put_contents("$dir/result", 'committed');
+} catch (Throwable $e) {
+    file_put_contents("$dir/result", 'failed: ' . $e->getMessage());
+}
+PHP);
+        $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s', $p['host'] ?? '127.0.0.1', $p['port'] ?? 3306, $p['dbname']);
+        $proc = proc_open([PHP_BINARY, $child, $dsn, (string) ($p['user'] ?? 'root'), (string) ($p['password'] ?? ''), (string) $x->getId(), (string) $y->getId(), $dir], [], $pipes);
+        self::assertIsResource($proc);
+        for ($i = 0; $i < 500 && !file_exists("$dir/ready"); $i++) {
+            usleep(20000);
+        }
+        self::assertFileExists("$dir/ready", 'the concurrent transaction holds Y');
+
+        /** @var \Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport $transport */
+        $transport = self::getContainer()->get('messenger.transport.async');
+        $transport->reset();
+
+        $batch = function (EntityManagerInterface $em) use ($a, $b, $x, $y, $manager, $dir): void {
+            $service = $this->postDeploy($em);
+            $em->getConnection()->beginTransaction();
+            try {
+                // 1st person: X (locked, mission A written)…
+                $service->assign($em->find(Mission::class, $a->getId()), $em->find(User::class, $manager->getId()), $x->getId(), notify: false);
+                @touch("$dir/go");
+                // …then a 2nd person on the way: Y, held by the other transaction which now wants X.
+                $service->assign($em->find(Mission::class, $b->getId()), $em->find(User::class, $manager->getId()), $y->getId(), notify: false);
+                $em->getConnection()->commit();
+            } catch (\Throwable $e) {
+                if ($em->getConnection()->isTransactionActive()) {
+                    $em->getConnection()->rollBack();
+                }
+                throw $e;
+            }
+        };
+
+        $victim = $this->connection();
+        $victim->getConnection()->executeStatement('SET SESSION innodb_lock_wait_timeout = 20');
+        try {
+            $batch($victim);
+            self::fail('The lighter transaction of the cycle must be chosen as the deadlock victim.');
+        } catch (ConflictHttpException $e) {
+            self::assertStringContainsString('en cours de modification', $e->getMessage(), 'an explicit, retryable 409');
+        }
+
+        for ($i = 0; $i < 500 && !file_exists("$dir/result"); $i++) {
+            usleep(20000);
+        }
+        proc_close($proc);
+        self::assertSame('committed', @file_get_contents("$dir/result"), 'the other transaction went through');
+
+        // Nothing partial: mission A's assignment (done before the deadlock) is gone too.
+        foreach ([$a, $b] as $m) {
+            self::assertSame(['status' => 'OPEN', 'instrumentist_id' => null], $this->statusOf($m->getId()));
+            self::assertSame(0, (int) $conn->fetchOne('SELECT COUNT(*) FROM mission_assignment WHERE mission_id = ?', [$m->getId()]));
+            self::assertSame(0, (int) $conn->fetchOne('SELECT COUNT(*) FROM audit_event WHERE mission_id = ?', [$m->getId()]));
+            self::assertSame(0, (int) $conn->fetchOne('SELECT COUNT(*) FROM notification_event WHERE mission_id = ?', [$m->getId()]));
+        }
+        self::assertSame([], $transport->getSent(), 'no message dispatched for a rolled-back batch');
+
+        // A clean retry of the same batch succeeds.
+        $batch($this->connection());
+        self::assertSame((string) $x->getId(), (string) $this->statusOf($a->getId())['instrumentist_id']);
+        self::assertSame((string) $y->getId(), (string) $this->statusOf($b->getId())['instrumentist_id']);
+        self::assertSame(1, (int) $conn->fetchOne('SELECT COUNT(*) FROM mission_assignment WHERE mission_id = ? AND ended_at IS NULL', [$a->getId()]));
+
+        $conn->executeStatement('DROP TABLE IF EXISTS d196_deadlock_ballast');
+        array_map('unlink', glob("$dir/*") ?: []);
+        @rmdir($dir);
+    }
+
     // ── 5. the lock itself ───────────────────────────────────────────────────
 
     public function test_the_schedule_lock_refuses_outside_a_transaction(): void

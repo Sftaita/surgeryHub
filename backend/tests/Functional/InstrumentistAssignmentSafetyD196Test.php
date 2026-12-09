@@ -692,4 +692,93 @@ final class InstrumentistAssignmentSafetyD196Test extends WebTestCase
         }
         self::assertNull($this->freshMission($m->getId())->getInstrumentist());
     }
+
+    // ── 2026-12-09 — administrative correction UX, interventions unchanged ──
+
+    #[WithoutErrorHandler]
+    public function test_a_past_mission_can_be_corrected_to_a_non_affiliated_person_traced_while_a_future_one_never_can(): void
+    {
+        [$client, $token, , $siteA, $siteB, $surgeon, $day] = $this->world();
+        $x = $this->instrumentist(EmploymentType::EMPLOYEE, $siteA);
+        $outsider = $this->instrumentist(EmploymentType::EMPLOYEE, $siteB);
+        $past = $this->mission($siteA, $surgeon, $x, MissionStatus::ASSIGNED, new \DateTimeImmutable('-3 days'), '08:00', '12:00');
+        $future = $this->mission($siteA, $surgeon, $x, MissionStatus::ASSIGNED, $day, '08:00', '12:00');
+
+        $entry = function (Mission $m) use ($client, $token, $outsider): array {
+            $res = $this->api($client, $token, 'GET', "/api/missions/{$m->getId()}/eligible-instrumentists");
+            self::assertSame(200, $res->getStatusCode(), (string) $res->getContent());
+
+            return array_column($this->body($res)['candidates'], null, 'id')[$outsider->getId()];
+        };
+        $p = $entry($past);
+        self::assertSame([false, true, 'NOT_AFFILIATED', ['ASSIGN_ADMINISTRATIVE_CORRECTION']], [$p['affiliated'], $p['selectable'], $p['pickerGroup'], $p['allowedActions']]);
+        $f = $entry($future);
+        self::assertSame([false, false, 'NOT_AFFILIATED', []], [$f['affiliated'], $f['selectable'], $f['pickerGroup'], $f['allowedActions']]);
+
+        // Rights: an instrumentist cannot do it (MissionVoter::REASSIGN), nothing changes.
+        $this->api($client, $this->login($client, $x), 'POST', '/api/missions/reassignments', ['items' => [[
+            'missionId' => $past->getId(), 'instrumentistId' => $outsider->getId(), 'mode' => 'DIRECT', 'expectedInstrumentistId' => $x->getId(),
+        ]]]);
+        self::assertSame($x->getId(), $this->freshMission($past->getId())->getInstrumentist()?->getId());
+
+        // The manager corrects the past mission: accepted, traced as exceptional.
+        $res = $this->api($client, $token, 'POST', '/api/missions/reassignments', ['items' => [[
+            'missionId' => $past->getId(), 'instrumentistId' => $outsider->getId(), 'mode' => 'DIRECT', 'expectedInstrumentistId' => $x->getId(),
+        ]], 'comment' => 'Activité réellement prestée par une remplaçante']);
+        self::assertSame(200, $res->getStatusCode(), (string) $res->getContent());
+        self::assertSame('DONE', $this->body($res)['results'][0]['status'] ?? null, (string) $res->getContent());
+        self::assertSame($outsider->getId(), $this->freshMission($past->getId())->getInstrumentist()?->getId());
+        $audit = $this->em->getRepository(AuditEvent::class)->findOneBy(['mission' => $past->getId(), 'eventType' => AuditEventType::MISSION_REASSIGNED_POST_DEPLOY], ['id' => 'DESC']);
+        self::assertSame(['kind' => 'PAST_MISSION_NOT_AFFILIATED', 'siteId' => $siteA->getId()], $audit->getPayload()['administrativeCorrection'] ?? null);
+
+        // The same on the future mission: refused, unchanged.
+        $res = $this->api($client, $token, 'POST', '/api/missions/reassignments', ['items' => [[
+            'missionId' => $future->getId(), 'instrumentistId' => $outsider->getId(), 'mode' => 'DIRECT', 'expectedInstrumentistId' => $x->getId(),
+        ]]]);
+        self::assertNotSame('DONE', $this->body($res)['results'][0]['status'] ?? null, (string) $res->getContent());
+        self::assertSame($x->getId(), $this->freshMission($future->getId())->getInstrumentist()?->getId());
+    }
+
+    #[WithoutErrorHandler]
+    public function test_several_interventions_encoded_in_one_mission_are_never_simultaneous_missions(): void
+    {
+        [$client, $token, $manager, $siteA, , $surgeon, $day] = $this->world();
+        $x = $this->instrumentist(EmploymentType::EMPLOYEE, $siteA);
+        $mission = $this->mission($siteA, $surgeon, $x, MissionStatus::ASSIGNED, new \DateTimeImmutable('-1 day'), '08:00', '18:00');
+        $firm = (new \App\Entity\Firm())->setName('D196-Firm-' . bin2hex(random_bytes(3)));
+        $this->em->persist($firm);
+        $type = (new \App\Entity\InterventionType())->setCode('D196-' . bin2hex(random_bytes(3)))->setLabel('Prothèse D196')->setActive(true);
+        $this->em->persist($type);
+        $this->em->flush();
+
+        try {
+            $xToken = $this->login($client, $x);
+            foreach ([0, 1, 2] as $order) {
+                $res = $this->api($client, $xToken, 'POST', "/api/missions/{$mission->getId()}/interventions", ['interventionTypeId' => $type->getId(), 'primaryFirmId' => $firm->getId(), 'orderIndex' => $order]);
+                self::assertSame(201, $res->getStatusCode(), (string) $res->getContent());
+            }
+            $conn = $this->em->getConnection();
+            self::assertSame(3, (int) $conn->fetchOne('SELECT COUNT(*) FROM mission_intervention WHERE mission_id = ?', [$mission->getId()]));
+
+            // Still ONE engagement: interventions are not missions, they never block anything.
+            $fresh = $this->freshMission($mission->getId());
+            $engagements = static::getContainer()->get(\App\Service\Availability\InstrumentistCommitmentReader::class)
+                ->overlappingMissions([$this->em->find(User::class, $x->getId())], $fresh->getStartAt(), $fresh->getEndAt());
+            self::assertSame([$mission->getId()], array_map(static fn (Mission $m) => $m->getId(), $engagements));
+            self::assertSame(0, $this->conflictAlertsOn($mission->getId()));
+            self::assertSame(MissionStatus::ASSIGNED, $fresh->getStatus());
+            self::assertSame($x->getId(), $fresh->getInstrumentist()?->getId());
+
+            // Her next (non-overlapping) mission is assignable as usual.
+            $next = $this->mission($siteA, $this->makeUser('ROLE_SURGEON'), null, MissionStatus::OPEN, $day, '08:00', '12:00');
+            $this->postDeploy()->assign($this->freshMission($next->getId()), $this->em->find(User::class, $manager->getId()), $x->getId());
+            self::assertSame($x->getId(), $this->freshMission($next->getId())->getInstrumentist()?->getId());
+        } finally {
+            $conn = $this->em->getConnection();
+            $conn->executeStatement('DELETE FROM material_line WHERE mission_id = ?', [$mission->getId()]);
+            $conn->executeStatement('DELETE FROM mission_intervention WHERE mission_id = ?', [$mission->getId()]);
+            $conn->executeStatement('DELETE FROM intervention_type WHERE id = ?', [$type->getId()]);
+            $conn->executeStatement('DELETE FROM firm WHERE id = ?', [$firm->getId()]);
+        }
+    }
 }
