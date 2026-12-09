@@ -344,3 +344,20 @@ Sélecteurs conformes ; 0 engagement futur devenu non conforme ; claim Basilique
 avec alerte ; retrait d'affiliation : 12 alertes, 0 annulation ; génération de janvier 2027 avec
 `RecurrenceExpander` : 56 missions, 0 rejet pour conflit (transaction annulée, rien écrit en
 production).
+
+### 10.7 Arbitrages définitifs et compléments (2026-12-09) — D-196 Révision 2
+- Dérogation « double salle » supprimée ; la génération et l'éditeur refusent les chevauchements
+  d'une même personne dans un même lot, tous sites, groupes et versions confondus.
+- Plusieurs interventions encodées dans une même mission ne sont pas des missions simultanées :
+  elles ne constituent pas des engagements et fonctionnent comme avant (test dédié).
+- Exceptions conservées, signalées et tracées : activité réellement prestée, corrections
+  historiques, engagements conservés lors d'un retrait d'affiliation.
+- Correction administrative d'une mission **terminée** vers une personne non affiliée : proposée
+  par le serveur (`allowedActions: ["ASSIGN_ADMINISTRATIVE_CORRECTION"]`), affichée comme
+  exceptionnelle, réservée aux managers (Voters), tracée (`administrativeCorrection` dans
+  l'audit) ; jamais pour une mission future.
+- Interblocage (lot qui verrouille une seconde personne en chemin) : la victime répond 409
+  explicite, aucune écriture partielle, aucun message émis, relance réussie (test réel à deux
+  processus) ; l'erreur « SAVEPOINT does not exist » ne masque plus l'interblocage.
+- Sites : Delta configuré ; Basilique à configurer par les managers avant activation ; Cavell
+  avant sa première activité ; Braine non bloquant ; aucune affiliation automatique.
