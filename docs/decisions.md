@@ -17834,3 +17834,73 @@ le brouillon : la revalidation préexistante hors verrou (réponse rapide avant 
 la revalidation sous verrou ajoutée par D-196 (≈ 3,6 s chacune pour 276 missions en local). La
 première pourrait être supprimée ou réduite à un contrôle rapide, la seconde étant celle qui fait
 foi ; à mesurer en production avant de décider.
+
+### Révision 3 (2026-12-09) — D-156 multi-salles : exception métier encadrée, jamais implicite
+
+**Constat (recette navigateur du 2026-12-09).** L'exemption D-156 restait **automatique** dans
+l'éligibilité : il suffisait que deux missions aient le même instrumentiste, le même chirurgien,
+le même site, le même jour (BLOC) pour que leur chevauchement ne soit jamais un conflit — sur
+l'affectation manager, la prise, la réaffectation, l'attribution directe, les changements
+d'horaire, l'ajout après déploiement, les sélecteurs et les alertes. Le rapport précédent (« deux
+lignes d'un même lot ne peuvent plus donner deux missions qui se chevauchent ») était inexact pour
+ce cas : les lignes multi-salles d'un même chirurgien passaient (comme prévu par D-156) et
+pouvaient être publiées après confirmation, mais aussi rejointes **sans** confirmation après
+publication.
+
+**Décision (utilisateur, 2026-12-09).** D-156 reste une **exception métier légitime, distincte de
+D-091** (dont la dérogation manuelle reste supprimée). Elle ne s'applique que si **toutes** ces
+conditions sont réunies : même instrumentiste, même chirurgien, même site, même journée ;
+prestation multi-salles **explicitement identifiée** ; **confirmation explicite** du manager. La
+réunion des critères ne suffit jamais. Affiliation, absences, autres engagements (autre
+chirurgien, autre site, préaffectation acceptée via `InstrumentistCommitmentSource`) restent
+bloquants.
+
+**Mise en œuvre — `App\Service\Prestation\MultiRoomExemption`, seul arbitre.** Un chevauchement
+qui remplit les critères D-156 (`PrestationGrouping::isMultiRoomSlot()` /
+`isMultiRoomLockedSlot()`) n'est toléré que dans l'un de ces trois cas :
+1. **groupe brouillon en cours d'identification** — les deux missions sont `DRAFT` d'une **même**
+   version : la génération ou l'éditeur constituent le groupe, et `deploy()` refuse la version
+   tant que le manager ne l'a pas confirmé (`MultiRoomConfirmationService`, empreinte) — « non
+   publiables simultanément sans confirmation » ;
+2. **groupe confirmé** — une `PlanningMultiRoomConfirmation` (source `MANAGER_CONFIRMED` ou
+   `EXPLICIT_ASSIGNMENT`, celle-ci étant l'affectation faite par le manager lui-même dans
+   l'éditeur, D-156) liste **les deux** missions pour **cette** instrumentiste ; le groupe reste
+   une prestation après publication ;
+3. **prestation passée** — les deux missions sont terminées : l'historique est conservé tel quel
+   (aucune alerte nouvelle, aucune correction administrative bloquée).
+Partout ailleurs, c'est un conflit ordinaire. Appliqué par `MissionEligibilityService` (prise,
+affectation, réaffectation, attribution directe, offre, sollicitation du pool, sélecteurs,
+roster de l'éditeur, revue d'une déclaration), `InstrumentistEngagementGuard` (lecture sous
+verrou, registre de lot, tolérances de changement d'horaire), `PlanningConflictDetectionService`
+(revalidation au déploiement, alertes) et l'aperçu du générateur (une ligne nouvelle ne rejoint
+qu'un brouillon, jamais une mission publiée).
+
+**Persistance : aucune migration.** L'identification explicite et la confirmation sont déjà
+persistées côté serveur depuis D-156 : table `planning_multi_room_confirmation` (version,
+empreinte du groupe, instrumentiste, date, `mission_ids`, source, `confirmed_by`, `confirmed_at`).
+C'est cette ligne — jamais le frontend — qui fonde l'exception après publication (requête
+`JSON_CONTAINS(mission_ids, …)`, exécutée seulement quand un chevauchement remplit les critères).
+Repli D-187 : aucun schéma ni valeur nouvelle ; l'ancien code rétablirait l'exemption implicite.
+
+**Facturation et statistiques inchangées.** `PrestationGrouping` / `WorkedPresenceService`
+regroupent toujours ce qui a été réellement presté (une présence, une rémunération par mission
+— D-186) : la règle ci-dessus ne décide que de qui peut être engagé, jamais de la facturation.
+Non-régression : `PrestationMultiRoomFunctionalTest`, `PrestationSingleEncodingFunctionalTest`,
+`ManagerInstrumentistHoursMultiRoomTest`, statistiques et calculs financiers.
+
+**Messages exacts.** `InstrumentistIneligibleException` porte l'engagement en conflit
+(`error.conflict` : chirurgien, site, horaires) et, en Mode Modification, la ligne refusée
+(`error.line`) ; son message les nomme (« Ligne du 17/12/2026 07:45–13:00 (Dr X) : … — déjà
+engagée avec le Dr Y à Delta le 17/12 de 13:00 à 18:00 »). L'éditeur marque la ligne refusée
+comme conflit et la sélectionne ; « Changer d'instrumentiste » affiche le motif exact ;
+« Attribuer directement » avertit avant d'attribuer une correction administrative.
+
+**Tests.** `PlanningMultiRoomConfirmationTest` : groupe confirmé autorisé et toujours prestation
+après publication ; sans confirmation, déploiement refusé ; une 4e salle ajoutée après
+publication refusée ; autre chirurgien refusé ; même chirurgien sur un autre site refusé ; non
+affilié et absent jamais affectés ; autre prestation refusée ; préaffectation acceptée (point
+d'extension) jamais couverte ; prestation passée non confirmée conservée (et regroupée pour la
+facturation). `InstrumentistScheduleConcurrencyTest` : déploiement d'un groupe confirmé sous
+verrou pendant un engagement concurrent (attente 409, rien d'activé), refus d'un chevauchement
+avec un autre chirurgien, puis déploiement réussi. `PrestationMultiRoomFunctionalTest` et
+`MissionEligibilityServiceFindEligibleTest` adaptés (plus d'exemption implicite).

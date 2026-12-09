@@ -390,6 +390,13 @@ Retourne le journal chronologique (DESC) des `AuditEvent` liés à une mission d
 > d'interblocage détecté par MySQL, D-196 Révision 1). Un interblocage survenu pendant
 > l'écriture elle-même répond `409 CONCURRENT_MODIFICATION` « … rien n'a été enregistré.
 > Réessayez. » (D-196 Révision 2) — jamais une 500.
+> **D-196 Révision 3 (2026-12-09)** — le `409 INSTRUMENTIST_INCOMPATIBLE` porte, pour un
+> `SCHEDULE_CONFLICT`, `error.conflict` (`missionId`, `surgeonName`, `siteName`, `startAt`,
+> `endAt`, `missionStatus`, `source`) et, pour `apply-modifications`, `error.line`
+> (`existingMissionId`, `date`, `startTime`, `endTime`, `surgeonId`, …) : la ligne refusée ;
+> `error.message` les nomme. Une prestation multi-salles D-156 n'exempte un chevauchement que
+> si elle est un groupe brouillon d'une même version (confirmation exigée au déploiement), un
+> groupe confirmé par le manager ou une prestation passée — jamais sur les seuls critères.
 > **D-196 Révision 1 (2026-12-08)** — `SCHEDULE_CONFLICT` bloque aussi en Mode Modification
 > (`apply-modifications`, `policy=PLANNING_MODIFICATION`) : aucun parcours ne crée ni ne
 > déplace un engagement futur sur un créneau occupé. Seul `updateSchedule()` d'un engagement

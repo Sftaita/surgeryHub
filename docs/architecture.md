@@ -4640,5 +4640,10 @@ Mission B (07:45–18:00) ─┴─ PrestationGrouping ──┤
   Les messages et notifications sont émis après validation : un lot annulé n'en émet aucun.
 - **Interventions** — plusieurs interventions d'une même mission ne sont pas des engagements
   (seules les missions le sont, `InstrumentistCommitmentReader`).
+- **Multi-salles D-156 (Révision 3)** — `App\Service\Prestation\MultiRoomExemption` est le
+  seul arbitre : les critères (même instrumentiste, chirurgien, site, jour, BLOC) ne tolèrent
+  un chevauchement que pour un groupe brouillon d'une même version (confirmation exigée au
+  déploiement), un groupe confirmé (`planning_multi_room_confirmation` listant les deux
+  missions pour cette personne) ou une prestation passée. Facturation / présences inchangées.
 - **Piste de performance** — double revalidation au déploiement (hors verrou puis sous
   verrou) : la première est une candidate à la suppression, à décider sur mesures de production.
