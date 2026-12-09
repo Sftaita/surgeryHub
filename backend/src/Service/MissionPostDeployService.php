@@ -917,7 +917,7 @@ class MissionPostDeployService
             'actorName'                => $this->displayName($actor),
         ];
 
-        $this->audit->record($mission, $actor, AuditEventType::MISSION_REASSIGNED_POST_DEPLOY, $payload);
+        $this->audit->record($mission, $actor, AuditEventType::MISSION_REASSIGNED_POST_DEPLOY, $payload + $this->administrativeCorrectionTrace($mission, $newInstrumentist));
         // D-177 — a pending room take-over priority is answered by this assignment (ACCEPTED
         // if it went to its recipient, SUPERSEDED otherwise).
         $this->priorities?->closeActiveRequests($mission, $actor);
@@ -1034,7 +1034,7 @@ class MissionPostDeployService
         $this->audit->record($mission, $actor, AuditEventType::MISSION_REASSIGNED_POST_DEPLOY, $payload + array_filter([
             'missionStatus'   => $mission->getStatus()->value,
             'internalComment' => self::cleanComment($internalComment),
-        ], static fn ($v) => $v !== null));
+        ], static fn ($v) => $v !== null) + $this->administrativeCorrectionTrace($mission, $newInstrumentist));
         // D-177 — a pending room take-over priority is answered by this assignment (ACCEPTED
         // if it went to its recipient, SUPERSEDED otherwise).
         $this->priorities?->closeActiveRequests($mission, $actor);
@@ -1522,6 +1522,24 @@ class MissionPostDeployService
      * locked (InstrumentistScheduleLock) and her engagements are re-read under that lock
      * before the write — never a pre-check followed by an independent write.
      */
+    /**
+     * D-196 (B01-1, 2026-12-09) — an affectation of a NON-affiliated person is only ever accepted
+     * as the administrative correction of a mission already over (the guard refuses it on any
+     * future slot). It is traced as such in the audit, never silent.
+     *
+     * @return array<string, mixed>
+     */
+    private function administrativeCorrectionTrace(Mission $mission, User $instrumentist): array
+    {
+        $site = $mission->getSite();
+        if ($site === null || !MissionEligibilityService::isOver($mission, Clock::get()->now())
+            || $this->eligibilityService->hasSiteMembership($instrumentist, $site)) {
+            return [];
+        }
+
+        return ['administrativeCorrection' => ['kind' => 'PAST_MISSION_NOT_AFFILIATED', 'siteId' => $site->getId()]];
+    }
+
     private function guardEligibility(Mission $mission, User $candidate, EligibilityEnforcementPolicy $policy): void
     {
         if (!$this->em->getConnection()->isTransactionActive()) {

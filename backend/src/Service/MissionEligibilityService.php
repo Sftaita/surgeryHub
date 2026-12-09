@@ -53,6 +53,10 @@ use Symfony\Component\Clock\Clock;
  */
 class MissionEligibilityService
 {
+    /** D-196 — what the manager may do with a candidate in this context (serializeCandidate()). */
+    public const CANDIDATE_ACTION_ASSIGN = 'ASSIGN';
+    public const CANDIDATE_ACTION_ADMINISTRATIVE_CORRECTION = 'ASSIGN_ADMINISTRATIVE_CORRECTION';
+
     /** D-196 — picker groups (serializeCandidate()). */
     public const PICKER_GROUP_AVAILABLE = 'AVAILABLE';
     public const PICKER_GROUP_AFFILIATED_UNAVAILABLE = 'AFFILIATED_UNAVAILABLE';
@@ -793,7 +797,7 @@ class MissionEligibilityService
                 }
             }
 
-            $results[] = new EligibilityResult($candidate, array_values(array_unique($reasons, SORT_REGULAR)), $matchedAbsence, $matchedConflict, null, isset($memberIds[$uid]));
+            $results[] = new EligibilityResult($candidate, array_values(array_unique($reasons, SORT_REGULAR)), $matchedAbsence, $matchedConflict, null, isset($memberIds[$uid]), $missionOver);
         }
 
         return $results;
@@ -955,7 +959,7 @@ class MissionEligibilityService
                 $reasons[] = $commitment->reason;
             }
 
-            $results[] = new EligibilityResult($candidate, array_values(array_unique($reasons, SORT_REGULAR)), $matchedAbsence, $matchedConflict, $proposedConflict, $site !== null ? isset($membershipUserIds[$uid]) : null);
+            $results[] = new EligibilityResult($candidate, array_values(array_unique($reasons, SORT_REGULAR)), $matchedAbsence, $matchedConflict, $proposedConflict, $site !== null ? isset($membershipUserIds[$uid]) : null, $endAt <= Clock::get()->now());
         }
 
         return $results;
@@ -1048,7 +1052,13 @@ class MissionEligibilityService
      * and never recomputed by the frontend:
      *   - AVAILABLE — affiliated (or no site) and selectable under $policy;
      *   - AFFILIATED_UNAVAILABLE — affiliated (or no site) but not selectable (greyed, reasons);
-     *   - NOT_AFFILIATED — not affiliated to the site: hidden by default, never selectable.
+     *   - NOT_AFFILIATED — not affiliated to the site: hidden by default, not selectable —
+     *     except for the ADMINISTRATIVE CORRECTION of a slot already over (B01-1, 2026-12-09):
+     *     the server accepts a non-affiliated person on a past mission really performed, so
+     *     the picker may offer her, flagged as exceptional.
+     * `allowedActions` (2026-12-09) — what the manager may do with this candidate here:
+     * ['ASSIGN'], ['ASSIGN_ADMINISTRATIVE_CORRECTION'] (past slot, not affiliated) or []. The
+     * frontend shows and enables strictly from it; a future slot never gets the correction.
      */
     public function serializeCandidate(EligibilityResult $result, EligibilityEnforcementPolicy $policy): array
     {
@@ -1072,12 +1082,19 @@ class MissionEligibilityService
         )?->toArray();
 
         $selectable = $result->selectableUnder($policy);
+        $allowedActions = [];
         if ($result->affiliated === false) {
-            // Never selectable, even on a mission already over (no NO_SITE_MEMBERSHIP reported then).
-            $selectable = false;
             $pickerGroup = self::PICKER_GROUP_NOT_AFFILIATED;
+            // Only the administrative correction of a slot already over (B01-1); never a future one.
+            $selectable = $selectable && $result->slotOver === true;
+            if ($selectable) {
+                $allowedActions[] = self::CANDIDATE_ACTION_ADMINISTRATIVE_CORRECTION;
+            }
         } else {
             $pickerGroup = $selectable ? self::PICKER_GROUP_AVAILABLE : self::PICKER_GROUP_AFFILIATED_UNAVAILABLE;
+            if ($selectable) {
+                $allowedActions[] = self::CANDIDATE_ACTION_ASSIGN;
+            }
         }
 
         return [
@@ -1088,6 +1105,7 @@ class MissionEligibilityService
             'selectable'     => $selectable,
             'affiliated'     => $result->affiliated,
             'pickerGroup'    => $pickerGroup,
+            'allowedActions' => $allowedActions,
             'reasons'        => array_map(static fn (EligibilityReason $r) => $r->value, $result->reasons),
             'unavailability' => $unavailability,
             'conflict'       => $conflict,

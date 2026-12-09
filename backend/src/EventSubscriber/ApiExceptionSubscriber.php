@@ -93,7 +93,13 @@ final class ApiExceptionSubscriber implements EventSubscriberInterface
         $extra = [];
         $headers = [];
 
-        if ($e instanceof UniqueConstraintViolationException) {
+        if ($e instanceof \Doctrine\DBAL\Exception\DeadlockException || $e instanceof \Doctrine\DBAL\Exception\LockWaitTimeoutException) {
+            // D-196 — a concurrent operation interrupted this one: MySQL rolled the whole
+            // transaction back, nothing was written; the operation can simply be retried.
+            $status = 409;
+            $code = 'CONCURRENT_MODIFICATION';
+            $message = "Une autre opération modifiait les mêmes données au même moment : rien n'a été enregistré. Réessayez.";
+        } elseif ($e instanceof UniqueConstraintViolationException) {
             $status = 409;
             $code = 'CONFLICT';
             $message = $e->getMessage() ?: 'Conflict';

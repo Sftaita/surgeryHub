@@ -38,6 +38,9 @@ final readonly class EligibilityResult
         public ?Mission $conflictingMission = null,
         public ?ScheduleConflictDetail $conflictDetail = null,
         public ?bool $affiliated = null,
+        // D-196 (2026-12-09) — the slot is already over (endAt passed): a correction of it is
+        // administrative (B01-1). Set by the picker lists; null when unknown.
+        public ?bool $slotOver = null,
     ) {
         $this->eligible = empty($reasons);
     }
