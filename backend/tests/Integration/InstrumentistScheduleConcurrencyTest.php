@@ -587,6 +587,88 @@ PHP);
         @rmdir($dir);
     }
 
+    // ── 10. D-156 multi-room confirmation and a concurrent engagement ────────
+
+    /**
+     * D-196 Révision 3 — a DRAFT multi-room group confirmed by the manager is deployed under
+     * the instrumentist's lock: an engagement of hers being written elsewhere makes the deploy
+     * wait (409, nothing activated); once it is committed, the overlap with another surgeon's
+     * mission is a real conflict and the deploy is refused; a clean group deploys.
+     */
+    public function test_a_confirmed_multi_room_group_deploys_under_lock_and_never_covers_a_concurrent_other_engagement(): void
+    {
+        [$site, $otherSite] = [$this->site(), $this->site()];
+        $x = $this->user('ROLE_INSTRUMENTIST', $site, $otherSite);
+        $manager = $this->user('ROLE_MANAGER');
+        $start = new \DateTimeImmutable('first day of next month');
+        $version = new PlanningVersion();
+        $version->setSite($site)->setPeriodStart($start)->setPeriodEnd($start->modify('last day of this month'))
+            ->setGeneratedBy($manager)->setStatus(PlanningVersionStatus::DRAFT)->setVersionNumber(1);
+        $this->em->persist($version);
+        $this->em->flush();
+        $this->created['versions'][] = $version->getId();
+
+        $day = $start->modify('+2 days')->format('Y-m-d');
+        $tz = new \DateTimeZone('Europe/Brussels');
+        $surgeon = $this->user('ROLE_SURGEON');
+        $room = function (string $from, string $to) use ($site, $surgeon, $x, $version, $day, $tz): Mission {
+            $m = new Mission();
+            $m->setSite($site)->setSurgeon($surgeon)->setCreatedBy($surgeon)->setType(MissionType::BLOCK)
+                ->setSchedulePrecision(SchedulePrecision::EXACT)->setStatus(MissionStatus::DRAFT)->setInstrumentist($x)
+                ->setStartAt(new \DateTimeImmutable("$day $from", $tz))->setEndAt(new \DateTimeImmutable("$day $to", $tz))
+                ->setPlanningVersion($version);
+            $this->em->persist($m);
+            $this->em->flush();
+
+            return $m;
+        };
+        $journee = $room('07:45', '18:00');
+        $matin = $room('07:45', '13:00');
+        $this->em->persist(new \App\Entity\PlanningMultiRoomConfirmation(
+            $version, \App\Service\Prestation\PrestationGrouping::missionGroupFingerprint([$journee, $matin]), (int) $x->getId(),
+            new \DateTimeImmutable($day), [(int) $journee->getId(), (int) $matin->getId()],
+            \App\Entity\PlanningMultiRoomConfirmation::SOURCE_CONFIRMED, $manager,
+        ));
+        $this->em->flush();
+
+        // Elsewhere, another engagement of hers (the next day) is being written: same lock.
+        $nextDay = $start->modify('+3 days')->format('Y-m-d');
+        $holder = $this->holdClaim($this->mission($otherSite, MissionStatus::OPEN, $nextDay, '08:00', '12:00'), $x);
+
+        $deploy = fn () => self::getContainer()->get(PlanningDeploymentService::class)->deploy(
+            $version->getPeriodStart()->format('Y-m-d'), $version->getPeriodEnd()->format('Y-m-d'),
+            $site->getId(), $this->em->find(User::class, $manager->getId()), $version->getId(),
+        );
+        $this->em->getConnection()->executeStatement('SET SESSION innodb_lock_wait_timeout = ' . self::LOCK_TIMEOUT_SECONDS);
+        try {
+            $deploy();
+            self::fail('The deploy must wait for her engagement in progress.');
+        } catch (ConflictHttpException) {
+        }
+        self::assertSame('DRAFT', $this->statusOf($journee->getId())['status'], 'nothing published');
+
+        $holder->getConnection()->commit();
+        // Another surgeon's room overlapping the group, already hers (kept from before):
+        // the confirmation covers her rooms of THIS group only.
+        $elsewhere = $this->mission($otherSite, MissionStatus::ASSIGNED, $day, '14:00', '16:00', $x);
+        $this->em->clear();
+        try {
+            $deploy();
+            self::fail('Her confirmed group never covers another surgeon\'s room.');
+        } catch (\App\Exception\PlanningDraftConflictException $e) {
+            self::assertContains($journee->getId(), array_column($e->getConflicts(), 'missionId'));
+        }
+        self::assertSame('DRAFT', $this->statusOf($matin->getId())['status']);
+
+        // The other engagement is called off: the confirmed group deploys, both rooms hers.
+        $this->em->getConnection()->executeStatement("UPDATE mission SET status = 'CANCELLED' WHERE id = ?", [$elsewhere->getId()]);
+        $this->em->clear();
+        $result = $deploy();
+        self::assertSame(2, $result['missionCount']);
+        self::assertSame(['status' => 'ASSIGNED', 'instrumentist_id' => (string) $x->getId()], array_map('strval', $this->statusOf($journee->getId())));
+        self::assertSame(['status' => 'ASSIGNED', 'instrumentist_id' => (string) $x->getId()], array_map('strval', $this->statusOf($matin->getId())));
+    }
+
     // ── 5. the lock itself ───────────────────────────────────────────────────
 
     public function test_the_schedule_lock_refuses_outside_a_transaction(): void

@@ -419,7 +419,14 @@ final class PrestationMultiRoomFunctionalTest extends WebTestCase
     }
 
     #[WithoutErrorHandler]
-    public function test_a_manual_mission_joins_a_generated_one_in_the_same_prestation(): void
+    /**
+     * D-196 Révision 3 — the D-156 criteria alone (same instrumentist, surgeon, site, day) no
+     * longer let a published mission be joined outside the D-156 workflow (draft group +
+     * manager confirmation): a manual direct assignment over the generated mission is a
+     * schedule conflict, refused; nothing is created. (Prestations formed inside the workflow,
+     * and past ones, keep their grouping — other tests of this class.)
+     */
+    public function test_a_manual_mission_can_no_longer_join_a_published_one_without_the_d156_workflow(): void
     {
         // Generated mission (Planning V2, next month's Mondays) + a manual one beside it.
         $this->makeMondayPost($this->deltour, $this->site, $this->sophie);
@@ -437,13 +444,12 @@ final class PrestationMultiRoomFunctionalTest extends WebTestCase
             'startAt' => $this->at($monday, '08:00'), 'endAt' => $this->at($monday, '17:00'),
             'surgeonUserId' => $this->deltour->getId(), 'dispatchMode' => 'DIRECT', 'dispatchInstrumentistId' => $this->sophie->getId(),
         ]);
-        self::assertSame(201, $res->getStatusCode(), (string) $res->getContent());
-        $manual = (int) $this->body($res)['id'];
-
-        $view = $this->body($this->api($this->client, $this->managerToken, 'GET', "/api/missions/{$manual}/prestation"));
-        $expected = [$generated, $manual];
-        sort($expected);
-        self::assertSame($expected, $view['missionIds'], 'Same rule whatever the origin of the mission');
+        self::assertSame(409, $res->getStatusCode(), (string) $res->getContent());
+        self::assertStringContainsString('SCHEDULE_CONFLICT', (string) $res->getContent());
+        self::assertSame(0, (int) $this->em->getConnection()->fetchOne(
+            'SELECT COUNT(*) FROM mission WHERE surgeon_id = ? AND DATE(start_at) = ? AND id <> ?',
+            [$this->deltour->getId(), $monday->format('Y-m-d'), $generated],
+        ), 'nothing created');
     }
 
     #[WithoutErrorHandler]

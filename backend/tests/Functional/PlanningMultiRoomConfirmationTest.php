@@ -3,12 +3,14 @@
 namespace App\Tests\Functional;
 
 use App\Entity\Hospital;
+use App\Entity\Mission;
 use App\Entity\PlanningMultiRoomConfirmation;
 use App\Entity\PlanningVersion;
 use App\Entity\RecurrenceRule;
 use App\Entity\ShiftPeriodConfig;
 use App\Entity\SurgeonSchedulePost;
 use App\Entity\User;
+use App\Enum\MissionStatus;
 use App\Enum\MissionType;
 use App\Enum\RecurrenceFrequency;
 use App\Enum\ShiftPeriod;
@@ -312,6 +314,184 @@ final class PlanningMultiRoomConfirmationTest extends WebTestCase
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
+
+    // ── D-196 Révision 3 (2026-12-09) — D-156 only inside its workflow ──────────
+
+    /** Generates, confirms every Wednesday and deploys; returns the first Wednesday's mission ids. */
+    private function confirmedAndDeployed(): array
+    {
+        $this->wednesdayPosts($this->sophie, $this->sophie, $this->sophie);
+        $versionId = $this->generate();
+        $this->patch($versionId, $this->confirm($this->reopen($versionId), $this->wednesdays()));
+        $dep = $this->deploy($versionId);
+        self::assertSame(200, $dep->getStatusCode(), (string) $dep->getContent());
+
+        return $this->deltourMissionIds($this->wednesdays()[0]);
+    }
+
+    private function eligibilityOf(int $missionId, User $who): array
+    {
+        $this->em->clear();
+        $result = static::getContainer()->get(\App\Service\MissionEligibilityService::class)
+            ->evaluateForReassignment($this->em->find(Mission::class, $missionId), $this->em->find(User::class, $who->getId()));
+
+        return array_map(static fn ($r) => $r->value, $result->reasons);
+    }
+
+    #[WithoutErrorHandler]
+    public function test_a_confirmed_group_stays_one_prestation_after_publication_but_nothing_joins_it_implicitly(): void
+    {
+        $ids = $this->confirmedAndDeployed();
+        self::assertCount(3, $ids);
+        // Confirmed together: her other rooms of the group are not conflicts.
+        self::assertSame([], $this->eligibilityOf($ids[0], $this->sophie));
+
+        // A 4th simultaneous room of the same surgeon, same site, same day, added after
+        // publication: same D-156 criteria, but outside the confirmed group → refused.
+        $this->em->clear();
+        $day = $this->wednesdays()[0];
+        $tz = new \DateTimeZone('Europe/Brussels');
+        try {
+            static::getContainer()->get(\App\Service\MissionPostDeployService::class)->createPostDeploy(
+                null, $this->em->find(User::class, $this->fx['users'][0]), $this->em->find(Hospital::class, $this->site->getId()),
+                $this->em->find(User::class, $this->deltour->getId()), $this->em->find(User::class, $this->sophie->getId()), MissionType::BLOCK,
+                new \DateTimeImmutable("$day 09:00", $tz), new \DateTimeImmutable("$day 12:00", $tz), false,
+            );
+            self::fail('No implicit multi-room exemption after publication.');
+        } catch (\App\Exception\InstrumentistIneligibleException $e) {
+            self::assertSame(['SCHEDULE_CONFLICT'], array_map(static fn ($r) => $r->value, $e->getReasons()));
+        }
+        self::assertCount(3, $this->deltourMissionIds($day));
+    }
+
+    #[WithoutErrorHandler]
+    public function test_a_conflict_with_another_prestation_is_refused_even_for_a_confirmed_group_member(): void
+    {
+        $ids = $this->confirmedAndDeployed();
+        $day = $this->wednesdays()[0];
+        $tz = new \DateTimeZone('Europe/Brussels');
+        $other = $this->makeUser('ROLE_SURGEON', 'Yorick', 'Berger');
+        $m = new Mission();
+        $m->setSite($this->ref($this->site))->setSurgeon($this->ref($other))->setCreatedBy($this->ref($other))
+            ->setType(MissionType::BLOCK)->setSchedulePrecision(\App\Enum\SchedulePrecision::EXACT)->setStatus(MissionStatus::OPEN)
+            ->setStartAt(new \DateTimeImmutable("$day 10:00", $tz))->setEndAt(new \DateTimeImmutable("$day 12:00", $tz));
+        $this->em->persist($m);
+        $this->em->flush();
+
+        // Another surgeon's room (another prestation): a real conflict for her.
+        self::assertContains('SCHEDULE_CONFLICT', $this->eligibilityOf((int) $m->getId(), $this->sophie));
+        $this->em->clear();
+        try {
+            static::getContainer()->get(\App\Service\MissionPostDeployService::class)->assign(
+                $this->em->find(Mission::class, $m->getId()), $this->em->find(User::class, $this->fx['users'][0]), $this->sophie->getId(), false,
+            );
+            self::fail('Another prestation overlapping her confirmed group must be refused.');
+        } catch (\App\Exception\InstrumentistIneligibleException $e) {
+            self::assertSame(['SCHEDULE_CONFLICT'], array_map(static fn ($r) => $r->value, $e->getReasons()));
+        }
+        self::assertSame([], $this->eligibilityOf($ids[1], $this->sophie), 'her own group stays legitimate');
+    }
+
+    #[WithoutErrorHandler]
+    public function test_the_same_surgeon_on_another_site_is_a_conflict_never_a_multi_room_group(): void
+    {
+        $otherSite = $this->makeSite();
+        $membership = new \App\Entity\SiteMembership();
+        $membership->setUser($this->ref($this->sophie))->setSite($this->ref($otherSite))->setSiteRole('INSTRUMENTIST');
+        $this->em->persist($membership);
+        $this->em->flush();
+        $day = $this->wednesdays()[0];
+        $tz = new \DateTimeZone('Europe/Brussels');
+        $m = new Mission();
+        $m->setSite($this->ref($otherSite))->setSurgeon($this->ref($this->deltour))->setCreatedBy($this->ref($this->deltour))
+            ->setInstrumentist($this->ref($this->sophie))->setType(MissionType::BLOCK)->setSchedulePrecision(\App\Enum\SchedulePrecision::EXACT)
+            ->setStatus(MissionStatus::ASSIGNED)
+            ->setStartAt(new \DateTimeImmutable("$day 07:45", $tz))->setEndAt(new \DateTimeImmutable("$day 13:00", $tz));
+        $this->em->persist($m);
+        $this->em->flush();
+
+        $this->post($this->deltour, $this->sophie, ShiftPeriod::JOURNEE);
+        $gen = $this->api($this->client, $this->token, 'POST', '/api/planning/v2/generate', $this->target());
+        self::assertSame(200, $gen->getStatusCode(), (string) $gen->getContent());
+        $rejected = array_values(array_filter($this->body($gen)['rejectedAssignments'], static fn (array $r) => $r['date'] === $day));
+        self::assertCount(1, $rejected);
+        self::assertSame(['SCHEDULE_CONFLICT'], $rejected[0]['reasons']);
+    }
+
+    #[WithoutErrorHandler]
+    public function test_a_non_affiliated_or_absent_instrumentist_never_forms_a_multi_room_group(): void
+    {
+        $outsider = $this->makeUser('ROLE_INSTRUMENTIST', 'Nora', 'Externe'); // no affiliation
+        $this->post($this->deltour, $outsider, ShiftPeriod::JOURNEE);
+        $this->post($this->deltour, $outsider, ShiftPeriod::MATIN);
+        $first = $this->wednesdays()[0];
+        $this->makeAbsence($this->sophie, new \DateTimeImmutable($first));
+        $this->post($this->deltour, $this->sophie, ShiftPeriod::APRES_MIDI);
+
+        $gen = $this->api($this->client, $this->token, 'POST', '/api/planning/v2/generate', $this->target());
+        self::assertSame(200, $gen->getStatusCode(), (string) $gen->getContent());
+        $byPerson = [];
+        foreach ($this->body($gen)['rejectedAssignments'] as $r) {
+            if ($r['date'] === $first) {
+                $byPerson[$r['requestedInstrumentistId']][] = $r['reasons'];
+            }
+        }
+        self::assertSame([['NO_SITE_MEMBERSHIP'], ['NO_SITE_MEMBERSHIP']], $byPerson[$outsider->getId()] ?? []);
+        // Absent that day: the generation never proposes her (the line stays uncovered).
+        self::assertSame(0, (int) $this->em->getConnection()->fetchOne(
+            'SELECT COUNT(*) FROM mission WHERE surgeon_id = ? AND instrumentist_id = ? AND DATE(start_at) = ?',
+            [$this->deltour->getId(), $this->sophie->getId(), $first],
+        ));
+        self::assertSame(0, (int) $this->em->getConnection()->fetchOne(
+            'SELECT COUNT(*) FROM mission WHERE surgeon_id = ? AND instrumentist_id = ?',
+            [$this->deltour->getId(), $outsider->getId()],
+        ));
+    }
+
+    public function test_an_accepted_pre_assignment_is_never_covered_by_a_multi_room_group(): void
+    {
+        $ids = $this->confirmedAndDeployed();
+        $this->em->clear();
+        $mission = $this->em->find(Mission::class, $ids[0]);
+        // A future accepted pre-assignment (extension point InstrumentistCommitmentSource).
+        $source = new class ((int) $this->sophie->getId(), $mission->getStartAt(), $mission->getEndAt()) implements \App\Service\Availability\InstrumentistCommitmentSource {
+            public function __construct(private int $who, private \DateTimeImmutable $start, private \DateTimeImmutable $end) {}
+            public function commitmentsOverlapping(array $instrumentistIds, \DateTimeImmutable $startAt, \DateTimeImmutable $endAt, bool $locking): array
+            {
+                return in_array($this->who, $instrumentistIds, true)
+                    ? [new \App\Service\Availability\InstrumentistCommitment($this->who, $this->start, $this->end, \App\Enum\EligibilityReason::SCHEDULE_CONFLICT, 'PRE_ASSIGNMENT', 1)]
+                    : [];
+            }
+        };
+        $service = new \App\Service\MissionEligibilityService($this->em, new \App\Service\Availability\InstrumentistCommitmentReader($this->em, [$source]));
+        $reasons = array_map(static fn ($r) => $r->value, $service->evaluateForReassignment($mission, $this->em->find(User::class, $this->sophie->getId()))->reasons);
+        self::assertSame(['SCHEDULE_CONFLICT'], $reasons, 'the confirmed group exempts her rooms, never another engagement');
+    }
+
+    public function test_a_past_unconfirmed_multi_room_prestation_is_preserved_as_it_is(): void
+    {
+        $day = new \DateTimeImmutable('-7 days');
+        $tz = new \DateTimeZone('Europe/Brussels');
+        $make = function (string $from, string $to) use ($day, $tz): Mission {
+            $m = new Mission();
+            $m->setSite($this->ref($this->site))->setSurgeon($this->ref($this->deltour))->setCreatedBy($this->ref($this->deltour))
+                ->setInstrumentist($this->ref($this->sophie))->setType(MissionType::BLOCK)->setSchedulePrecision(\App\Enum\SchedulePrecision::EXACT)
+                ->setStatus(MissionStatus::VALIDATED)
+                ->setStartAt(new \DateTimeImmutable($day->format('Y-m-d') . " $from", $tz))->setEndAt(new \DateTimeImmutable($day->format('Y-m-d') . " $to", $tz));
+            $this->em->persist($m);
+            $this->em->flush();
+
+            return $m;
+        };
+        $a = $make('07:45', '18:00');
+        $b = $make('07:45', '13:00');
+
+        self::assertSame([], $this->eligibilityOf((int) $a->getId(), $this->sophie), 'historical prestation: never a conflict');
+        $view = $this->body($this->api($this->client, $this->token, 'GET', "/api/missions/{$a->getId()}/prestation"));
+        $expected = [(int) $a->getId(), (int) $b->getId()];
+        sort($expected);
+        self::assertSame($expected, $view['missionIds'], 'billing grouping unchanged');
+    }
 
     private function assignOn(array $lines, string $day, string $endTime, ?User $instrumentist, ?string $startTime = null): array
     {

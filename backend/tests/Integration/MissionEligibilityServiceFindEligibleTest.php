@@ -248,8 +248,12 @@ final class MissionEligibilityServiceFindEligibleTest extends KernelTestCase
         self::assertNotContains($candidate->getId(), $ids);
     }
 
-    /** D-156 — same surgeon, same site, BLOC, same day: a second room of the same prestation, never a conflict. */
-    public function test_same_surgeon_same_site_overlap_is_a_double_room_not_a_conflict(): void
+    /**
+     * D-196 Révision 3 — same surgeon, same site, BLOC, same day is NOT enough: outside the
+     * D-156 workflow (confirmed multi-room group) the overlap is an ordinary conflict, and the
+     * person is not solicited for the OPEN mission.
+     */
+    public function test_same_surgeon_same_site_overlap_without_a_confirmed_group_is_a_conflict(): void
     {
         $site      = $this->makeSite();
         $surgeon   = $this->makeSurgeon();
@@ -261,7 +265,7 @@ final class MissionEligibilityServiceFindEligibleTest extends KernelTestCase
         $result = $this->service()->findEligibleByMission([$mission]);
 
         $ids = array_map(fn (User $u) => $u->getId(), $result[$mission->getId()]);
-        self::assertContains($candidate->getId(), $ids);
+        self::assertNotContains($candidate->getId(), $ids);
     }
 
     public function test_multiple_eligible_candidates_are_all_returned(): void
