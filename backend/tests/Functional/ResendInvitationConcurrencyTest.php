@@ -167,7 +167,10 @@ final class ResendInvitationConcurrencyTest extends WebTestCase
         //    row-level lock on this user (SELECT ... FOR UPDATE), not just an
         //    application-level check-then-act that a second request could race past.
         $client->request('POST', "/api/admin/users/{$target->getId()}/resend-invitation", server: $this->auth($token));
-        self::assertGreaterThanOrEqual(500, $client->getResponse()->getStatusCode(), 'The request must fail due to lock contention while the rival transaction holds the row: ' . $client->getResponse()->getContent());
+        // D-196 (2026-12-09) — a lock wait timeout now answers an explicit, retryable
+        // 409 CONCURRENT_MODIFICATION (it was an opaque 500).
+        self::assertSame(409, $client->getResponse()->getStatusCode(), 'The request must fail due to lock contention while the rival transaction holds the row: ' . $client->getResponse()->getContent());
+        self::assertStringContainsString('CONCURRENT_MODIFICATION', (string) $client->getResponse()->getContent());
 
         // 4. Nothing changed while blocked — the rival never committed anything, and the
         //    app's own transaction never got far enough to persist either.
