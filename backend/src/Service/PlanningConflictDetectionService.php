@@ -4,6 +4,7 @@ namespace App\Service;
 
 use App\Service\Availability\InstrumentistCommitmentReader;
 use App\Service\Prestation\PrestationGrouping;
+use App\Service\Prestation\MultiRoomExemption;
 
 use App\Entity\Hospital;
 use App\Entity\Mission;
@@ -76,7 +77,13 @@ class PlanningConflictDetectionService
         private readonly UserRepository $userRepository,
         private readonly MessageBusInterface $bus,
         private readonly MissionConflictWaiverService $conflictWaiver,
-    ) {}
+        // D-196 Révision 3 — D-156 overlaps are exempt only inside the D-156 workflow; always autowired.
+        ?MultiRoomExemption $multiRoom = null,
+    ) {
+        $this->multiRoom = $multiRoom ?? new MultiRoomExemption($em);
+    }
+
+    private readonly MultiRoomExemption $multiRoom;
 
     // ── Pure detection ───────────────────────────────────────────────────────
 
@@ -141,14 +148,19 @@ class PlanningConflictDetectionService
 
         return array_values(array_filter(
             $conflicts,
-            static fn (Mission $candidate) => !self::isMultiRoomOverlap($candidate, $person, $multiRoomContext, $start, $end),
+            fn (Mission $candidate) => !$this->isMultiRoomOverlap($candidate, $person, $multiRoomContext, $start, $end),
         ));
     }
 
-    /** D-156 — $existing vs the slot [$start,$end) of $context, for $person as instrumentist. */
-    private static function isMultiRoomOverlap(Mission $existing, User $person, Mission $context, \DateTimeImmutable $start, \DateTimeImmutable $end): bool
+    /**
+     * D-156 — $existing vs the slot [$start,$end) of $context, for $person as instrumentist.
+     * D-196 Révision 3 — the criteria AND the D-156 workflow (MultiRoomExemption: DRAFT group
+     * of one version awaiting confirmation, confirmed group, or past prestation).
+     */
+    private function isMultiRoomOverlap(Mission $existing, User $person, Mission $context, \DateTimeImmutable $start, \DateTimeImmutable $end): bool
     {
-        return PrestationGrouping::isMultiRoomSlot($existing, $person, $context->getSurgeon(), $context->getSite(), $context->getType(), $start, $end);
+        return PrestationGrouping::isMultiRoomSlot($existing, $person, $context->getSurgeon(), $context->getSite(), $context->getType(), $start, $end)
+            && $this->multiRoom->allows($existing, $context, $person, $end);
     }
 
     private function conflictQuery(User $person, \DateTimeImmutable $start, \DateTimeImmutable $end, ?int $excludeMissionId, ?Hospital $doubleRoomSite): QueryBuilder
@@ -262,7 +274,7 @@ class PlanningConflictDetectionService
         foreach ($pool[$personId] ?? [] as $mission) {
             // D-156 — same multi-room exception as findConflict(), for the INSTRUMENTIST role.
             if ($multiRoomContext !== null && $mission->getInstrumentist()?->getId() === $personId
-                && self::isMultiRoomOverlap($mission, $mission->getInstrumentist(), $multiRoomContext, $start, $end)) {
+                && $this->isMultiRoomOverlap($mission, $mission->getInstrumentist(), $multiRoomContext, $start, $end)) {
                 continue;
             }
             if ($excludeMissionId !== null && $mission->getId() === $excludeMissionId) {
@@ -513,7 +525,7 @@ class PlanningConflictDetectionService
 
         $type = $alert->getType();
         if ($type === PlanningAlertType::INSTRUMENTIST_CONFLICT
-            && self::isMultiRoomOverlap($other, $person, $anchor, $anchor->getStartAt(), $anchor->getEndAt())) {
+            && $this->isMultiRoomOverlap($other, $person, $anchor, $anchor->getStartAt(), $anchor->getEndAt())) {
             return sprintf('%s : les missions #%d et #%d forment une prestation multi-salles du même chirurgien (D-156).', $prefix, $anchor->getId(), $other->getId());
         }
         if (!$this->pairConflicts($anchor, $other, $person, $type) && !$this->pairConflicts($other, $anchor, $person, $type)) {

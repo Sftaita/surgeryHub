@@ -346,7 +346,9 @@ class PlanningV2GenerationController extends AbstractController
         // D-156 — the slot's mission type (a new line), so a simultaneous BLOC room of the same
         // surgeon and site is not reported as a conflict; the edited mission's own type otherwise.
         $slotType = \App\Enum\MissionType::tryFrom((string) ($params['missionType'] ?? ''));
-        $results    = $this->eligibilityService->evaluateRoster($site, $startAt, $endAt, $excludeMissionId, $surgeon, $proposedSlots, $slotType);
+        $results    = $this->eligibilityService->evaluateRoster($site, $startAt, $endAt, $excludeMissionId, $surgeon, $proposedSlots, $slotType,
+            // D-196 Révision 3 — a new line of the generation / draft editor (never Mode Modification).
+            draftLine: $excludeMissionId === null && $policy === EligibilityEnforcementPolicy::STRICT_ASSIGNMENT);
         $candidates = array_map(
             fn ($result) => $this->eligibilityService->serializeCandidate($result, $policy),
             $results,

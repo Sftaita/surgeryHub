@@ -11,6 +11,7 @@ use App\Enum\MissionType;
 use App\Exception\InstrumentistIneligibleException;
 use App\Service\MissionEligibilityService;
 use App\Service\Prestation\PrestationGrouping;
+use App\Service\Prestation\MultiRoomExemption;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Clock\Clock;
 
@@ -58,9 +59,13 @@ final class InstrumentistEngagementGuard
         private readonly MissionEligibilityService $eligibility,
         private readonly InstrumentistScheduleLock $lock,
         ?InstrumentistCommitmentReader $commitments = null,
+        ?MultiRoomExemption $multiRoom = null,
     ) {
         $this->commitments = $commitments ?? new InstrumentistCommitmentReader($em);
+        $this->multiRoom = $multiRoom ?? new MultiRoomExemption($em);
     }
+
+    private readonly MultiRoomExemption $multiRoom;
 
     /**
      * Opens a batch register (generate(), PlanningDraftService::update()): the lines written by
@@ -102,7 +107,10 @@ final class InstrumentistEngagementGuard
                 || !($other->getStartAt() < $endAt && $startAt < $other->getEndAt())) {
                 continue;
             }
-            if (!PrestationGrouping::isMultiRoomSlot($other, $candidate, $mission->getSurgeon(), $mission->getSite(), $mission->getType(), $startAt, $endAt)) {
+            // D-156 / D-196 Révision 3 — two lines of the same draft batch: a multi-room group
+            // being identified (deploy asks for its confirmation).
+            if (!(PrestationGrouping::isMultiRoomSlot($other, $candidate, $mission->getSurgeon(), $mission->getSite(), $mission->getType(), $startAt, $endAt)
+                && $this->multiRoom->allows($other, $mission, $candidate, $endAt))) {
                 return true;
             }
         }
@@ -212,7 +220,8 @@ final class InstrumentistEngagementGuard
 
         $slots = [];
         foreach ($this->commitments->lockedOverlappingMissions($id, $startAt, $endAt, [$mission->getId() ?? 0]) as $slot) {
-            if (!PrestationGrouping::isMultiRoomLockedSlot($slot, $mission->getSurgeon(), $mission->getSite(), $mission->getType(), $startAt, $endAt)) {
+            if (!(PrestationGrouping::isMultiRoomLockedSlot($slot, $mission->getSurgeon(), $mission->getSite(), $mission->getType(), $startAt, $endAt)
+                && $this->multiRoom->allows($slot, $mission, $instrumentist, $endAt))) {
                 $slots[] = $slot;
                 $conflicts[] = $slot->id;
             }

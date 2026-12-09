@@ -130,7 +130,7 @@ final class InstrumentistCommitmentReader
         $excludeMissionIds = array_values(array_filter($excludeMissionIds, static fn ($id) => $id !== null && $id > 0)) ?: [0];
 
         $rows = $this->em->getConnection()->fetchAllAssociative(
-            'SELECT id, surgeon_id, site_id, type, start_at, end_at, status FROM mission
+            'SELECT id, surgeon_id, site_id, type, start_at, end_at, status, planning_version_id FROM mission
               WHERE instrumentist_id = ? AND start_at < ? AND end_at > ? AND status IN (?) AND id NOT IN (?)
               FOR SHARE',
             [
@@ -151,6 +151,7 @@ final class InstrumentistCommitmentReader
             self::fromBusiness($row['start_at']),
             self::fromBusiness($row['end_at']),
             MissionStatus::from((string) $row['status']),
+            $row['planning_version_id'] !== null ? (int) $row['planning_version_id'] : null,
         ), is_array($rows) ? $rows : []);
     }
 

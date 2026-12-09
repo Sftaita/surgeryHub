@@ -18,6 +18,7 @@ use App\Enum\MissionStatus;
 use App\Enum\MissionType;
 use App\Service\Availability\InstrumentistCommitmentReader;
 use App\Service\Prestation\PrestationGrouping as Grouping;
+use App\Service\Prestation\MultiRoomExemption;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\ORM\EntityManagerInterface;
@@ -63,13 +64,17 @@ class MissionEligibilityService
     public const PICKER_GROUP_NOT_AFFILIATED = 'NOT_AFFILIATED';
 
     private readonly InstrumentistCommitmentReader $commitments;
+    private readonly MultiRoomExemption $multiRoom;
 
     public function __construct(
         private readonly EntityManagerInterface $em,
         ?InstrumentistCommitmentReader $commitments = null,
+        // D-196 Révision 3 — when a D-156 multi-room overlap is allowed; always autowired.
+        ?MultiRoomExemption $multiRoom = null,
     ) {
         // Always autowired; a plain unit test that omits it still gets the real reader.
         $this->commitments = $commitments ?? new InstrumentistCommitmentReader($em);
+        $this->multiRoom = $multiRoom ?? new MultiRoomExemption($em);
     }
 
     /**
@@ -191,7 +196,7 @@ class MissionEligibilityService
 
         $conflicts = [];
         foreach ($this->commitments->overlappingMissions([$instrumentist], $startAt, $endAt, [$mission->getId() ?? 0]) as $other) {
-            if (!self::isLegitimateMultiRoom($other, $instrumentist, $mission, $startAt, $endAt)) {
+            if (!$this->isLegitimateMultiRoom($other, $instrumentist, $mission, $startAt, $endAt)) {
                 $conflicts[] = ScheduleConflictDetail::fromMission($other)->toArray();
             }
         }
@@ -452,10 +457,11 @@ class MissionEligibilityService
      * scoped by person only; half-open overlap A.startAt < B.endAt AND A.endAt > B.startAt)
      * → SCHEDULE_CONFLICT, plus any non-Mission commitment → the reason its source declares.
      *
-     * D-156 — a legitimate multi-room overlap (BLOC, same surgeon, same site, same local
-     * date as $target — PrestationGrouping::isMultiRoomSlot()) is never a conflict: the
-     * instrumentist works one combined shift across both rooms. Every other overlap
-     * (other surgeon, other site, consultation…) stays a conflict.
+     * D-156 — a multi-room overlap (BLOC, same surgeon, same site, same local date as $target
+     * — PrestationGrouping::isMultiRoomSlot()) is not a conflict ONLY inside the D-156
+     * workflow (D-196 Révision 3, MultiRoomExemption): a DRAFT group awaiting its
+     * confirmation, a group the manager confirmed, or a past prestation. Every other overlap
+     * (other surgeon, other site, consultation, unconfirmed group…) stays a conflict.
      *
      * $lockedRead — locking read of the latest committed rows (caller holds
      * InstrumentistScheduleLock in its transaction).
@@ -467,14 +473,15 @@ class MissionEligibilityService
         $reasons = [];
         if ($lockedRead && $candidate->getId() !== null) {
             foreach ($this->commitments->lockedOverlappingMissions((int) $candidate->getId(), $startAt, $endAt, [$excludeMissionId]) as $slot) {
-                if (!($target !== null && Grouping::isMultiRoomLockedSlot($slot, $target->getSurgeon(), $target->getSite(), $target->getType(), $startAt, $endAt))) {
+                if (!($target !== null && Grouping::isMultiRoomLockedSlot($slot, $target->getSurgeon(), $target->getSite(), $target->getType(), $startAt, $endAt)
+                    && $this->multiRoom->allows($slot, $target, $candidate, $endAt))) {
                     $reasons[] = EligibilityReason::SCHEDULE_CONFLICT;
                     break;
                 }
             }
         } else {
             foreach ($this->commitments->overlappingMissions([$candidate], $startAt, $endAt, [$excludeMissionId]) as $existing) {
-                if (!self::isLegitimateMultiRoom($existing, $candidate, $target, $startAt, $endAt)) {
+                if (!$this->isLegitimateMultiRoom($existing, $candidate, $target, $startAt, $endAt)) {
                     $reasons[] = EligibilityReason::SCHEDULE_CONFLICT;
                     break;
                 }
@@ -488,12 +495,17 @@ class MissionEligibilityService
         return array_values(array_unique($reasons, SORT_REGULAR));
     }
 
-    /** D-156 — see scheduleConflictReasons(). */
-    private static function isLegitimateMultiRoom(Mission $existing, User $candidate, ?Mission $target, \DateTimeImmutable $startAt, \DateTimeImmutable $endAt): bool
+    /**
+     * D-156 / D-196 Révision 3 — the D-156 criteria (same instrumentist, surgeon, site, day,
+     * BLOC) AND the D-156 workflow (a DRAFT group of one version awaiting its confirmation, a
+     * group the manager confirmed, or a past prestation) — MultiRoomExemption. The criteria
+     * alone never exempt an overlap.
+     */
+    private function isLegitimateMultiRoom(Mission $existing, User $candidate, ?Mission $target, \DateTimeImmutable $startAt, \DateTimeImmutable $endAt): bool
     {
-        return $target !== null && PrestationGrouping::isMultiRoomSlot(
-            $existing, $candidate, $target->getSurgeon(), $target->getSite(), $target->getType(), $startAt, $endAt,
-        );
+        return $target !== null
+            && PrestationGrouping::isMultiRoomSlot($existing, $candidate, $target->getSurgeon(), $target->getSite(), $target->getType(), $startAt, $endAt)
+            && $this->multiRoom->allows($existing, $target, $candidate, $endAt);
     }
 
     /**
@@ -786,7 +798,7 @@ class MissionEligibilityService
             if ($startAt !== null && $endAt !== null) {
                 foreach ($conflictsByUser[$uid] ?? [] as $conflict) {
                     if ($conflict->getStartAt() < $endAt && $conflict->getEndAt() > $startAt
-                        && !self::isLegitimateMultiRoom($conflict, $candidate, $mission, $startAt, $endAt)) {
+                        && !$this->isLegitimateMultiRoom($conflict, $candidate, $mission, $startAt, $endAt)) {
                         $reasons[] = EligibilityReason::SCHEDULE_CONFLICT;
                         $matchedConflict = $conflict;
                         break;
@@ -841,6 +853,10 @@ class MissionEligibilityService
         ?User $surgeon = null,
         array $proposals = [],
         ?MissionType $slotType = null,
+        // D-196 Révision 3 — a new line of a DRAFT editor (generation / reopened draft): its
+        // multi-room group is being identified (deploy asks for the confirmation). False in
+        // Mode Modification, where only a confirmed group exempts an overlap.
+        bool $draftLine = false,
     ): array {
         // D-156 — the mission being edited (if any) gives the slot its surgeon, site and type,
         // otherwise the request does (a line not saved yet), so a legitimate multi-room overlap
@@ -914,7 +930,9 @@ class MissionEligibilityService
             }
         }
 
-        $proposedConflictsByUser = $this->proposedConflicts($proposals, $startAt, $endAt, $excludeMissionId, $slotSurgeon, $slotSite, $slotType);
+        // D-196 Révision 3 — the editor's own lines form a multi-room group only in a DRAFT.
+        $proposalsMayGroup = $context !== null ? $context->getStatus() === MissionStatus::DRAFT : $draftLine;
+        $proposedConflictsByUser = $this->proposedConflicts($proposals, $startAt, $endAt, $excludeMissionId, $proposalsMayGroup ? $slotSurgeon : null, $slotSite, $slotType);
 
         $incompatible = $surgeon !== null ? $this->incompatibleInstrumentistsOf($surgeon) : [];
 
@@ -943,7 +961,8 @@ class MissionEligibilityService
 
             foreach ($conflictsByUser[$uid] ?? [] as $conflict) {
                 if ($conflict->getStartAt() < $endAt && $conflict->getEndAt() > $startAt
-                    && !PrestationGrouping::isMultiRoomSlot($conflict, $candidate, $slotSurgeon, $slotSite, $slotType, $startAt, $endAt)) {
+                    && !(PrestationGrouping::isMultiRoomSlot($conflict, $candidate, $slotSurgeon, $slotSite, $slotType, $startAt, $endAt)
+                        && $this->rosterMultiRoomAllowed($conflict, $context, $candidate, $endAt, $draftLine))) {
                     $reasons[] = EligibilityReason::SCHEDULE_CONFLICT;
                     $matchedConflict = $conflict;
                     break;
@@ -963,6 +982,16 @@ class MissionEligibilityService
         }
 
         return $results;
+    }
+
+    /** D-196 Révision 3 — roster flavour of isLegitimateMultiRoom() (slot possibly not a mission yet). */
+    private function rosterMultiRoomAllowed(Mission $existing, ?Mission $context, User $candidate, \DateTimeImmutable $endAt, bool $draftLine): bool
+    {
+        if ($context !== null) {
+            return $this->multiRoom->allows($existing, $context, $candidate, $endAt);
+        }
+
+        return $this->multiRoom->allows($existing, null, $candidate, $endAt, $draftLine ? MissionStatus::DRAFT : null, $draftLine ? $existing->getPlanningVersion()?->getId() : null);
     }
 
     /**
@@ -1137,7 +1166,7 @@ class MissionEligibilityService
 
         foreach ($conflictsByUser[$userId] ?? [] as $conflict) {
             if ($conflict->getStartAt() < $endAt && $conflict->getEndAt() > $startAt
-                && !self::isLegitimateMultiRoom($conflict, $candidate, $mission, $startAt, $endAt)) {
+                && !$this->isLegitimateMultiRoom($conflict, $candidate, $mission, $startAt, $endAt)) {
                 return false;
             }
         }

@@ -1078,8 +1078,12 @@ class PlanningGeneratorServiceV2
                 continue;
             }
             if ($mission->getStartAt() < $slotEnd && $mission->getEndAt() > $slotStart
-                // D-156 — legitimate multi-room overlap: same prestation, not a conflict.
-                && !PrestationGrouping::isMultiRoomSlot($mission, $instrumentist, $surgeon, $site, $type, $slotStart, $slotEnd)) {
+                // D-156 / D-196 Révision 3 — a multi-room overlap is not a conflict only with a
+                // DRAFT of a draft being prepared (its group will need the manager's
+                // confirmation before deploy) or for a past prestation; never with a published
+                // mission (no implicit exemption). No query (no confirmed group for a new line).
+                && !(PrestationGrouping::isMultiRoomSlot($mission, $instrumentist, $surgeon, $site, $type, $slotStart, $slotEnd)
+                    && (new \App\Service\Prestation\MultiRoomExemption($this->em))->allows($mission, null, $instrumentist, $slotEnd, MissionStatus::DRAFT, $mission->getPlanningVersion()?->getId()))) {
                 return true;
             }
         }

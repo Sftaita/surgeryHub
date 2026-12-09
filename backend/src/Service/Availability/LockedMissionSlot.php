@@ -19,5 +19,7 @@ final class LockedMissionSlot
         public readonly ?\DateTimeImmutable $startAt,
         public readonly ?\DateTimeImmutable $endAt,
         public readonly MissionStatus $status,
+        // D-196 (2026-12-09) — the D-156 multi-room exemption needs the version of a DRAFT.
+        public readonly ?int $planningVersionId = null,
     ) {}
 }
