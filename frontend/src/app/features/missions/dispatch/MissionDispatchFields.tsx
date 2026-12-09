@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { SearchableSelect, type SearchableOption } from "../../planning-v2/components/SearchableSelect";
 import { candidateGhostLabel } from "../../planning-v2/api/eligibilityReasons";
 import { candidatePickerOptions } from "../../planning-v2/components/candidatePickerOptions";
+import { isAdministrativeCorrection } from "../../planning-v2/api/candidatePickerGroups";
 import { NonAffiliatedToggle } from "../../planning-v2/components/NonAffiliatedToggle";
 import { fetchDispatchCandidates, type DispatchMode, type DispatchSlot, type MissionDispatchChoice } from "./missionDispatch.api";
 
@@ -106,6 +107,20 @@ export default function MissionDispatchFields({ value, onChange, slot, disabled 
               footer={<NonAffiliatedToggle checked={showNonAffiliated} onChange={setShowNonAffiliated} count={nonAffiliatedCount} />}
             />
           )}
+          {/* D-196 — chosen only because the server allows an exceptional, traced correction of
+              a mission already over: said explicitly before "Attribuer", as in « Changer
+              d'instrumentiste ». */}
+          {(() => {
+            const chosen = (candidatesQuery.data ?? []).find((c) => c.id === value.instrumentistId);
+            return chosen && isAdministrativeCorrection(chosen) ? (
+              <Alert severity="warning" sx={{ mt: 1 }} data-testid="dispatch-admin-correction">
+                <strong>Correction administrative exceptionnelle.</strong> {chosen.name} n'est pas affiliée au site de cette
+                mission. Ce choix n'est possible que parce que la mission est terminée et corrige une activité réellement
+                prestée ; il est enregistré comme tel dans l'historique de la mission. Une mission future reste toujours
+                réservée aux instrumentistes affiliés.
+              </Alert>
+            ) : null;
+          })()}
           {candidatesQuery.isSuccess && options.length === 0 && (
             <Typography variant="caption" color="text.secondary">
               Aucun instrumentiste n'est affilié à ce site.

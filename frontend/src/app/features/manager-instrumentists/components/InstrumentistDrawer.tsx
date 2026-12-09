@@ -120,7 +120,7 @@ export function InstrumentistDrawer({
         title="Retirer cette affiliation ?"
         message={
           membershipToDelete
-            ? `${membershipToDelete.site.name} sera retiré des affiliations de ${headerDisplayName}.`
+            ? `${membershipToDelete.site.name} sera retiré des affiliations de ${headerDisplayName}. Ses missions futures sur ce site sont conservées (jamais annulées) et signalées aux managers par une alerte ; aucune nouvelle affectation n'y sera possible tant qu'elle n'est pas affiliée à nouveau.`
             : ""
         }
         onClose={() => {

@@ -72,4 +72,16 @@ describe("ChangeInstrumentistDialog — correction administrative (D-196)", () =
     expect(screen.queryByTestId("change-instrumentist-admin-correction")).not.toBeInTheDocument();
     expect(screen.getByTestId("confirm-reassignment")).toBeDisabled();
   });
+
+  it("gives the exact reason of an unavailability (who, when), not a generic one", async () => {
+    renderDialog([
+      candidate({ id: 1 }),
+      candidate({
+        id: 3, name: "Paula Occupée", eligible: false, selectable: false, pickerGroup: "AFFILIATED_UNAVAILABLE", allowedActions: [],
+        reasons: ["SCHEDULE_CONFLICT"],
+        conflict: { missionId: 9, siteName: "Delta", surgeonName: "Philippe Schiepers", missionStatus: "ASSIGNED", source: "PERSISTED", startAt: "2026-11-20T07:45:00+01:00", endAt: "2026-11-20T18:00:00+01:00" },
+      }),
+    ]);
+    expect(await screen.findByTestId("candidate-reason-3")).toHaveTextContent("Conflit d'horaire · Dr Philippe Schiepers 07:45–18:00");
+  });
 });

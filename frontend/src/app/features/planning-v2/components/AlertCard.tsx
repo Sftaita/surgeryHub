@@ -107,6 +107,11 @@ function buildProbleme(alert: PlanningAlertV2): string {
 }
 
 function buildImpact(alert: PlanningAlertV2): string {
+  // D-196 — these alerts concern a mission that KEEPS its instrumentist (never cancelled):
+  // it is to be reviewed, not "without instrumentist".
+  if (alert.type === "SITE_AFFILIATION_REMOVED" || alert.type === "INSTRUMENTIST_INACTIVE" || alert.type === "SURGEON_INCOMPATIBILITY") {
+    return `1 mission toujours affectée à revoir le ${formatFr(alert.mission.startAt?.slice(0, 10))}`;
+  }
   const type = alert.mission.status === "ASSIGNED" || alert.mission.status === "OPEN" ? "mission" : "poste";
   return `1 ${type} de bloc sans instrumentiste confirmée le ${formatFr(alert.mission.startAt?.slice(0, 10))}`;
 }

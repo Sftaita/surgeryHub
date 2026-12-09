@@ -49,7 +49,6 @@ vi.mock("../api/planningV2.api", () => ({
   updateDraft: vi.fn(),
   deletePlanningVersionDraft: vi.fn(),
   // D-091 follow-up
-  authorizeConflicts: vi.fn(),
   // D-102 — Preview Editor's instrumentist pickers now source eligibility from this
   // endpoint; defaults to "everyone selectable" (mirrors the /api/instrumentists mock
   // below) unless a test overrides it.
@@ -1518,11 +1517,8 @@ describe("GeneratePlanningTab — conflit de déploiement, autorisation de déro
     await user.click(await screen.findByRole("button", { name: "Déployer le planning" }));
   }
 
-  it("un conflit waivable propose une case à cocher ; un conflit non-waivable n'en propose aucune", async () => {
+  it("D-196 — un conflit au déploiement ne propose jamais d'autorisation : il se résout à la main", async () => {
     const user = userEvent.setup();
-    // deployPlanningV2/authorizeConflicts are shared, never-reset module-level mocks (this
-    // file's convention) — reset explicitly so this test's queued once-values can never be
-    // shifted by another test's leftover queue, regardless of execution order.
     (planningV2Api.deployPlanningV2 as ReturnType<typeof vi.fn>).mockReset();
     (planningV2Api.deployPlanningV2 as ReturnType<typeof vi.fn>).mockRejectedValueOnce(draftConflictsError([
       {
@@ -1531,66 +1527,16 @@ describe("GeneratePlanningTab — conflit de déploiement, autorisation de déro
         instrumentistId: 9, instrumentistName: "Diane Lefebvre",
         conflictingMissionId: 502, conflictingSiteId: 1, conflictingSiteName: "Delta",
         conflictingStartAt: "2026-06-10T08:00:00+02:00", conflictingEndAt: "2026-06-10T13:00:00+02:00",
-        waivable: true, reason: "Double salle — même chirurgien, même instrumentiste.",
-      },
-      {
-        type: "CROSS_SITE_CONFLICT", missionId: 503, date: "2026-06-10",
-        siteId: 1, siteName: "Delta", surgeonId: 2, surgeonName: "Dr Autre",
-        instrumentistId: 9, instrumentistName: "Diane Lefebvre",
-        conflictingMissionId: 504, conflictingSiteId: 2, conflictingSiteName: "Basilique",
-        conflictingStartAt: "2026-06-10T08:00:00+02:00", conflictingEndAt: "2026-06-10T13:00:00+02:00",
         waivable: false, reason: "Instrumentiste déjà prévue ailleurs.",
       },
     ]));
 
     await reachDeployButton(user);
 
-    expect(await screen.findByText(/Déploiement bloqué — 2 conflit/)).toBeInTheDocument();
-    const checkboxes = screen.getAllByRole("checkbox");
-    // Exactly one checkbox — only the waivable conflict gets one.
-    expect(checkboxes).toHaveLength(1);
-    expect(screen.getByText(/peut être autorisé/)).toBeInTheDocument();
+    expect(await screen.findByText(/Déploiement bloqué — 1 conflit/)).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Autoriser/ })).not.toBeInTheDocument();
   });
-
-  it("cocher un conflit waivable puis 'Autoriser et redéployer' appelle authorizeConflicts avec la bonne paire, puis redéploie", async () => {
-    const user = userEvent.setup();
-    (planningV2Api.deployPlanningV2 as ReturnType<typeof vi.fn>).mockReset();
-    (planningV2Api.authorizeConflicts as ReturnType<typeof vi.fn>).mockReset();
-    (planningV2Api.deployPlanningV2 as ReturnType<typeof vi.fn>)
-      .mockRejectedValueOnce(draftConflictsError([{
-        type: "CROSS_SITE_CONFLICT", missionId: 601, date: "2026-06-11",
-        siteId: 1, siteName: "Delta", surgeonId: 1, surgeonName: "Dr Martin",
-        instrumentistId: 9, instrumentistName: "Diane Lefebvre",
-        conflictingMissionId: 602, conflictingSiteId: 1, conflictingSiteName: "Delta",
-        waivable: true, reason: "Double salle.",
-      }]))
-      .mockResolvedValueOnce({ deploymentId: 1, missionCount: 2, openPoolCount: 0 });
-    (planningV2Api.authorizeConflicts as ReturnType<typeof vi.fn>).mockResolvedValue({
-      authorized: [{ missionId: 601, conflictingMissionId: 602, waiverId: 9 }],
-      failed: [],
-    });
-
-    await reachDeployButton(user);
-
-    await screen.findByText(/Déploiement bloqué/);
-    await user.click(screen.getByRole("checkbox"));
-    await user.click(screen.getByRole("button", { name: /Autoriser.*redéployer/ }));
-
-    await waitFor(() => expect(planningV2Api.authorizeConflicts).toHaveBeenCalledWith(
-      [{ missionId: 601, conflictingMissionId: 602 }],
-    ));
-    // The dialog's whole point is "deploy anyway" — a second manual click must never be required.
-    await waitFor(() => expect(planningV2Api.deployPlanningV2).toHaveBeenCalledTimes(2));
-    expect(toastSuccess).toHaveBeenCalledWith(expect.stringContaining("Planning déployé"));
-    // MUI's Dialog exit transition lingers in the DOM for a moment — waitFor, not a bare assertion.
-    await waitFor(() => expect(screen.queryByText(/Déploiement bloqué/)).not.toBeInTheDocument());
-    // Stabilisation pré-déploiement D-118 (2026-09-12) — correctif indépendant, sans
-    // rapport avec D-118 : reachDeployButton() enchaîne déjà plusieurs interactions
-    // userEvent réalistes avant même le scénario propre à ce test (checkbox + dialog +
-    // deux appels réseau simulés) — vérifié à la main que la logique est correcte ;
-    // seul le délai par défaut de 5000ms est trop juste sous charge (même convention
-    // que AdminCreateUserModal.test.tsx).
-  }, 30_000);
 });
 
 describe("GeneratePlanningTab — indication multi-salles (D-156)", () => {

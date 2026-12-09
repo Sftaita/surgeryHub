@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchMissionById } from "../api/missions.api";
 import type { Mission } from "../api/missions.types";
 import { fetchMissionEligibleInstrumentists } from "../../planning-v2/api/planningV2.api";
-import { eligibilityReasonLabel } from "../../planning-v2/api/eligibilityReasons";
+import { candidateGhostLabel, eligibilityReasonLabel, primaryReason } from "../../planning-v2/api/eligibilityReasons";
 import { ADMINISTRATIVE_CORRECTION_LABEL, groupCandidatesForPicker, isAdministrativeCorrection } from "../../planning-v2/api/candidatePickerGroups";
 import { NonAffiliatedToggle } from "../../planning-v2/components/NonAffiliatedToggle";
 import type { CandidateEligibility, EligibilityReason } from "../../planning-v2/api/planningV2.types";
@@ -39,6 +39,16 @@ export function reassignmentErrorText(error: ReassignmentResultItem["error"]): s
     return `${error.message} (${error.reasons.map((r) => eligibilityReasonLabel(r as EligibilityReason)).join(", ")})`;
   }
   return error.message;
+}
+
+/** The primary reason in full (e.g. "Conflit d'horaire · Dr X 07:45–18:00"), then the others. */
+function exactReasons(c: CandidateEligibility): string[] {
+  const primary = primaryReason(c.reasons);
+  const first = candidateGhostLabel(c);
+  return [
+    ...(first ? [first] : []),
+    ...c.reasons.filter((r) => r !== primary).map((r) => eligibilityReasonLabel(r as EligibilityReason)),
+  ];
 }
 
 function sortedCandidates(candidates: CandidateEligibility[], currentId: number | null): CandidateEligibility[] {
@@ -201,8 +211,9 @@ export function ChangeInstrumentistDialog({ missionId, open, onClose }: Props) {
                               {isAdministrativeCorrection(c) && (
                                 <Chip label={ADMINISTRATIVE_CORRECTION_LABEL} size="small" color="warning" variant="outlined" sx={{ fontSize: 10, height: 18 }} data-testid={`candidate-admin-correction-${c.id}`} />
                               )}
-                              {!c.selectable && c.reasons.map((r) => (
-                                <Chip key={r} label={eligibilityReasonLabel(r)} size="small" variant="outlined" sx={{ fontSize: 10, height: 18 }} />
+                              {/* D-196 — the exact reason (who / when / where for a conflict), as everywhere. */}
+                              {!c.selectable && exactReasons(c).map((label) => (
+                                <Chip key={label} label={label} size="small" variant="outlined" sx={{ fontSize: 10, height: 18 }} data-testid={`candidate-reason-${c.id}`} />
                               ))}
                               {isSelected && <CheckIcon fontSize="small" color="primary" />}
                             </Stack>
