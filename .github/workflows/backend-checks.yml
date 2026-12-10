@@ -1,0 +1,173 @@
+# #110 — suite backend Symfony/PHPUnit sur chaque PR vers main (et sur main après fusion).
+#
+# Environnement reproductible, aligné sur la production : PHP 8.2 (image php:8.2-fpm), fuseau
+# horaire UTC (aussi fixé dans phpunit.dist.xml), MySQL 8.0 éphémère (prod : 8.0.46), schéma
+# construit par les migrations Doctrine (jamais par schema:update), clés JWT de test générées
+# à la volée, aucun envoi d'e-mail réel (MAILER_DSN=null://null, backend/.env.test), aucune
+# requête HTTP sortante (MockHttpClientCallback), aucun secret.
+#
+# Découpage : LOTS lots (jobs) × VOIES processus par lot ; chaque voie a sa propre base
+# (TEST_TOKEN), chaque fichier de test son propre processus PHPUnit (mémoire bornée) et un délai
+# maximal. Répartition : .github/backend-ci/plan.py.
+#
+# Contrôle requis pour la protection de branche : « backend » (job report). Il tourne toujours,
+# y compris quand aucun fichier backend n'a changé (il réussit alors sans lancer la suite) ; il
+# échoue si un test échoue, dépasse son délai, n'est pas exécuté, ou si un lot n'aboutit pas.
+name: SurgicalHub backend (#110)
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  LOTS: 6
+  VOIES: 3
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        name: Fichiers backend modifiés ?
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "${{ github.event_name }}" != pull_request ]; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if git diff --name-only "$BASE_SHA" HEAD | grep -qE '^(backend/|\.github/workflows/backend-checks\.yml$|\.github/backend-ci/)'; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "backend=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  tests:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    name: tests (lot ${{ matrix.lot }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        lot: [1, 2, 3, 4, 5, 6]
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      APP_ENV: test
+      TZ: UTC
+      DATABASE_URL: mysql://root:root@127.0.0.1:3306/surgicalhub?serverVersion=8.0.32&charset=utf8mb4
+      OUT_DIR: ${{ github.workspace }}/backend-tests-out
+      FILE_TIMEOUT: 600
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: intl, pdo_mysql, zip, gd, gmp, pcntl, mbstring
+          ini-values: date.timezone=UTC, memory_limit=1G
+          coverage: none
+          tools: composer:v2
+
+      - name: Cache Composer
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/composer
+          key: composer-${{ runner.os }}-php8.2-${{ hashFiles('backend/composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-php8.2-
+
+      - name: Dépendances PHP (composer.lock)
+        working-directory: backend
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Clés JWT de test (jetables)
+        working-directory: backend
+        run: php bin/console lexik:jwt:generate-keypair --skip-if-exists
+
+      - name: Bases de test isolées (une par voie), schéma par les migrations
+        working-directory: backend
+        run: |
+          TEST_TOKEN=w1 php bin/console doctrine:database:create --if-not-exists
+          TEST_TOKEN=w1 php bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration
+          mysqldump -h127.0.0.1 -uroot -proot --single-transaction --routines --triggers surgicalhub_testw1 > "$RUNNER_TEMP/schema.sql"
+          for w in $(seq 2 "$VOIES"); do
+            mysql -h127.0.0.1 -uroot -proot -e "CREATE DATABASE surgicalhub_testw$w"
+            mysql -h127.0.0.1 -uroot -proot "surgicalhub_testw$w" < "$RUNNER_TEMP/schema.sql"
+          done
+          mysql -h127.0.0.1 -uroot -proot -e "SHOW DATABASES LIKE 'surgicalhub_test%'"
+
+      - name: PHPUnit (lot ${{ matrix.lot }}/${{ env.LOTS }})
+        run: bash .github/backend-ci/run-shard.sh "$LOTS" "$VOIES" "${{ matrix.lot }}"
+
+      - name: Résultats du lot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-tests-lot-${{ matrix.lot }}
+          path: ${{ env.OUT_DIR }}
+          retention-days: 14
+          if-no-files-found: warn
+
+  report:
+    name: backend
+    needs: [changes, tests]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Aucun fichier backend modifié
+        if: needs.changes.outputs.backend != 'true'
+        run: |
+          if [ "${{ needs.changes.result }}" != success ]; then
+            echo "Détection des changements en échec." >&2; exit 1
+          fi
+          echo "Aucun fichier backend modifié : suite non lancée." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v4
+        if: needs.changes.outputs.backend == 'true'
+      - uses: actions/download-artifact@v4
+        if: needs.changes.outputs.backend == 'true'
+        with:
+          pattern: backend-tests-lot-*
+          path: results
+      - name: Rapport et verdict
+        if: needs.changes.outputs.backend == 'true'
+        run: |
+          set +e
+          python3 .github/backend-ci/summarize.py results backend > report.md
+          verdict=$?
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          cat report.md
+          if [ "${{ needs.tests.result }}" != success ] && [ "$verdict" -eq 0 ]; then
+            echo "Un lot n'a pas abouti (${{ needs.tests.result }}) sans échec de test identifié : vérifier ses journaux." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          exit $verdict
+      - uses: actions/upload-artifact@v4
+        if: always() && needs.changes.outputs.backend == 'true'
+        with:
+          name: backend-tests-rapport
+          path: report.md
+          retention-days: 30

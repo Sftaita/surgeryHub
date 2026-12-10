@@ -1,0 +1,53 @@
+# TEMPORAIRE (#98) — reproduction du passage de minuit, retiré avant fusion.
+name: tmp-midnight-98
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/tmp-midnight-98.yml']
+permissions:
+  contents: read
+jobs:
+  midnight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { tz: UTC, start: '2026-12-03 23:58:30' }
+          - { tz: Europe/Brussels, start: '2026-12-03 22:58:30' }
+    services:
+      mysql:
+        image: mysql:8.0
+        env: { MYSQL_ROOT_PASSWORD: root }
+        ports: ['3306:3306']
+        options: --health-cmd="mysqladmin ping -h 127.0.0.1 -proot" --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      APP_ENV: test
+      DATABASE_URL: mysql://root:root@127.0.0.1:3306/surgicalhub?serverVersion=8.0.32&charset=utf8mb4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: intl, pdo_mysql, zip, gd, gmp, pcntl, mbstring
+          coverage: none
+      - run: sudo apt-get install -y -qq faketime
+      - working-directory: backend
+        run: |
+          composer install --no-interaction --no-progress --prefer-dist -q
+          php bin/console lexik:jwt:generate-keypair --skip-if-exists
+          TEST_TOKEN=w1 php bin/console doctrine:database:create
+          TEST_TOKEN=w1 php bin/console doctrine:migrations:migrate -n -q
+      - name: Worklist sous horloge simulée (démarre ~90 s avant minuit ${{ matrix.tz }})
+        working-directory: backend
+        run: |
+          set +e
+          for i in 1 2 3; do
+            echo "=== passage $i — début simulé ${{ matrix.start }} UTC"
+            FAKETIME_DONT_FAKE_MONOTONIC=1 faketime "${{ matrix.start }}" \
+              php -d date.timezone=${{ matrix.tz }} vendor/bin/phpunit --colors=never --testdox \
+              tests/Functional/FirmBillingWorklistControllerTest.php > run$i.log 2>&1
+            tail -5 run$i.log; grep -nE "^\s*✘|Failed asserting|There w" -A12 run$i.log | head -60
+          done
+          true
