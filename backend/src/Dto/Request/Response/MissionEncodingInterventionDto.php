@@ -41,10 +41,18 @@ final class MissionEncodingInterventionDto
         /** D-178 — « Aucune firme » enregistré (légitimement sans firme). */
         public readonly bool $withoutFirm = false,
         /**
-         * D-193 — état de la présence du délégué calculé par le backend (donnée enregistrée ×
-         * politique de la prestation) : PRESENT, ABSENT, UNKNOWN (pertinente mais non renseignée,
-         * jamais une absence) ou NOT_APPLICABLE. null pour kind=DRAFT. Voir RepresentativePresenceState.
+         * D-193 — réponse historiquement enregistrée sur la présence du délégué : PRESENT, ABSENT
+         * ou NOT_RECORDED (jamais une absence). Exposée telle quelle, même si la politique
+         * actuelle de la prestation ne pose pas la question. null pour kind=DRAFT.
+         * Voir RepresentativePresenceRecord.
          */
-        public readonly ?string $representativePresenceState = null,
+        public readonly ?string $representativePresenceRecorded = null,
+        /**
+         * D-193 — pertinence de la présence du délégué selon le paramétrage commercial ACTUEL de
+         * la prestation (FirmServiceOffering.representativePresenceRelevant, via
+         * RepresentativePolicyResolver) ; false sans firme, sans type ou sans prestation
+         * configurée. null pour kind=DRAFT.
+         */
+        public readonly ?bool $representativePresenceRelevant = null,
     ) {}
 }

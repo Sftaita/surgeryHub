@@ -91,7 +91,8 @@ function interventionEntry(overrides: Record<string, any> = {}) {
     ],
     materialItemRequests: [],
     representativePresent: true,
-    representativePresenceState: "PRESENT",
+    representativePresenceRecorded: "PRESENT",
+    representativePresenceRelevant: true,
     ...overrides,
   };
 }
@@ -362,8 +363,8 @@ describe("SurgeonEncodingPage — activité réalisée sans instrumentiste (D-15
 describe("SurgeonEncodingPage — présence du délégué (D-193)", () => {
   it("affiche l'état servi par le backend : non renseigné n'est jamais une absence", async () => {
     mockRoutes(baseMission(), baseEncoding({ entries: [
-      interventionEntry({ id: 1, label: "PTG Medacta", representativePresent: null, representativePresenceState: "UNKNOWN" }),
-      interventionEntry({ id: 2, label: "PTG Smith & Nephew", representativePresent: null, representativePresenceState: "NOT_APPLICABLE" }),
+      interventionEntry({ id: 1, label: "PTG Medacta", representativePresent: null, representativePresenceRecorded: "NOT_RECORDED", representativePresenceRelevant: true }),
+      interventionEntry({ id: 2, label: "PTG Smith & Nephew", representativePresent: null, representativePresenceRecorded: "NOT_RECORDED", representativePresenceRelevant: false }),
     ] }));
     renderPage();
 
@@ -371,5 +372,16 @@ describe("SurgeonEncodingPage — présence du délégué (D-193)", () => {
     expect(screen.getByText("Délégué non renseigné")).toBeInTheDocument();
     expect(screen.getByText("Délégué non applicable")).toBeInTheDocument();
     expect(screen.queryByText("Délégué absent")).not.toBeInTheDocument();
+  });
+
+  it("une réponse historique sur une prestation devenue non pertinente reste affichée, avec sa mention", async () => {
+    mockRoutes(baseMission(), baseEncoding({ entries: [
+      interventionEntry({ id: 3, label: "PTH Zimmer", representativePresent: true, representativePresenceRecorded: "PRESENT", representativePresenceRelevant: false }),
+    ] }));
+    renderPage();
+
+    expect(await screen.findByText("PTH Zimmer")).toBeInTheDocument();
+    expect(screen.getByText("Délégué présent · Sans incidence selon le paramétrage actuel")).toBeInTheDocument();
+    expect(screen.queryByText(/non applicable/)).not.toBeInTheDocument();
   });
 });

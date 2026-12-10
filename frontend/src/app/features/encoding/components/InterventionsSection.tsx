@@ -41,7 +41,7 @@ import EditMaterialLineDialog from "./EditMaterialLineDialog";
 import MaterialItemRequestDialog from "./MaterialItemRequestDialog";
 import { EncodingProgress } from "./EncodingProgress";
 import { scrollElementToTop } from "../utils/cardScroll";
-import { representativePresence, type RepresentativePresenceState } from "../representativePresence";
+import { representativePresence, type RepresentativePresenceDisplay, type RepresentativePresenceTone } from "../representativePresence";
 
 type Props = {
   missionId: number;
@@ -1304,33 +1304,45 @@ type MaterialLineRowProps = {
 };
 
 /**
- * D-193 — présence du délégué dans l'en-tête de la carte (visible repliée). L'état vient du
- * backend ; seul « non renseigné » est mis en avant, puisqu'il bloque la validation.
+ * D-193 — présence du délégué dans l'en-tête de la carte (visible repliée). Réponse enregistrée
+ * et pertinence actuelle viennent du backend ; seul « non renseigné » est mis en avant, puisqu'il
+ * bloque la validation. Une réponse enregistrée sans incidence selon le paramétrage actuel garde
+ * son libellé (pastille neutre) et sa mention reste visible à côté, jamais seulement en infobulle.
  */
-const PRESENCE_PILL_STYLE: Record<RepresentativePresenceState, { bg: string; fg: string; border: string }> = {
+const PRESENCE_PILL_STYLE: Record<RepresentativePresenceTone, { bg: string; fg: string; border: string }> = {
   PRESENT: { bg: "rgba(255,255,255,.16)", fg: "#fff", border: "transparent" },
   ABSENT: { bg: "rgba(255,255,255,.16)", fg: "#fff", border: "transparent" },
   UNKNOWN: { bg: AMBER_100, fg: GRAY_950, border: "transparent" },
   NOT_APPLICABLE: { bg: "transparent", fg: "rgba(255,255,255,.72)", border: "rgba(255,255,255,.32)" },
 };
 
-function PresencePill({ presence }: { presence: NonNullable<ReturnType<typeof representativePresence>> }) {
-  const style = PRESENCE_PILL_STYLE[presence.state];
+const PRESENCE_WITHOUT_EFFECT_STYLE = { bg: "transparent", fg: "#fff", border: "rgba(255,255,255,.32)" };
+
+function PresencePill({ presence }: { presence: RepresentativePresenceDisplay }) {
+  const style = presence.note ? PRESENCE_WITHOUT_EFFECT_STYLE : PRESENCE_PILL_STYLE[presence.tone];
   return (
-    <Box
-      component="span"
-      data-testid="representative-presence"
-      data-state={presence.state}
-      title={presence.description}
-      sx={{
-        display: "inline-flex", alignItems: "center", gap: "5px", height: 20, px: "8px", borderRadius: "999px",
-        border: "1px solid", borderColor: style.border, background: style.bg, color: style.fg,
-        fontSize: 11, fontWeight: 700, whiteSpace: "nowrap",
-      }}
-    >
-      {presence.state === "UNKNOWN" && <Box component="span" aria-hidden sx={{ width: 6, height: 6, borderRadius: "999px", background: AMBER_700 }} />}
-      {presence.label}
-    </Box>
+    <>
+      <Box
+        component="span"
+        data-testid="representative-presence"
+        data-state={presence.tone}
+        data-without-effect={presence.note ? "true" : undefined}
+        title={presence.description}
+        sx={{
+          display: "inline-flex", alignItems: "center", gap: "5px", height: 20, px: "8px", borderRadius: "999px",
+          border: "1px solid", borderColor: style.border, background: style.bg, color: style.fg,
+          fontSize: 11, fontWeight: 700, whiteSpace: "nowrap",
+        }}
+      >
+        {presence.tone === "UNKNOWN" && <Box component="span" aria-hidden sx={{ width: 6, height: 6, borderRadius: "999px", background: AMBER_700 }} />}
+        {presence.label}
+      </Box>
+      {presence.note && (
+        <Box component="span" data-testid="representative-presence-note" sx={{ fontSize: 11, fontWeight: 500, color: "rgba(255,255,255,.72)" }}>
+          {presence.note}
+        </Box>
+      )}
+    </>
   );
 }
 

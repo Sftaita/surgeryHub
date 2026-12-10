@@ -1,53 +1,90 @@
 /**
- * D-193 — présence du délégué de firme sur une intervention encodée. L'état est calculé par le
- * backend (donnée enregistrée × politique de la prestation) : le client ne fait que l'afficher.
- * Aucune déduction locale — en particulier, une réponse NULL n'est jamais lue comme une absence,
- * et un état non servi (entrée optimiste, réponse ancienne) n'affiche rien.
+ * D-193 (révision du 2026-12-10) — présence du délégué de firme sur une intervention encodée.
+ *
+ * Le backend sert deux informations distinctes, affichées telles quelles :
+ * - `representativePresenceRecorded` : la réponse historiquement enregistrée (PRESENT, ABSENT,
+ *   NOT_RECORDED — jamais une absence) ;
+ * - `representativePresenceRelevant` : la pertinence de cette présence selon le paramétrage
+ *   commercial ACTUEL de la prestation.
+ *
+ * Ce module ne fait qu'associer ce couple à un libellé (table d'affichage, aucune règle métier) :
+ * une réponse enregistrée n'est jamais masquée parce que la prestation ne pose plus la question,
+ * elle est affichée avec une mention secondaire visible. Un couple non servi (entrée optimiste,
+ * réponse ancienne, draft) n'affiche rien.
  */
-export type RepresentativePresenceState = "PRESENT" | "ABSENT" | "UNKNOWN" | "NOT_APPLICABLE";
+export type RepresentativePresenceRecorded = "PRESENT" | "ABSENT" | "NOT_RECORDED";
 
-export const REPRESENTATIVE_PRESENCE_LABELS: Record<RepresentativePresenceState, string> = {
-  PRESENT: "Délégué présent",
-  ABSENT: "Délégué absent",
-  UNKNOWN: "Délégué non renseigné",
-  NOT_APPLICABLE: "Délégué non applicable",
+/** Variante visuelle de la pastille. */
+export type RepresentativePresenceTone = "PRESENT" | "ABSENT" | "UNKNOWN" | "NOT_APPLICABLE";
+
+export const REPRESENTATIVE_PRESENCE_WITHOUT_EFFECT = "Sans incidence selon le paramétrage actuel";
+
+export type RepresentativePresenceDisplay = {
+  tone: RepresentativePresenceTone;
+  label: string;
+  /** Mention secondaire, toujours visible (jamais seulement en infobulle). */
+  note: string | null;
+  description: string;
 };
 
 type PresenceSource = {
   kind?: "INTERVENTION" | "DRAFT";
-  representativePresenceState?: RepresentativePresenceState | null;
-  representativePresent?: boolean | null;
+  representativePresenceRecorded?: RepresentativePresenceRecorded | null;
+  representativePresenceRelevant?: boolean | null;
 };
 
-function stateOf(entry: PresenceSource): RepresentativePresenceState | null {
+const RECORDED_VALUES: readonly RepresentativePresenceRecorded[] = ["PRESENT", "ABSENT", "NOT_RECORDED"];
+
+export function representativePresence(entry: PresenceSource): RepresentativePresenceDisplay | null {
   if (entry.kind === "DRAFT") return null;
-  const state = entry.representativePresenceState;
-  return state != null && state in REPRESENTATIVE_PRESENCE_LABELS ? state : null;
-}
+  const recorded = entry.representativePresenceRecorded;
+  const relevant = entry.representativePresenceRelevant;
+  if (recorded == null || !RECORDED_VALUES.includes(recorded) || typeof relevant !== "boolean") return null;
 
-export function representativePresence(entry: PresenceSource): { state: RepresentativePresenceState; label: string; description: string } | null {
-  const state = stateOf(entry);
-  if (state === null) return null;
-  return { state, label: REPRESENTATIVE_PRESENCE_LABELS[state], description: description(state, entry.representativePresent) };
-}
-
-/** Libellé court pour les vues de consultation (null : rien à afficher). */
-export function representativePresenceLabel(entry: PresenceSource): string | null {
-  return representativePresence(entry)?.label ?? null;
-}
-
-function description(state: RepresentativePresenceState, recorded: boolean | null | undefined): string {
-  switch (state) {
-    case "PRESENT":
-      return "Un délégué de la firme était présent.";
-    case "ABSENT":
-      return "Aucun délégué de la firme n'était présent.";
-    case "UNKNOWN":
-      return "La présence du délégué est requise pour cette prestation mais n'est pas renseignée.";
-    case "NOT_APPLICABLE":
-      // Donnée historique conservée telle quelle : affichée, jamais effacée ni réinterprétée.
-      if (recorded === true) return "Présence non pertinente pour cette prestation (réponse enregistrée : délégué présent, sans effet).";
-      if (recorded === false) return "Présence non pertinente pour cette prestation (réponse enregistrée : aucun délégué, sans effet).";
-      return "La présence du délégué n'est pas pertinente pour cette prestation.";
+  if (relevant) {
+    switch (recorded) {
+      case "PRESENT":
+        return { tone: "PRESENT", label: "Délégué présent", note: null, description: "Un délégué de la firme était présent." };
+      case "ABSENT":
+        return { tone: "ABSENT", label: "Délégué absent", note: null, description: "Aucun délégué de la firme n'était présent." };
+      case "NOT_RECORDED":
+        return {
+          tone: "UNKNOWN",
+          label: "Délégué non renseigné",
+          note: null,
+          description: "La présence du délégué est requise pour cette prestation mais n'est pas renseignée.",
+        };
+    }
   }
+
+  switch (recorded) {
+    case "PRESENT":
+      return {
+        tone: "PRESENT",
+        label: "Délégué présent",
+        note: REPRESENTATIVE_PRESENCE_WITHOUT_EFFECT,
+        description: "Réponse enregistrée : un délégué de la firme était présent. La prestation, telle que paramétrée aujourd'hui, ne tient pas compte de cette présence.",
+      };
+    case "ABSENT":
+      return {
+        tone: "ABSENT",
+        label: "Délégué absent",
+        note: REPRESENTATIVE_PRESENCE_WITHOUT_EFFECT,
+        description: "Réponse enregistrée : aucun délégué de la firme n'était présent. La prestation, telle que paramétrée aujourd'hui, ne tient pas compte de cette présence.",
+      };
+    case "NOT_RECORDED":
+      return {
+        tone: "NOT_APPLICABLE",
+        label: "Délégué non applicable",
+        note: null,
+        description: "La présence du délégué n'est pas pertinente pour cette prestation.",
+      };
+  }
+}
+
+/** Texte des vues de consultation : libellé, suivi de la mention secondaire s'il y en a une (null : rien à afficher). */
+export function representativePresenceLabel(entry: PresenceSource): string | null {
+  const presence = representativePresence(entry);
+  if (presence === null) return null;
+  return presence.note ? `${presence.label} · ${presence.note}` : presence.label;
 }

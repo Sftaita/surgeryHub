@@ -19,13 +19,15 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 /**
- * D-193 — l'écran d'encodage expose, pour chaque intervention réelle, l'état de la présence du
- * délégué calculé par le backend (donnée enregistrée × politique de la prestation) :
- * PRESENT, ABSENT, UNKNOWN (pertinente mais non renseignée — jamais une absence) ou
- * NOT_APPLICABLE. Catalogue fictif calqué sur la production : LCA × Arthrex et PTG × Medacta
- * rendent la présence pertinente, PTG × Smith & Nephew non.
+ * D-193 (révision du 2026-12-10) — l'écran d'encodage expose, pour chaque intervention réelle,
+ * deux informations distinctes : la réponse historiquement enregistrée
+ * (`representativePresenceRecorded` : PRESENT, ABSENT, NOT_RECORDED — jamais une absence) et la
+ * pertinence de la présence selon le paramétrage commercial actuel
+ * (`representativePresenceRelevant`). Une réponse enregistrée n'est jamais masquée parce que la
+ * prestation ne pose plus la question. Catalogue fictif calqué sur la production : LCA × Arthrex
+ * et PTG × Medacta rendent la présence pertinente, PTG × Smith & Nephew non.
  */
-final class RepresentativePresenceStateD193Test extends WebTestCase
+final class RepresentativePresenceD193Test extends WebTestCase
 {
     private const PASSWORD = 'D193Delegue1!';
 
@@ -103,7 +105,7 @@ final class RepresentativePresenceStateD193Test extends WebTestCase
         parent::tearDown();
     }
 
-    public function test_les_quatre_etats_sont_servis_identiquement_a_chaque_role(): void
+    public function test_reponse_historique_et_pertinence_actuelle_servies_identiquement_a_chaque_role(): void
     {
         $id = $this->mission();
         $ti = $this->token($this->instrumentist);
@@ -115,27 +117,35 @@ final class RepresentativePresenceStateD193Test extends WebTestCase
         $sn = $this->create($ti, $id, 'ptg', 'sn', []);
         // Correction manager : information inconnue enregistrée inconnue (D-172), jamais « non ».
         $unknown = $this->create($tm, $id, 'ptg', 'medacta', ['representativePresent' => null, 'representativePresenceUnknown' => true]);
-        // Donnée historique : réponse enregistrée alors que la prestation ne pose pas (ou plus) la question.
+        // Données historiques : réponse enregistrée alors que la prestation ne pose pas (ou plus)
+        // la question — cas des 41 interventions Zimmer Biomet — présente comme absente.
         $legacy = $this->legacyIntervention($id, 'other', 'ptg', true);
+        $legacyAbsent = $this->legacyIntervention($id, 'sn', 'ptg', false);
         $legacyNull = $this->legacyIntervention($id, 'medacta', 'ptg', null);
 
+        // [réponse enregistrée, pertinence actuelle, donnée brute]
         $expected = [
-            $lca => ['PRESENT', true],
-            $medacta => ['ABSENT', false],
-            $sn => ['NOT_APPLICABLE', null],
-            $unknown => ['UNKNOWN', null],
-            $legacy => ['NOT_APPLICABLE', true],
-            $legacyNull => ['UNKNOWN', null],
+            $lca => ['PRESENT', true, true],
+            $medacta => ['ABSENT', true, false],
+            $sn => ['NOT_RECORDED', false, null],
+            $unknown => ['NOT_RECORDED', true, null],
+            $legacy => ['PRESENT', false, true],
+            $legacyAbsent => ['ABSENT', false, false],
+            $legacyNull => ['NOT_RECORDED', true, null],
         ];
 
         foreach (['instrumentiste' => $ti, 'manager' => $tm, 'administrateur' => $this->token($this->admin), 'chirurgien' => $this->token($this->surgeon)] as $role => $token) {
             $encoding = $this->ok($this->send($token, 'GET', "/api/missions/$id/encoding"), 200, "encodage ($role)");
             $entries = $this->byId(array_filter($encoding['entries'], static fn (array $e) => $e['kind'] === 'INTERVENTION'));
             $legacyList = $this->byId($encoding['interventions']);
-            foreach ($expected as $interventionId => [$state, $raw]) {
-                self::assertSame($state, $entries[$interventionId]['representativePresenceState'] ?? 'absent', "$role : état de l'entrée $interventionId");
+            foreach ($expected as $interventionId => [$recorded, $relevant, $raw]) {
+                foreach (['entries' => $entries, 'interventions' => $legacyList] as $list => $items) {
+                    self::assertArrayHasKey($interventionId, $items, "$role : $interventionId dans $list");
+                    self::assertSame($recorded, $items[$interventionId]['representativePresenceRecorded'] ?? 'absent', "$role : réponse enregistrée $interventionId ($list)");
+                    self::assertSame($relevant, $items[$interventionId]['representativePresenceRelevant'] ?? 'absent', "$role : pertinence actuelle $interventionId ($list)");
+                    self::assertArrayNotHasKey('representativePresenceState', $items[$interventionId], "$role : plus d'état combiné ($list)");
+                }
                 self::assertSame($raw, $entries[$interventionId]['representativePresent'], "$role : donnée brute $interventionId");
-                self::assertSame($state, $legacyList[$interventionId]['representativePresenceState'] ?? 'absent', "$role : état de l'intervention $interventionId");
             }
         }
     }
@@ -146,23 +156,24 @@ final class RepresentativePresenceStateD193Test extends WebTestCase
         $ti = $this->token($this->instrumentist);
         $tm = $this->token($this->manager);
         $lca = $this->create($ti, $id, 'lca', 'arthrex', ['representativePresent' => true]);
-        self::assertSame('PRESENT', $this->state($tm, $id, $lca));
+        self::assertSame(['PRESENT', true], $this->state($tm, $id, $lca));
 
         $this->ok($this->send($tm, 'PATCH', "/api/missions/$id/interventions/$lca", ['representativePresent' => false], $this->version($tm, $id, $lca)), 204, 'absent');
-        self::assertSame('ABSENT', $this->state($tm, $id, $lca));
+        self::assertSame(['ABSENT', true], $this->state($tm, $id, $lca));
 
         $this->ok($this->send($tm, 'PATCH', "/api/missions/$id/interventions/$lca", ['representativePresent' => null, 'representativePresenceUnknown' => true], $this->version($tm, $id, $lca)), 204, 'inconnu');
-        self::assertSame('UNKNOWN', $this->state($tm, $id, $lca));
+        self::assertSame(['NOT_RECORDED', true], $this->state($tm, $id, $lca));
 
         $this->ok($this->send($ti, 'PATCH', "/api/missions/$id/interventions/$lca", ['representativePresent' => true], $this->version($ti, $id, $lca)), 204, 'présent');
-        self::assertSame('PRESENT', $this->state($ti, $id, $lca));
+        self::assertSame(['PRESENT', true], $this->state($ti, $id, $lca));
 
-        // Changer de firme vers une prestation sans question : non applicable (la réponse est retirée par le client).
+        // Changer de firme vers une prestation sans question : non pertinente, et la réponse est
+        // retirée par le client (comportement inchangé du formulaire).
         $this->ok($this->send($tm, 'PATCH', "/api/missions/$id/interventions/$lca", ['interventionTypeId' => $this->type['ptg'], 'primaryFirmId' => $this->firm['sn'], 'representativePresent' => null], $this->version($tm, $id, $lca)), 204, 'firme');
-        self::assertSame('NOT_APPLICABLE', $this->state($tm, $id, $lca));
+        self::assertSame(['NOT_RECORDED', false], $this->state($tm, $id, $lca));
     }
 
-    public function test_une_intervention_sans_firme_est_non_applicable(): void
+    public function test_une_intervention_sans_firme_est_non_pertinente(): void
     {
         $id = $this->mission();
         $m = $this->em->find(Mission::class, $id);
@@ -171,7 +182,7 @@ final class RepresentativePresenceStateD193Test extends WebTestCase
         $this->em->persist($i);
         $this->em->flush();
 
-        self::assertSame('NOT_APPLICABLE', $this->state($this->token($this->manager), $id, (int) $i->getId()));
+        self::assertSame(['NOT_RECORDED', false], $this->state($this->token($this->manager), $id, (int) $i->getId()));
     }
 
     // ── Outils ────────────────────────────────────────────────────────────────
@@ -250,9 +261,12 @@ final class RepresentativePresenceStateD193Test extends WebTestCase
         self::fail("Intervention $interventionId absente de l'encodage");
     }
 
-    private function state(string $token, int $missionId, int $interventionId): ?string
+    /** @return array{0: ?string, 1: ?bool} [réponse enregistrée, pertinence actuelle] */
+    private function state(string $token, int $missionId, int $interventionId): array
     {
-        return $this->entry($token, $missionId, $interventionId)['representativePresenceState'] ?? null;
+        $e = $this->entry($token, $missionId, $interventionId);
+
+        return [$e['representativePresenceRecorded'] ?? null, $e['representativePresenceRelevant'] ?? null];
     }
 
     private function version(string $token, int $missionId, int $interventionId): ?int

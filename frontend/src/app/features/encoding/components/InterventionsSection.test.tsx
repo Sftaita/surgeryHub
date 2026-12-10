@@ -962,23 +962,36 @@ describe("InterventionsSection — présence du délégué dans l'en-tête des c
 
   function fixtures(): MissionEncodingEntry[] {
     return [
-      makeInterventionEntry({ id: 1, orderIndex: 0, label: "LCA Arthrex", interventionType: LCA, firm: ARTHREX, representativePresent: true, representativePresenceState: "PRESENT", version: 1 }),
-      makeInterventionEntry({ id: 2, orderIndex: 1, label: "PTG Medacta", interventionType: PTG, firm: { id: 11, name: "Medacta" }, representativePresent: false, representativePresenceState: "ABSENT", version: 1 }),
-      makeInterventionEntry({ id: 3, orderIndex: 2, label: "PTG Medacta (inconnu)", interventionType: PTG, firm: { id: 11, name: "Medacta" }, representativePresent: null, representativePresenceState: "UNKNOWN", version: 1 }),
-      makeInterventionEntry({ id: 4, orderIndex: 3, label: "PTG Smith & Nephew", interventionType: PTG, firm: { id: 12, name: "Smith & Nephew" }, representativePresent: null, representativePresenceState: "NOT_APPLICABLE", version: 1 }),
+      makeInterventionEntry({ id: 1, orderIndex: 0, label: "LCA Arthrex", interventionType: LCA, firm: ARTHREX, representativePresent: true, representativePresenceRecorded: "PRESENT", representativePresenceRelevant: true, version: 1 }),
+      makeInterventionEntry({ id: 2, orderIndex: 1, label: "PTG Medacta", interventionType: PTG, firm: { id: 11, name: "Medacta" }, representativePresent: false, representativePresenceRecorded: "ABSENT", representativePresenceRelevant: true, version: 1 }),
+      makeInterventionEntry({ id: 3, orderIndex: 2, label: "PTG Medacta (inconnu)", interventionType: PTG, firm: { id: 11, name: "Medacta" }, representativePresent: null, representativePresenceRecorded: "NOT_RECORDED", representativePresenceRelevant: true, version: 1 }),
+      makeInterventionEntry({ id: 4, orderIndex: 3, label: "PTG Smith & Nephew", interventionType: PTG, firm: { id: 12, name: "Smith & Nephew" }, representativePresent: null, representativePresenceRecorded: "NOT_RECORDED", representativePresenceRelevant: false, version: 1 }),
+      makeInterventionEntry({ id: 5, orderIndex: 4, label: "PTH Zimmer (historique)", interventionType: PTG, firm: { id: 13, name: "Zimmer Biomet" }, representativePresent: true, representativePresenceRecorded: "PRESENT", representativePresenceRelevant: false, version: 1 }),
+      makeInterventionEntry({ id: 7, orderIndex: 5, label: "PTG Smith & Nephew (historique)", interventionType: PTG, firm: { id: 12, name: "Smith & Nephew" }, representativePresent: false, representativePresenceRecorded: "ABSENT", representativePresenceRelevant: false, version: 1 }),
     ];
   }
+  const noteOf = (label: string) => within(card(label)).queryByTestId("representative-presence-note");
 
-  it("affiche les quatre états servis par le backend, sans jamais lire NULL comme une absence", async () => {
+  it("applique les cinq règles d'affichage au couple servi par le backend, sans jamais lire NULL comme une absence", async () => {
     renderSection(fixtures());
     await screen.findByText("LCA Arthrex");
 
+    // 1 à 3 — présence pertinente : réponse telle quelle, aucune mention.
     expect(pillOf("LCA Arthrex")).toHaveTextContent("Délégué présent");
     expect(pillOf("PTG Medacta")).toHaveTextContent("Délégué absent");
     expect(pillOf("PTG Medacta (inconnu)")).toHaveTextContent("Délégué non renseigné");
-    expect(pillOf("PTG Smith & Nephew")).toHaveTextContent("Délégué non applicable");
     expect(pillOf("PTG Medacta (inconnu)")).toHaveAttribute("data-state", "UNKNOWN");
-    expect(screen.getAllByTestId("representative-presence").filter((p) => p.textContent === "Délégué absent")).toHaveLength(1);
+    for (const label of ["LCA Arthrex", "PTG Medacta", "PTG Medacta (inconnu)"]) expect(noteOf(label)).toBeNull();
+    // 4 — non pertinente mais réponse historique : réponse affichée + mention secondaire visible.
+    expect(pillOf("PTH Zimmer (historique)")).toHaveTextContent("Délégué présent");
+    expect(noteOf("PTH Zimmer (historique)")).toHaveTextContent("Sans incidence selon le paramétrage actuel");
+    expect(pillOf("PTG Smith & Nephew (historique)")).toHaveTextContent("Délégué absent");
+    expect(noteOf("PTG Smith & Nephew (historique)")).toHaveTextContent("Sans incidence selon le paramétrage actuel");
+    // 5 — non pertinente et aucune réponse : non applicable, sans mention.
+    expect(pillOf("PTG Smith & Nephew")).toHaveTextContent("Délégué non applicable");
+    expect(noteOf("PTG Smith & Nephew")).toBeNull();
+    // « Délégué absent » n'apparaît que là où une absence est réellement enregistrée.
+    expect(screen.getAllByTestId("representative-presence").filter((p) => p.textContent === "Délégué absent")).toHaveLength(2);
   });
 
   it("visible carte repliée comme dépliée", async () => {
@@ -997,12 +1010,27 @@ describe("InterventionsSection — présence du délégué dans l'en-tête des c
     expect(pillOf("PTG Smith & Nephew")).toHaveTextContent("Délégué non applicable");
   });
 
-  it("une donnée enregistrée sur une prestation sans question reste lisible, sans changer l'état", async () => {
-    renderSection([makeInterventionEntry({ id: 5, label: "PTH Zimmer", firm: { id: 13, name: "Zimmer Biomet" }, representativePresent: true, representativePresenceState: "NOT_APPLICABLE" })]);
+  it("la réponse historique et sa mention restent visibles carte repliée comme dépliée, jamais seulement en infobulle", async () => {
+    const user = userEvent.setup();
+    renderSection([makeInterventionEntry({ id: 5, label: "PTH Zimmer", firm: { id: 13, name: "Zimmer Biomet" }, representativePresent: true, representativePresenceRecorded: "PRESENT", representativePresenceRelevant: false })]);
     await screen.findByText("PTH Zimmer");
-    const pill = pillOf("PTH Zimmer")!;
-    expect(pill).toHaveTextContent("Délégué non applicable");
-    expect(pill).toHaveAttribute("title", expect.stringContaining("réponse enregistrée : délégué présent, sans effet"));
+
+    const initiallyOpen = card("PTH Zimmer").getAttribute("aria-expanded") === "true";
+    for (const _ of [0, 1, 2]) {
+      expect(pillOf("PTH Zimmer")).toHaveTextContent("Délégué présent");
+      expect(pillOf("PTH Zimmer")).toHaveAttribute("data-without-effect", "true");
+      expect(noteOf("PTH Zimmer")).toBeVisible();
+      expect(noteOf("PTH Zimmer")).toHaveTextContent("Sans incidence selon le paramétrage actuel");
+      await user.click(card("PTH Zimmer"));
+    }
+    expect(card("PTH Zimmer")).toHaveAttribute("aria-expanded", String(!initiallyOpen));
+    expect(screen.queryByText("Délégué non applicable")).not.toBeInTheDocument();
+  });
+
+  it("aucun indicateur si la pertinence actuelle n'est pas servie", async () => {
+    renderSection([makeInterventionEntry({ id: 8, label: "Pertinence absente", representativePresent: true, representativePresenceRecorded: "PRESENT" })]);
+    await screen.findByText("Pertinence absente");
+    expect(screen.queryByTestId("representative-presence")).not.toBeInTheDocument();
   });
 
   it("aucun indicateur sans état servi (entrée optimiste) ni sur une demande hors catalogue", async () => {
@@ -1013,17 +1041,17 @@ describe("InterventionsSection — présence du délégué dans l'en-tête des c
 
   it("se met à jour immédiatement après « Modifier l'intervention »", async () => {
     const user = userEvent.setup();
-    renderSection([makeInterventionEntry({ id: 1, label: "LCA Arthrex", interventionType: { id: 1, code: "GEN01", label: "LCA Arthrex" }, firm: ARTHREX, representativePresent: true, representativePresenceState: "PRESENT", version: 3 })]);
+    renderSection([makeInterventionEntry({ id: 1, label: "LCA Arthrex", interventionType: { id: 1, code: "GEN01", label: "LCA Arthrex" }, firm: ARTHREX, representativePresent: true, representativePresenceRecorded: "PRESENT", representativePresenceRelevant: true, version: 3 })]);
     apiGetMock.mockImplementation(((base) => (url: string) =>
       url.includes("/firms/10/service-offerings")
         ? Promise.resolve({ data: [{ id: 501, interventionType: CATALOG.interventionTypes[0], active: true, representativePresenceRelevant: true }] })
         : base(url))(apiGetMock.getMockImplementation()!));
-    // Le faux serveur applique la modification et recalcule l'état comme le backend (prestation pertinente).
+    // Le faux serveur applique la modification et resert la réponse enregistrée comme le backend (prestation pertinente).
     apiPatchMock.mockImplementation((url: string, body: any) => {
       const m = url.match(/\/interventions\/(\d+)$/);
       if (m) {
         serverEntries = serverEntries.map((e) => e.kind === "INTERVENTION" && e.id === Number(m[1])
-          ? { ...e, representativePresent: body.representativePresent, representativePresenceState: body.representativePresent === true ? "PRESENT" : body.representativePresent === false ? "ABSENT" : "UNKNOWN", version: (e.version ?? 0) + 1 }
+          ? { ...e, representativePresent: body.representativePresent, representativePresenceRecorded: body.representativePresent === true ? "PRESENT" : body.representativePresent === false ? "ABSENT" : "NOT_RECORDED", representativePresenceRelevant: true, version: (e.version ?? 0) + 1 }
           : e);
       }
       return Promise.resolve({ data: undefined });
