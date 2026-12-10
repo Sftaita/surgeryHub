@@ -361,3 +361,14 @@ production).
   processus) ; l'erreur « SAVEPOINT does not exist » ne masque plus l'interblocage.
 - Sites : Delta configuré ; Basilique à configurer par les managers avant activation ; Cavell
   avant sa première activité ; Braine non bloquant ; aucune affiliation automatique.
+
+### 10.8 Précision (2026-12-10) — D-196 Révision 3, prestation multi-salles D-156
+La recette navigateur a montré que l'exemption D-156 restait implicite : un groupe multi-salles
+(même instrumentiste, chirurgien, site et jour, bloc) pouvait être publié sur les seuls critères.
+Décision : D-156 est conservée comme exception métier encadrée, distincte de D-091, admise
+**uniquement** pour un groupe explicitement identifié et confirmé par le manager
+(`planning_multi_room_confirmation`), ou pour une prestation passée (historique conservé). Hors de
+ce flux, le chevauchement est un conflit ordinaire sur tous les parcours. Affiliation, absences,
+autre chirurgien, autre site et préaffectation acceptée restent bloquants. La règle du §10.7
+(« refus des chevauchements dans un même lot ») s'entend sous cette seule exception. Spécification :
+`planning-v2-free-posts-spec.md` §8.5.
