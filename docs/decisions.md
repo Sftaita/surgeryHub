@@ -17408,6 +17408,64 @@ transaction → 409, rien supprimé ; modification validée après le contrôle 
 approbation / verrouillage d'un calcul invalidé entre-temps → refusés) ; rollback
 complet après la suppression du matériel.
 
+## D-193 — Encodage : présence du délégué visible dans l'en-tête des cartes d'intervention (2026-12-07)
+
+**Constat (production, mission #1151).** Dans « Corriger l'encodage », les cartes d'intervention
+montrent le matériel et la complétude, jamais la présence du délégué de firme — information
+nécessaire au contrôle de l'encodage et de la facturation. Les vues de consultation (suivi des
+encodages, tiroir mission, vue chirurgien) n'affichaient que « présent » / « absent » depuis la
+donnée brute : rien pour une réponse manquante, et « Délégué présent » pour 41 interventions
+Zimmer Biomet dont la prestation ne rend pas la présence pertinente (lecture seule du 07/12).
+
+**Révision du 2026-12-10 (validée par l'utilisateur, avant toute fusion).** La première version
+servait un état combiné (`representativePresenceState`) qui affichait « Délégué non applicable »
+pour une réponse enregistrée sur une prestation devenue non pertinente, la réponse n'étant lisible
+qu'en infobulle. Une réponse historiquement enregistrée ne doit pas être masquée parce que la
+politique commerciale actuelle la rend sans objet : les deux notions sont désormais dissociées.
+
+**Décision.** Le backend sert, pour chaque intervention réelle (`entries` et `interventions` ;
+`null` pour un draft), deux informations distinctes :
+- `representativePresenceRecorded` : la réponse historiquement enregistrée — `PRESENT`, `ABSENT`
+  ou `NOT_RECORDED` (NULL, **jamais** une absence), exposée telle quelle
+  (`RepresentativePresenceRecord`) ;
+- `representativePresenceRelevant` : la pertinence de la présence selon le paramétrage commercial
+  **actuel** de la prestation, lue par `RepresentativePolicyResolver` (même lecture que
+  `InterventionRequirementsService`, qui bloque la validation d'une réponse manquante) ; `false`
+  sans firme, sans type ou sans prestation configurée.
+
+**Affichage** (`representativePresence.ts`, table d'affichage partagée, aucune règle métier) :
+1. pertinente et présent : « Délégué présent » ;
+2. pertinente et absent : « Délégué absent » ;
+3. pertinente et non enregistrée : « Délégué non renseigné » (ambre : bloque la validation) ;
+4. non pertinente mais réponse enregistrée : « Délégué présent » ou « Délégué absent » (pastille
+   neutre), avec la mention secondaire visible « Sans incidence selon le paramétrage actuel » ;
+5. non pertinente et aucune réponse : « Délégué non applicable ».
+
+`InterventionsSection` (instrumentiste, correction manager / administrateur) : pastille et
+mention dans l'en-tête de la carte, visibles carte repliée comme dépliée ; jamais seulement en
+infobulle. Vues de consultation (suivi des encodages, tiroir mission, vue chirurgien) : même
+libellé, suivi de la mention (« Délégué présent · Sans incidence selon le paramétrage actuel »).
+Couple non servi (entrée optimiste) : rien n'est affiché, jamais une déduction locale. La
+modification reste dans « Modifier l'intervention » ; après enregistrement, l'encodage est relu.
+
+**Effet sur les données existantes (lecture seule du 07/12).** Les 41 interventions Zimmer
+Biomet avec une réponse enregistrée sur une prestation non pertinente (PTG 8, PTH 29, BHP 2,
+RPTH 2) affichent leur réponse réelle avec la mention, au lieu de « non applicable ».
+
+**Jamais.** Déduire la présence ou la pertinence côté client ; lire NULL comme une absence ;
+masquer une réponse enregistrée ; modifier un paramètre commercial (Zimmer Biomet, Smith &
+Nephew…), un calcul financier ou une donnée historique.
+
+**Tests.** `RepresentativePresenceD193Test` (API réelle, catalogue fictif calqué sur la
+production : LCA × Arthrex et PTG × Medacta pertinents, PTG × Smith & Nephew non) : réponse et
+pertinence servies identiquement aux rôles instrumentiste, manager, administrateur et chirurgien,
+dans `entries` et `interventions`, y compris réponses historiques présente et absente sur une
+prestation non pertinente ; couple suivant chaque modification (présent → absent → non
+enregistré → présent → firme non pertinente) ; intervention sans firme.
+`RepresentativePresenceRecordTest` (règle). Frontend : cinq règles d'affichage, réponse
+historique et mention visibles carte repliée et dépliée, actualisation après « Modifier
+l'intervention », aucun indicateur sans couple servi ni sur un draft, vues de consultation.
+
 ## D-195 — Récurrences : semaines ISO 8601 paires / impaires distinctes de l'alternance stricte ; moteur de récurrence unique (Batch 00, 2026-12-07)
 
 **Statut : implémenté sur `feat/planning-iso-week-parity` ; non fusionné, non déployé.**

@@ -1,16 +1,11 @@
 import { Box, Chip, Stack, Typography } from "@mui/material";
 import type { MissionEncodingEntry } from "../../encoding/api/encoding.types";
+import { representativePresenceLabel } from "../../encoding/representativePresence";
 import { ReadOnlyMaterialList } from "./ReadOnlyMaterialList";
 
 const GRAY_500 = "#727E8C";
 const GRAY_900 = "#16202B";
 const SHADOW_XS = "0 1px 2px rgba(22,32,43,.05)";
-
-function representativeLabel(value: boolean | null | undefined): string | null {
-  if (value === true) return "Délégué présent";
-  if (value === false) return "Délégué absent";
-  return null;
-}
 
 /**
  * Lot 6 (D-100) — une carte par entrée d'encodage (intervention réelle ou demande de
@@ -21,7 +16,7 @@ function representativeLabel(value: boolean | null | undefined): string | null {
 export function ReadOnlyInterventionCard({ entry }: { entry: MissionEncodingEntry }) {
   const isDraft = entry.kind === "DRAFT";
   const firmName = entry.withoutFirm ? "Aucune firme" : entry.firm?.name ?? (isDraft ? entry.requestedFirmNameSnapshot : null);
-  const repLabel = entry.kind === "INTERVENTION" ? representativeLabel(entry.representativePresent) : null;
+  const repLabel = entry.kind === "INTERVENTION" ? representativePresenceLabel(entry) : null;
 
   return (
     <Box sx={{ background: "#fff", borderRadius: "16px", padding: "14px 16px", boxShadow: SHADOW_XS }}>

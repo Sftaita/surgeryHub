@@ -986,6 +986,20 @@ DECLARED → REJECTED
 > présents — jamais une requête par intervention (voir `MissionEncodingService::
 > loadSuggestedMaterialsByTypeAndFirm()`).
 
+> **D-193 — présence du délégué** (chaque intervention réelle, dans `entries` et
+> `interventions` ; `null` pour un draft). Deux informations distinctes, servies par le backend :
+> - `representativePresenceRecorded` : réponse historiquement enregistrée — `PRESENT`, `ABSENT`,
+>   `NOT_RECORDED` (aucune réponse, **jamais** une absence). Exposée telle quelle, même si la
+>   politique actuelle ne pose pas la question (la donnée brute reste dans `representativePresent`).
+> - `representativePresenceRelevant` : pertinence de la présence selon le paramétrage commercial
+>   **actuel** de la prestation (`FirmServiceOffering.representativePresenceRelevant`, même lecture
+>   que le contrôle de validation) ; `false` sans firme, sans type ou sans prestation configurée.
+>
+> Purement informatif : aucune conséquence tarifaire. Le frontend associe ce couple à un libellé
+> (« Délégué présent / absent / non renseigné / non applicable », avec la mention « Sans incidence
+> selon le paramétrage actuel » pour une réponse enregistrée sur une prestation non pertinente) et
+> n'affiche rien sans couple servi. Remplace `representativePresenceState` (jamais fusionné).
+
 > Fonctionne aussi pour les missions `DECLARED`.
 
 > **materialItemRequests dans l'encoding :** seules les demandes avec `status = PENDING` sont incluses. Les demandes RESOLVED ou IGNORED n'apparaissent pas (la RESOLVED génère une MaterialLine visible dans `materialLines`).

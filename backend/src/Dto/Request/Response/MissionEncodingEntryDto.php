@@ -71,5 +71,19 @@ final class MissionEncodingEntryDto
          * adresse chaque modification à la mission de l'élément, jamais à une autre.
          */
         public readonly ?int $missionId = null,
+        /**
+         * D-193 — réponse historiquement enregistrée sur la présence du délégué : PRESENT, ABSENT
+         * ou NOT_RECORDED (jamais une absence). Exposée telle quelle, même si la politique
+         * actuelle de la prestation ne pose pas la question. null pour kind=DRAFT.
+         * Voir RepresentativePresenceRecord.
+         */
+        public readonly ?string $representativePresenceRecorded = null,
+        /**
+         * D-193 — pertinence de la présence du délégué selon le paramétrage commercial ACTUEL de
+         * la prestation (FirmServiceOffering.representativePresenceRelevant, via
+         * RepresentativePolicyResolver) ; false sans firme, sans type ou sans prestation
+         * configurée. null pour kind=DRAFT.
+         */
+        public readonly ?bool $representativePresenceRelevant = null,
     ) {}
 }

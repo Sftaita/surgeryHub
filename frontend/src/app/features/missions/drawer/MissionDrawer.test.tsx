@@ -29,13 +29,13 @@ const entries = [
   {
     kind: "INTERVENTION", id: 1, requestId: null, orderIndex: 0, label: "Plastie du ligament fémoro-patellaire médian du genou",
     interventionType: null, firm: { id: 3, name: "Arthrex" }, requestedFirmNameSnapshot: null, status: "CATALOGUED", readOnly: false,
-    representativePresent: false, materialItemRequests: [],
+    representativePresent: false, representativePresenceRecorded: "ABSENT", representativePresenceRelevant: true, materialItemRequests: [],
     materialLines: [material(11, "FiberTak® Soft Anchor", "Fibertak", "2.00"), material(12, "Vis Bio-Compression", "BIOCOMPOSITE VIS", "1.00")],
   },
   {
     kind: "INTERVENTION", id: 2, requestId: null, orderIndex: 1, label: "Mosaic plastie du genou",
     interventionType: null, firm: { id: 3, name: "Arthrex" }, requestedFirmNameSnapshot: null, status: "CATALOGUED", readOnly: false,
-    representativePresent: false, materialItemRequests: [], materialLines: [],
+    representativePresent: null, representativePresenceRecorded: "NOT_RECORDED", representativePresenceRelevant: true, materialItemRequests: [], materialLines: [],
   },
 ] as unknown as MissionEncodingEntry[];
 
@@ -113,6 +113,13 @@ describe("MissionDrawer — recette maquette Mission-drawer (#1084)", () => {
     await user.click(second);
     expect(first).toHaveAttribute("aria-expanded", "false");
     expect(second).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("D-193 — interventions : présence du délégué servie par le backend, non renseignée jamais lue comme absente", () => {
+    renderDrawer();
+    const encoding = screen.getByTestId("drawer-encoding");
+    expect(encoding).toHaveTextContent("Délégué absent");
+    expect(encoding).toHaveTextContent("Délégué non renseigné");
   });
 
   it("finance : firme + en vert, instrumentiste − en rouge, total − 112,00 € en badge rouge", () => {

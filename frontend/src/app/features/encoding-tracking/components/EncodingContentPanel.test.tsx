@@ -149,3 +149,46 @@ describe("EncodingContentPanel — anomalies financières (D-138)", () => {
     HTMLElement.prototype.scrollIntoView = original;
   });
 });
+
+describe("EncodingContentPanel — présence du délégué (D-193)", () => {
+  const withPresence = (id: number, label: string, recorded: "PRESENT" | "ABSENT" | "NOT_RECORDED" | undefined, relevant: boolean | undefined, present: boolean | null): MissionEncodingEntry =>
+    ({ ...intervention(id, label, []), representativePresent: present, representativePresenceRecorded: recorded, representativePresenceRelevant: relevant }) as MissionEncodingEntry;
+  const PRESENCE: MissionEncodingEntry[] = [
+    withPresence(1, "LCA Arthrex", "PRESENT", true, true),
+    withPresence(2, "PTG Medacta", "ABSENT", true, false),
+    withPresence(3, "PTG Medacta inconnue", "NOT_RECORDED", true, null),
+    withPresence(4, "PTG Smith & Nephew", "NOT_RECORDED", false, null),
+    withPresence(5, "PTH Zimmer historique", "PRESENT", false, true),
+  ];
+
+  it("vue « Par intervention » : l'état servi par le backend, NULL jamais lu comme une absence", () => {
+    render(<EncodingContentPanel entries={PRESENCE} />);
+    const blocks = screen.getAllByTestId("intervention-block");
+    expect(blocks[0]).toHaveTextContent("Smith & Nephew · Délégué présent");
+    expect(blocks[0]).not.toHaveTextContent("Sans incidence");
+    expect(blocks[1]).toHaveTextContent("Délégué absent");
+    expect(blocks[2]).toHaveTextContent("Délégué non renseigné");
+    expect(blocks[3]).toHaveTextContent("Délégué non applicable");
+    expect(blocks[4]).toHaveTextContent("Délégué présent · Sans incidence selon le paramétrage actuel");
+    expect(blocks[4]).not.toHaveTextContent("non applicable");
+  });
+
+  it("vue « Interventions » : même libellé", async () => {
+    const user = userEvent.setup();
+    render(<EncodingContentPanel entries={PRESENCE} />);
+    await user.click(screen.getByRole("button", { name: "Interventions" }));
+    const rows = screen.getAllByTestId("intervention-row");
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringContaining("Délégué présent"),
+      expect.stringContaining("Délégué absent"),
+      expect.stringContaining("Délégué non renseigné"),
+      expect.stringContaining("Délégué non applicable"),
+      expect.stringContaining("Délégué présent · Sans incidence selon le paramétrage actuel"),
+    ]);
+  });
+
+  it("aucun libellé sans état servi par le backend", () => {
+    render(<EncodingContentPanel entries={[withPresence(6, "Sans état", undefined, undefined, false), withPresence(7, "Sans pertinence", "ABSENT", undefined, false)]} />);
+    for (const block of screen.getAllByTestId("intervention-block")) expect(block).not.toHaveTextContent(/Délégué/);
+  });
+});
