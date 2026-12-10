@@ -44,7 +44,8 @@ jobs:
         run: |
           set +e
           for offset in 3 6 9 12 15 18 21 25; do
-            start=$(date -u -d "${{ matrix.midnight }} UTC - $offset seconds" '+%Y-%m-%d %H:%M:%S')
+            mid=$(date -u -d "${{ matrix.midnight }}" +%s)
+            start=$(date -u -d "@$(( mid - offset ))" '+%Y-%m-%d %H:%M:%S')
             t0=$(date +%s)
             TEST_TOKEN=w1 FAKETIME_DONT_FAKE_MONOTONIC=1 faketime "$start"               php -d date.timezone=${{ matrix.tz }} vendor/bin/phpunit --colors=never --testdox               tests/Functional/FirmBillingWorklistControllerTest.php > run$offset.log 2>&1
             echo "=== début $start UTC (minuit local -${offset}s), durée $(( $(date +%s) - t0 ))s : $(tail -1 run$offset.log)"
