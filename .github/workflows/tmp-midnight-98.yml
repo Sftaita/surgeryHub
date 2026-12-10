@@ -14,8 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { tz: UTC, start: '2026-12-03 23:58:30' }
-          - { tz: Europe/Brussels, start: '2026-12-03 22:58:30' }
+          - { tz: UTC, midnight: '2026-12-04 00:00:00' }
+          - { tz: Europe/Brussels, midnight: '2026-12-03 23:00:00' }
     services:
       mysql:
         image: mysql:8.0
@@ -32,22 +32,22 @@ jobs:
           php-version: '8.2'
           extensions: intl, pdo_mysql, zip, gd, gmp, pcntl, mbstring
           coverage: none
-      - run: sudo apt-get install -y -qq faketime
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq faketime
       - working-directory: backend
         run: |
           composer install --no-interaction --no-progress --prefer-dist -q
           php bin/console lexik:jwt:generate-keypair --skip-if-exists
           TEST_TOKEN=w1 php bin/console doctrine:database:create
           TEST_TOKEN=w1 php bin/console doctrine:migrations:migrate -n -q
-      - name: Worklist sous horloge simulée (démarre ~90 s avant minuit ${{ matrix.tz }})
+      - name: Worklist sous horloge simulée, minuit franchi en cours d'exécution (${{ matrix.tz }})
         working-directory: backend
         run: |
           set +e
-          for i in 1 2 3; do
-            echo "=== passage $i — début simulé ${{ matrix.start }} UTC"
-            TEST_TOKEN=w1 FAKETIME_DONT_FAKE_MONOTONIC=1 faketime "${{ matrix.start }}" \
-              php -d date.timezone=${{ matrix.tz }} vendor/bin/phpunit --colors=never --testdox \
-              tests/Functional/FirmBillingWorklistControllerTest.php > run$i.log 2>&1
-            tail -5 run$i.log; grep -nE "^\s*✘|Failed asserting|There w" -A12 run$i.log | head -60
+          for offset in 3 6 9 12 15 18 21 25; do
+            start=$(date -u -d "${{ matrix.midnight }} UTC - $offset seconds" '+%Y-%m-%d %H:%M:%S')
+            t0=$(date +%s)
+            TEST_TOKEN=w1 FAKETIME_DONT_FAKE_MONOTONIC=1 faketime "$start"               php -d date.timezone=${{ matrix.tz }} vendor/bin/phpunit --colors=never --testdox               tests/Functional/FirmBillingWorklistControllerTest.php > run$offset.log 2>&1
+            echo "=== début $start UTC (minuit local -${offset}s), durée $(( $(date +%s) - t0 ))s : $(tail -1 run$offset.log)"
+            grep -nE "^\s*✘" -A14 run$offset.log | head -45
           done
           true
