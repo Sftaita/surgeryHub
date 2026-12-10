@@ -212,7 +212,8 @@ l'annonce et les libellés.
   SURGEON_INCOMPATIBILITY. Politiques `STRICT_ASSIGNMENT` / `PLANNING_MODIFICATION`
   (`SCHEDULE_CONFLICT` non bloquant en modification de planning).
 - Conflit horaire : `m.instrumentist = :u AND chevauchement AND status NOT IN (CANCELLED, REJECTED)`
-  — **tous sites, toutes versions**. Dérogation multi-salles D-156 (inopérante sans chirurgien).
+  — **tous sites, toutes versions**. Dérogation multi-salles D-156 (inopérante sans chirurgien) ;
+  *état au 2026-12-07 — depuis D-196 Révision 3, exception encadrée et confirmée : voir §8.5*.
 - Absences : `Absence` = **jours entiers** (`dateStart`/`dateEnd`, pas de demi-journée, pas de
   statut d'approbation).
 - Freelances : contournent l'exigence d'affiliation dans `evaluate()`, `findEligibleByMission()`,
@@ -978,6 +979,19 @@ GET /api/planning/free-posts/12/preassignment-candidates?from=2027-01-06&to=2027
 Budget de requêtes : constant par page (roster, absences, missions et préaffectations acceptées de la
 page sur la fenêtre, exclusions) — jamais une requête par date × candidat. `summaryLabel` est
 rédigé par le serveur.
+
+### 8.5 Exception métier encadrée — prestation multi-salles (D-156, D-196 Révision 3)
+
+Une instrumentiste peut couvrir plusieurs salles simultanées **uniquement** dans le cadre de la
+prestation multi-salles D-156, exception métier distincte de D-091 (dont la dérogation manuelle
+est supprimée). Elle n'est admise que si toutes les conditions sont réunies : même
+instrumentiste, même chirurgien, même site, même journée ; prestation multi-salles explicitement
+identifiée ; confirmation explicite du manager (`planning_multi_room_confirmation`). La seule
+réunion des critères n'autorise jamais un chevauchement. Pour les postes libres : une
+préaffectation ou sa conversion en mission n'entre dans un groupe multi-salles que par ce même
+flux de confirmation ; une préaffectation acceptée (`InstrumentistCommitmentSource`) n'est jamais
+couverte par un groupe multi-salles et reste un engagement bloquant ; l'affiliation, les absences
+et les conflits avec un autre chirurgien ou un autre site restent bloquants.
 
 ---
 
