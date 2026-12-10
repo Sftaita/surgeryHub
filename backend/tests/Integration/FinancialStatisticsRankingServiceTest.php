@@ -275,11 +275,18 @@ final class FinancialStatisticsRankingServiceTest extends KernelTestCase
         return $by;
     }
 
+    private static function businessTz(): \DateTimeZone
+    {
+        return new \DateTimeZone(\App\Doctrine\Type\BusinessDateTimeImmutableType::BUSINESS_TIMEZONE);
+    }
+
     private function filter(?int $firmId = null, ?int $instrumentistId = null, ?int $surgeonId = null, ?int $interventionTypeId = null): FinancialStatisticsFilter
     {
+        // #110 — bornes résolues dans le fuseau métier, exactement comme
+        // FinancialStatisticsRequestParser : jamais selon le php.ini du poste.
         return new FinancialStatisticsFilter(
-            from: new \DateTimeImmutable('2026-05-01'),
-            to: new \DateTimeImmutable('2026-06-01'),
+            from: new \DateTimeImmutable('2026-05-01', self::businessTz()),
+            to: new \DateTimeImmutable('2026-06-01', self::businessTz()),
             surgeonId: $surgeonId,
             firmId: $firmId,
             instrumentistId: $instrumentistId,
@@ -774,7 +781,10 @@ final class FinancialStatisticsRankingServiceTest extends KernelTestCase
 
     public function test_large_multi_page_export_repeats_headers_and_renders(): void
     {
-        $f = new FinancialStatisticsFilter(from: new \DateTimeImmutable('2025-01-01'), to: new \DateTimeImmutable('2026-02-05'), firmId: $this->makeFirm()->getId());
+        // #110 — bornes en fuseau métier (comme le parseur de requête) : `to` exclusif à minuit
+        // Bruxelles, donc 400 jours quel que soit le fuseau PHP (en UTC, minuit UTC = 01:00 à
+        // Bruxelles et le 5 février était compté : 401).
+        $f = new FinancialStatisticsFilter(from: new \DateTimeImmutable('2025-01-01', self::businessTz()), to: new \DateTimeImmutable('2026-02-05', self::businessTz()), firmId: $this->makeFirm()->getId());
 
         $report = $this->exporter()->report('timeseries', $f, StatisticsGranularity::DAY, '', 'DESC');
         self::assertSame(400, $report['rowCount'], 'un point par jour, aucun omis.');

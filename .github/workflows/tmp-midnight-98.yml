@@ -45,7 +45,7 @@ jobs:
           set +e
           for i in 1 2 3; do
             echo "=== passage $i — début simulé ${{ matrix.start }} UTC"
-            FAKETIME_DONT_FAKE_MONOTONIC=1 faketime "${{ matrix.start }}" \
+            TEST_TOKEN=w1 FAKETIME_DONT_FAKE_MONOTONIC=1 faketime "${{ matrix.start }}" \
               php -d date.timezone=${{ matrix.tz }} vendor/bin/phpunit --colors=never --testdox \
               tests/Functional/FirmBillingWorklistControllerTest.php > run$i.log 2>&1
             tail -5 run$i.log; grep -nE "^\s*✘|Failed asserting|There w" -A12 run$i.log | head -60
