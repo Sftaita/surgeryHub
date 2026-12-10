@@ -43,7 +43,8 @@ jobs:
         working-directory: backend
         run: |
           set +e
-          for offset in 3 6 9 12 15 18 21 25; do
+          FAKETIME_DONT_FAKE_MONOTONIC=1 faketime '2026-12-03 23:59:58' php -d date.timezone=UTC -r 'echo "PHP voit : ", date("Y-m-d H:i:s"), PHP_EOL; sleep(3); echo "PHP voit : ", date("Y-m-d H:i:s"), PHP_EOL;'
+          for offset in 3; do
             mid=$(date -u -d "${{ matrix.midnight }}" +%s)
             start=$(date -u -d "@$(( mid - offset ))" '+%Y-%m-%d %H:%M:%S')
             t0=$(date +%s)
