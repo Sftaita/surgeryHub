@@ -4,7 +4,7 @@ namespace App\Security\Voter;
 
 use App\Entity\Mission;
 use App\Entity\User;
-use App\Enum\EmploymentType;
+use App\Service\Availability\SiteAffiliation;
 use App\Enum\MissionStatus;
 use App\Enum\PublicationScope;
 use App\Service\MissionAssignmentService;
@@ -482,22 +482,11 @@ class MissionVoter extends Voter
 
     private function isEligibleInstrumentistForOpenMission(Mission $mission, User $instrumentist): bool
     {
-        // TARGETED => ok si target = moi
-        // POOL => ok si FREELANCER, sinon EMPLOYEE nécessite membership sur le site
-
-        $isFreelancer = ($instrumentist->getEmploymentType() === EmploymentType::FREELANCER);
-
-        $hasMembershipForSite = false;
-        if (!$isFreelancer) {
-            $missionSiteId = $mission->getSite()?->getId();
-            if ($missionSiteId !== null) {
-                foreach ($instrumentist->getSiteMemberships() as $sm) {
-                    if ($sm->getSite()?->getId() === $missionSiteId) {
-                        $hasMembershipForSite = true;
-                        break;
-                    }
-                }
-            }
+        // D-196 (B01-5) — affiliation to the mission's site is required of everyone (no
+        // FREELANCER exemption): never visible nor claimable on a site she is not affiliated to,
+        // whatever the publication (TARGETED or POOL).
+        if (!SiteAffiliation::isAffiliated($instrumentist, $mission->getSite())) {
+            return false;
         }
 
         // D-177 — an active room take-over priority reserves the mission for its recipient
@@ -520,7 +509,7 @@ class MissionVoter extends Voter
             }
 
             if ($pub->getScope() === PublicationScope::POOL) {
-                return $isFreelancer ? true : $hasMembershipForSite;
+                return true;
             }
         }
 

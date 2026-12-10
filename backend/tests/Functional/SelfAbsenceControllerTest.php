@@ -2,6 +2,7 @@
 
 namespace App\Tests\Functional;
 
+use App\Tests\Support\AffiliatesInstrumentists;
 use App\Entity\Absence;
 use App\Entity\AuditEvent;
 use App\Entity\Hospital;
@@ -31,6 +32,7 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
  */
 final class SelfAbsenceControllerTest extends WebTestCase
 {
+    use AffiliatesInstrumentists;
     private EntityManagerInterface $em;
     private array $createdIds = ['absences' => [], 'missions' => [], 'users' => []];
 
@@ -141,6 +143,7 @@ final class SelfAbsenceControllerTest extends WebTestCase
         $h->setName('Lot3 Site ' . bin2hex(random_bytes(3)));
         $this->em->persist($h);
         $this->em->flush();
+        $this->trackSiteForAffiliation($this->em, $h); // D-196
         return $h;
     }
 
@@ -179,6 +182,7 @@ final class SelfAbsenceControllerTest extends WebTestCase
         $m->setSchedulePrecision(SchedulePrecision::EXACT);
         $this->em->persist($m);
         $this->em->flush();
+        $this->affiliateToSite($this->em, $instrumentist, $site); // D-196
         $this->createdIds['missions'][] = $m->getId();
         return $m;
     }
@@ -867,6 +871,7 @@ final class SelfAbsenceControllerTest extends WebTestCase
         $this->createdIds['users'][] = $surgeon->getId();
 
         $site = $this->makeSite();
+        $this->affiliateToSite($this->em, $this->em->find(\App\Entity\User::class, $instr->getId()), $site); // D-196 — no freelancer exemption
         $mission = $this->makeMission($surgeon, null, $site, MissionStatus::OPEN, self::d(1));
 
         $absence = $this->createAbsence($client, $token, self::d(1), self::d(1));

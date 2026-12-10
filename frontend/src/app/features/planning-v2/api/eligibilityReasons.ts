@@ -22,15 +22,15 @@ export function eligibilityReasonLabel(reason: EligibilityReason | string): stri
 }
 
 // Compact-display priority when only one reason can be shown (e.g. a ghost row's
-// single badge) — most actionable/severe first. NO_SITE_MEMBERSHIP is deliberately
-// last: per D-101 it's informational-only and never blocking.
+// single badge) — most actionable/severe first. D-196 — NO_SITE_MEMBERSHIP is blocking for
+// everyone under every policy now (a manager affiliates the person first): right after INACTIVE.
 const REASON_PRIORITY: EligibilityReason[] = [
   "SURGEON_INCOMPATIBILITY",
   "REFUSED_FOR_MISSION",
   "INACTIVE",
+  "NO_SITE_MEMBERSHIP",
   "ABSENT",
   "SCHEDULE_CONFLICT",
-  "NO_SITE_MEMBERSHIP",
   "ALREADY_ASSIGNED",
   "INCOMPATIBLE_STATUS",
   "MISSION_ALREADY_STARTED",

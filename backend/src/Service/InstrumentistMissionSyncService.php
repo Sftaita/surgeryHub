@@ -8,7 +8,6 @@ use App\Dto\Request\Response\InstrumentistMissionSyncResponse;
 use App\Entity\Mission;
 use App\Entity\SiteMembership;
 use App\Entity\User;
-use App\Enum\EmploymentType;
 use App\Enum\MissionStatus;
 use App\Enum\PublicationScope;
 use Doctrine\ORM\EntityManagerInterface;
@@ -115,15 +114,13 @@ class InstrumentistMissionSyncService
 
     /**
      * Restreint le QueryBuilder aux missions publiées (MissionPublication) éligibles
-     * pour cet instrumentiste : TARGETED vers lui, ou POOL (freelance partout,
-     * employé seulement sur ses sites de rattachement).
+     * pour cet instrumentiste, sur ses seuls sites d'affiliation (D-196 : pour tous, sans
+     * exemption freelance) : TARGETED vers lui, ou POOL.
      *
      * Même règle que MissionService::list(eligibleToMe=true) / MissionVoter.
      */
     private function applyEligibilityJoin(QueryBuilder $qb, User $user): void
     {
-        $isFreelancer = $user->getEmploymentType() === EmploymentType::FREELANCER;
-
         $qb->innerJoin('m.publications', 'p');
 
         $qb->leftJoin(
@@ -141,18 +138,12 @@ class InstrumentistMissionSyncService
                     'p.declinedAt IS NULL', // D-125 — a declined request is no longer an offer
                     'p.closedAt IS NULL'     // D-177 — nor an accepted / expired / lifted one
                 ),
-                $qb->expr()->andX(
-                    'p.scope = :elig_scopePool',
-                    $qb->expr()->orX(
-                        ':elig_isFreelancer = true',
-                        'sm.id IS NOT NULL'
-                    )
-                )
+                'p.scope = :elig_scopePool'
             )
         );
+        $qb->andWhere('sm.id IS NOT NULL');
 
         $qb->setParameter('elig_me', $user);
-        $qb->setParameter('elig_isFreelancer', $isFreelancer);
         $qb->setParameter('elig_scopeTargeted', PublicationScope::TARGETED);
         $qb->setParameter('elig_scopePool', PublicationScope::POOL);
     }

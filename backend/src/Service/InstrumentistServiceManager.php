@@ -26,6 +26,8 @@ class InstrumentistServiceManager
         private readonly UserRepository $users,
         private readonly ?UserAuditService $userAudit = null,
         private readonly ?\Symfony\Bundle\SecurityBundle\Security $security = null,
+        // D-196 (B01-2) — alerts on her future engagements; always autowired.
+        private readonly ?\App\Service\Availability\InstrumentistAuthorizationChangeReaction $authorizationReaction = null,
     ) {
     }
 
@@ -207,10 +209,16 @@ class InstrumentistServiceManager
             throw new ConflictHttpException('Cannot remove the last site of an instrumentist — at least one site is required.');
         }
 
+        $site = $membership->getSite();
         $instrumentist->removeSiteMembership($membership);
         $this->audit(static fn (UserAuditService $a, User $actor) => $a->userSiteRemoved($actor, $instrumentist, (string) $membership->getSite()?->getName()));
         $this->em->remove($membership);
         $this->em->flush();
+
+        // D-196 (B01-2) — her future engagements there become manager alerts (never cancelled).
+        if ($site !== null) {
+            $this->authorizationReaction?->onSiteMembershipRemoved($instrumentist, $site);
+        }
     }
 
     public function suspendInstrumentist(User $instrumentist): User
@@ -222,6 +230,9 @@ class InstrumentistServiceManager
         $instrumentist->setActive(false);
         $this->audit(static fn (UserAuditService $a, User $actor) => $a->userSuspended($actor, $instrumentist));
         $this->em->flush();
+
+        // D-196 (B01-2) — her future engagements become manager alerts (never cancelled).
+        $this->authorizationReaction?->onSuspended($instrumentist);
 
         return $instrumentist;
     }

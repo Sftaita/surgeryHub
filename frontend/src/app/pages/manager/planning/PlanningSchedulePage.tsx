@@ -2,7 +2,7 @@ import * as React from "react";
 import {
   Alert, Box, Button, Checkbox, Chip, CircularProgress,
   Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle,
-  MenuItem, Paper, Select, Stack, ToggleButton, ToggleButtonGroup,
+  ListSubheader, MenuItem, Paper, Select, Stack, ToggleButton, ToggleButtonGroup,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField,
   Link, Tooltip, Typography,
 } from "@mui/material";
@@ -25,6 +25,8 @@ import { CancelMissionDialog }  from "../../../features/missions/cancellation/Ca
 import { ChangeInstrumentistDialog } from "../../../features/missions/reassignment/ChangeInstrumentistDialog";
 import { BatchReassignmentDialog } from "../../../features/missions/reassignment/BatchReassignmentDialog";
 import { useRosterEligibility, type RosterSlot } from "../../../features/planning-v2/api/useRosterEligibility";
+import { groupCandidatesForPicker } from "../../../features/planning-v2/api/candidatePickerGroups";
+import { NonAffiliatedToggle } from "../../../features/planning-v2/components/NonAffiliatedToggle";
 import { candidateGhostLabel } from "../../../features/planning-v2/api/eligibilityReasons";
 import { OPERATIONAL_LIVE_QUERY_OPTIONS } from "../../../features/missions/sync/liveQueryOptions";
 
@@ -209,6 +211,10 @@ function ScheduleInstrumentistCell({
     : null;
   const rosterQuery = useRosterEligibility(slot, "STRICT_ASSIGNMENT");
   const candidates = rosterQuery.data?.candidates ?? null;
+  // D-196 — sections from the server's pickerGroup; non-affiliated hidden unless asked for
+  // (the current instrumentist always stays listed).
+  const [showNonAffiliated, setShowNonAffiliated] = React.useState(false);
+  const picker = candidates ? groupCandidatesForPicker(candidates, true) : null;
 
   // D-156 lot 1 — only OPEN rows are editable here (canEdit). An OPEN mission is published:
   // assigning it is the DIRECT dispatch (POST /assign-directly — audit, notification,
@@ -256,19 +262,34 @@ function ScheduleInstrumentistCell({
       }}
     >
       <MenuItem value=""><em>Non assigné</em></MenuItem>
-      {candidates
-        ? candidates.map((c) => (
-            <MenuItem
-              key={c.id}
-              value={c.id}
-              disabled={!c.selectable}
-              aria-disabled={!c.selectable}
-              data-testid={`schedule-instrumentist-option-${c.id}`}
-              sx={{ opacity: c.selectable ? 1 : 0.5 }}
-            >
-              {c.name}{!c.selectable ? ` — ${candidateGhostLabel(c) ?? ""}` : ""}
-            </MenuItem>
-          ))
+      {picker
+        ? [
+            ...picker.sections.flatMap((section) => {
+              const shown = section.candidates.filter((c) => section.group !== "NOT_AFFILIATED" || showNonAffiliated || c.id === row.instrumentistId);
+              return shown.length === 0 ? [] : [
+                <ListSubheader key={`h-${section.group}`} sx={{ lineHeight: "28px", fontSize: 11 }}>{section.label}</ListSubheader>,
+                ...shown.map((c) => (
+                  <MenuItem
+                    key={c.id}
+                    value={c.id}
+                    disabled={!c.selectable}
+                    aria-disabled={!c.selectable}
+                    data-testid={`schedule-instrumentist-option-${c.id}`}
+                    sx={{ opacity: c.selectable ? 1 : 0.5 }}
+                  >
+                    {c.name}{!c.selectable ? ` — ${candidateGhostLabel(c) ?? ""}` : ""}
+                  </MenuItem>
+                )),
+              ];
+            }),
+            ...(picker.nonAffiliatedCount > 0
+              ? [
+                  <ListSubheader key="non-affiliated-toggle" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                    <NonAffiliatedToggle checked={showNonAffiliated} onChange={setShowNonAffiliated} count={picker.nonAffiliatedCount} />
+                  </ListSubheader>,
+                ]
+              : []),
+          ]
         : [
             // D-152 (réserve 1) — while the backend roster loads (or if it failed), only the
             // current instrumentist: never the whole list of accounts, never an unchecked choice.

@@ -24,6 +24,11 @@ final readonly class EligibilityResult
      * D-165 — $conflictDetail: set instead of $conflictingMission when the conflict comes
      * from a line proposed in the planning editor (not persisted, no Mission to point at).
      *
+     * D-196 — $affiliated: whether the candidate is affiliated (SiteMembership) to the slot's
+     * site — the FACT, independent of whether NO_SITE_MEMBERSHIP is reported (it is not for a
+     * mission already over, B01-1). Set by the picker lists (evaluateAllCandidates(),
+     * evaluateRoster() with a site); null when unknown or when the slot has no site.
+     *
      * @param EligibilityReason[] $reasons
      */
     public function __construct(
@@ -32,15 +37,19 @@ final readonly class EligibilityResult
         public ?Absence $absence = null,
         public ?Mission $conflictingMission = null,
         public ?ScheduleConflictDetail $conflictDetail = null,
+        public ?bool $affiliated = null,
+        // D-196 (2026-12-09) — the slot is already over (endAt passed): a correction of it is
+        // administrative (B01-1). Set by the picker lists; null when unknown.
+        public ?bool $slotOver = null,
     ) {
         $this->eligible = empty($reasons);
     }
 
     /**
      * D-102 — contextualized selectability: whether this candidate is selectable in the
-     * given policy's context, e.g. under PLANNING_MODIFICATION a SCHEDULE_CONFLICT-only
-     * result is still selectable (D-091/D-052, non-blocking + PlanningAlert) even though
-     * $eligible (the raw fact) is false. Never recomputed frontend-side — the single
+     * given policy's context (since the D-196 revision of D-091 every policy blocks
+     * SCHEDULE_CONFLICT; a reason that no policy blocks — none today — would leave the
+     * candidate selectable although $eligible is false). Never recomputed frontend-side — the single
      * EligibilityEnforcementPolicy::blockingReasons() contract, reused verbatim.
      */
     public function selectableUnder(EligibilityEnforcementPolicy $policy): bool

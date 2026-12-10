@@ -234,10 +234,32 @@ libre (jamais fiable à parser côté frontend). `error.reason` est la raison pr
 
 **AuthZ :** `MANAGER` / `ADMIN` (`MissionVoter::VIEW_ELIGIBLE_INSTRUMENTISTS`)
 
-Retourne le roster complet des instrumentistes du site de la mission — chacun annoté de
-son éligibilité, **jamais filtré** (D-102) : une personne indisponible reste dans la
-liste pour que le frontend puisse l'afficher en fantôme (visible, non sélectionnable)
-plutôt que de la faire disparaître sans explication.
+Retourne le roster des instrumentistes — chacun annoté de son éligibilité, **jamais
+filtré** (D-102) : une personne indisponible reste dans la liste pour que le frontend
+puisse l'afficher en fantôme (visible, non sélectionnable) plutôt que de la faire
+disparaître sans explication.
+
+> **D-196** — la liste comprend tous les instrumentistes **actifs** (plus les membres
+> inactifs du site, fantômes `INACTIVE`) : une personne non affiliée au site de la mission
+> y figure, grisée, avec `NO_SITE_MEMBERSHIP` (bloquant sous toutes les politiques), quel
+> que soit son statut professionnel. Avant D-196, un freelance non affilié était absent de
+> cette liste alors qu'il pouvait prendre la mission lui-même.
+>
+> **D-196 Révision 1 (2026-12-08)** — chaque candidat porte aussi `affiliated` (affilié au
+> site du créneau ; `null` si inconnu ou sans site) et `pickerGroup`, le groupe où les
+> sélecteurs l'affichent, décidé par le serveur : `AVAILABLE` (affilié, sélectionnable),
+> `AFFILIATED_UNAVAILABLE` (affilié, non sélectionnable — motifs dans `reasons`),
+> `NOT_AFFILIATED` (non affilié : masqué par défaut côté interface, jamais `selectable`,
+> même sur une mission terminée). Mêmes champs sur `GET|POST /api/planning/v2/eligible-instrumentists`,
+> `GET /api/planning/alerts/{id}/eligible-instrumentists` et `GET /api/missions/dispatch-candidates`.
+> Les deux politiques bloquent désormais les mêmes motifs, `SCHEDULE_CONFLICT` compris.
+>
+> **D-196 Révision 2 (2026-12-09)** — `allowedActions` : ce que le manager peut faire de ce
+> candidat dans ce contexte, décidé par le serveur — `["ASSIGN"]`,
+> `["ASSIGN_ADMINISTRATIVE_CORRECTION"]` (mission **terminée**, personne non affiliée au site,
+> aucun autre motif bloquant : correction exceptionnelle d'une activité réellement prestée,
+> tracée `administrativeCorrection` dans l'audit `MISSION_REASSIGNED_POST_DEPLOY`) ou `[]`. Une
+> mission future ne reçoit jamais `ASSIGN_ADMINISTRATIVE_CORRECTION`.
 
 **Query params :**
 
@@ -256,11 +278,13 @@ plutôt que de la faire disparaître sans explication.
     {
       "id": 5, "name": "Alice Martin", "email": "alice@example.com",
       "eligible": true, "selectable": true,
+      "affiliated": true, "pickerGroup": "AVAILABLE",
       "reasons": [], "unavailability": null, "conflict": null
     },
     {
       "id": 7, "name": "Bob Dupont", "email": "bob@example.com",
       "eligible": false, "selectable": false,
+      "affiliated": true, "pickerGroup": "AFFILIATED_UNAVAILABLE",
       "reasons": ["ABSENT", "SCHEDULE_CONFLICT"],
       "unavailability": { "type": "ABSENCE", "dateStart": "2026-08-01", "dateEnd": "2026-08-16" },
       "conflict": { "missionId": 55, "siteName": "Alpha", "startAt": "2026-08-14T08:00:00", "endAt": "2026-08-14T18:00:00" }
@@ -274,9 +298,9 @@ plutôt que de la faire disparaître sans explication.
 | Valeur | Signification |
 |---|---|
 | `INACTIVE` | Compte inactif |
-| `NO_SITE_MEMBERSHIP` | Pas d'affiliation au site — jamais bloquant, voir D-101/D-102 |
+| `NO_SITE_MEMBERSHIP` | Pas d'affiliation au site — **bloquant sous toutes les politiques, pour tous (freelances compris) depuis D-196** (amende D-101/D-102) ; jamais appliqué à la correction d'une mission déjà terminée |
 | `ABSENT` | Absent ce jour |
-| `SCHEDULE_CONFLICT` | Conflit d'horaire avec une autre mission |
+| `SCHEDULE_CONFLICT` | Conflit d'horaire avec une autre mission (tous sites, groupes et versions) — **bloquant sous les deux politiques depuis D-196 Révision 1** (révise D-091/D-102) |
 | `ALREADY_ASSIGNED` | Mission déjà attribuée à un autre |
 | `INCOMPATIBLE_STATUS` | Statut de la mission incompatible (non `OPEN`) |
 
@@ -353,11 +377,35 @@ Retourne le journal chronologique (DESC) des `AuditEvent` liés à une mission d
 > pilotés par un manager)**
 > Avant toute mutation, `MissionEligibilityService::evaluateForReassignment()` (source
 > canonique unique, réutilise les mêmes requêtes absence/conflit qu'`evaluate()`) revalide
-> le candidat : `ABSENT`, `SCHEDULE_CONFLICT`, `INACTIVE`. **Ne vérifie jamais
-> `NO_SITE_MEMBERSHIP`** — décision explicite (D-101) : un manager a toujours pu
-> affecter/réaffecter n'importe quel instrumentiste indépendamment de son affiliation
-> formelle au site ; seul le flux self-service `claim()` (`evaluate()`) et les listes de
-> candidats (`evaluateAllCandidates()`/`findEligible()`) vérifient l'affiliation.
+> le candidat : `NO_SITE_MEMBERSHIP`, `ABSENT`, `SCHEDULE_CONFLICT`, `INACTIVE` (et les
+> exclusions D-151/D-152).
+> **D-196** — l'affiliation au site est désormais exigée de tous, managers compris (amende
+> D-101 : un manager pouvait affecter n'importe qui n'importe où), sauf pour la correction
+> administrative d'une mission déjà terminée. La revalidation s'exécute dans la transaction
+> qui écrit l'affectation, sous le verrou de l'instrumentiste (`InstrumentistScheduleLock`,
+> lecture verrouillante de ses engagements) : deux affectations concurrentes de la même
+> personne sur des missions qui se chevauchent ne peuvent plus réussir toutes les deux.
+> Un verrou tenu trop longtemps par une autre opération sur cette personne → `409`
+> « Le planning de cet instrumentiste est en cours de modification » (aussi en cas
+> d'interblocage détecté par MySQL, D-196 Révision 1). Un interblocage survenu pendant
+> l'écriture elle-même répond `409 CONCURRENT_MODIFICATION` « … rien n'a été enregistré.
+> Réessayez. » (D-196 Révision 2) — jamais une 500.
+> **D-196 Révision 3 (2026-12-09)** — le `409 INSTRUMENTIST_INCOMPATIBLE` porte, pour un
+> `SCHEDULE_CONFLICT`, `error.conflict` (`missionId`, `surgeonName`, `siteName`, `startAt`,
+> `endAt`, `missionStatus`, `source`) et, pour `apply-modifications`, `error.line`
+> (`existingMissionId`, `date`, `startTime`, `endTime`, `surgeonId`, …) : la ligne refusée ;
+> `error.message` les nomme. Une prestation multi-salles D-156 n'exempte un chevauchement que
+> si elle est un groupe brouillon d'une même version (confirmation exigée au déploiement), un
+> groupe confirmé par le manager ou une prestation passée — jamais sur les seuls critères.
+> **D-196 Révision 1 (2026-12-08)** — `SCHEDULE_CONFLICT` bloque aussi en Mode Modification
+> (`apply-modifications`, `policy=PLANNING_MODIFICATION`) : aucun parcours ne crée ni ne
+> déplace un engagement futur sur un créneau occupé. Seul `updateSchedule()` d'un engagement
+> existant (même instrumentiste) tolère, en le traçant (`toleratedConflict` dans l'audit
+> `MISSION_TIME_CHANGED_POST_DEPLOY`) et en le signalant (alerte `INSTRUMENTIST_CONFLICT`) :
+> la correction administrative d'une mission terminée avant et après le changement
+> (`ADMINISTRATIVE_CORRECTION`), et un conflit conservé d'avant D-196 que le changement
+> n'aggrave pas (`PRE_EXISTING_CONFLICT_NOT_AGGRAVATED` : mêmes missions chevauchées, aucun
+> élargissement, même site et type).
 > `error.violations` contient une entrée `{ field: "instrumentistId", message: "<raison>" }`
 > par cause en échec. S'applique
 > à `/assign-instrumentist`, `/release`→`/assign`, `/reassign`, `updateSchedule()`
@@ -852,6 +900,14 @@ désactivée avec `blockedReason.message`, jamais une opération engagée puis r
 
 - Audit `MISSION_DECLARED_APPROVED`
 - Notification instrumentiste
+- **D-196 (B01-3)** — jamais refusée pour un conflit : une mission imprévue décrit une activité
+  réellement prestée. Le conflit qu'elle révèle est servi au manager **avant** l'approbation
+  dans `GET /api/missions/{id}` (`declarationReview`, managers seulement, mission `DECLARED`) :
+  `{ "reasons": ["SCHEDULE_CONFLICT"], "conflicts": [{ "missionId": 812, "missionStatus":
+  "ASSIGNED", "siteName": "…", "surgeonName": "…", "startAt": "…", "endAt": "…", "source":
+  "PERSISTED" }] }` ; relu sous le verrou de l'instrumentiste à l'approbation et conservé dans
+  le payload de l'audit (`approvedDespite`). La déclaration elle-même (`POST /declare`) garde la
+  même trace dans `MISSION_DECLARED` (`declarationReview`).
 
 **Erreurs :**
 
@@ -4571,6 +4627,12 @@ Retourne la timeline chronologique (ASC) de tous les événements d'une version 
 
 **AuthZ :** `MANAGER` / `ADMIN`
 
+> **D-196 Révision 1 (2026-12-08)** — une ligne qui donnerait à un instrumentiste un
+> engagement futur en chevauchement (affectation, réaffectation, ajout, changement d'heure ou
+> de date) fait échouer tout le lot : `409 INSTRUMENTIST_INCOMPATIBLE`, violation
+> `SCHEDULE_CONFLICT`, rien n'est écrit. Auparavant (D-091/D-052) le lot passait et le conflit
+> n'était que signalé.
+
 Applique en un seul lot des changements édités (réassignation, libération, annulation,
 changement d'horaire/site/type, nouvelle mission) à une `PlanningVersion` **déjà
 déployée** — jamais un nouveau cycle `generate`/`deploy`. Mute directement les `Mission`
@@ -5107,6 +5169,13 @@ terminaux (`RESOLVED`↔`IGNORED`) ou agir sur un état terminal → `409 CONFLI
 Types : `SURGEON_ABSENCE`, `INSTRUMENTIST_ABSENCE`, `REASSIGNMENT_REQUIRED`,
 `OCCURRENCE_CANCELLED`, `SURGEON_CONFLICT`, `INSTRUMENTIST_CONFLICT` (déclenchés depuis
 D-091 ; ainsi que `INSTRUMENTIST_INACTIVE` (D-106) et `SURGEON_INCOMPATIBILITY` (D-152)).
+**D-196 (B01-2)** : `SITE_AFFILIATION_REMOVED` — mission future (non terminée, statut bloquant)
+d'une instrumentiste dont l'affiliation au site vient d'être retirée ; `INSTRUMENTIST_INACTIVE`
+est aussi levée, pour chacune de ses missions futures, au moment de la suspension du compte
+(`POST /api/instrumentists/{id}/suspend`, suspension admin). Jamais d'annulation ni de
+désaffectation automatique ; actions `reassign` / `open-as-available` ; notifiées aux managers
+opérationnels (`PLANNING_ALERT`). Toute nouvelle affectation sur ce site est refusée
+(`NO_SITE_MEMBERSHIP`).
 
 **Alertes de conflit (D-167)** : une alerte par paire en conflit (mission d'id inférieur qui
 porte l'alerte, `conflict.conflictingMissionId`, personne, type) ; une mission en conflit avec
@@ -5280,6 +5349,15 @@ existant — sans bloquer le reste du déploiement : ce cas ne produit jamais de
 D-090 (`docs/decisions.md`) pour le détail complet et la cause racine de ces deux
 anomalies.
 
+**D-196** — deux compléments :
+- un instrumentiste qui n'est pas (ou plus) affilié au site d'une mission `DRAFT` bloque aussi
+  le déploiement (`type: "NOT_AFFILIATED"`) : le publier l'engagerait sur ce site ;
+- les étapes « archiver / activer / publier » forment une seule transaction ouverte **avant**
+  l'activation : les instrumentistes des missions `DRAFT` y sont verrouillés (ordre croissant)
+  et les conflits bloquants relus sous ces verrous. Si l'un d'eux est en train d'être engagé
+  ailleurs (prise, affectation…), le déploiement attend puis répond `409` sans rien activer ;
+  un engagement validé entre-temps est vu et bloque (`CROSS_SITE_CONFLICT`).
+
 **Réponse — 409 `MULTI_ROOM_CONFIRMATION_REQUIRED`** (D-156, vérifiée après les conflits) :
 le brouillon contient encore des affectations multi-salles proposées par les postes (même
 instrumentiste sur plusieurs missions BLOC simultanées du même chirurgien, même site, même
@@ -5317,6 +5395,11 @@ entrée (D-091 follow-up). Règle métier (D-119, 2026-09-13) :
   (un instrumentiste ne peut pas être dans deux salles à la fois). `waivable: true`
   uniquement dans la forme étroite même chirurgien + même instrumentiste + même site des
   deux côtés (D-091 follow-up) ; sinon `false`.
+
+> **D-196 Révision 1 (2026-12-08)** — dérogation close : `waivable` vaut toujours `false`,
+> chaque paire envoyée à `authorize` revient dans `failed` (« il n'est plus dérogeable »), et une
+> dérogation accordée avant n'empêche plus un conflit de bloquer `deploy()`. Les lignes
+> existantes sont conservées. Contrat de l'endpoint inchangé (200, `authorized` / `failed`).
 
 **`POST /api/planning/v2/conflicts/authorize`** (D-091 follow-up) — dérogation manager pour
 une ou plusieurs paires `waivable: true` en un seul appel :

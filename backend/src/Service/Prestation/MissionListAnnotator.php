@@ -3,8 +3,8 @@
 namespace App\Service\Prestation;
 
 use App\Doctrine\Type\BusinessDateTimeImmutableType;
+use App\Service\Availability\InstrumentistCommitmentReader;
 use App\Entity\Mission;
-use App\Service\PlanningConflictDetectionService;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -18,6 +18,8 @@ final class MissionListAnnotator
     public function __construct(
         private readonly EntityManagerInterface $em,
         private readonly PrestationGroupResolver $groups,
+        // D-196 — always autowired; plain unit tests get the real reader.
+        private readonly ?InstrumentistCommitmentReader $commitments = null,
     ) {}
 
     /**
@@ -91,19 +93,8 @@ final class MissionListAnnotator
             $maxEnd = $maxEnd === null || $m->getEndAt() > $maxEnd ? $m->getEndAt() : $maxEnd;
         }
 
-        /** @var Mission[] $others */
-        $others = $this->em->createQueryBuilder()
-            ->select('m')
-            ->from(Mission::class, 'm')
-            ->andWhere('m.instrumentist IN (:users)')
-            ->andWhere('m.startAt < :maxEnd AND m.endAt > :minStart')
-            ->andWhere('m.status IN (:statuses)')
-            ->setParameter('users', array_keys($instrumentists))
-            ->setParameter('minStart', $minStart, BusinessDateTimeImmutableType::NAME)
-            ->setParameter('maxEnd', $maxEnd, BusinessDateTimeImmutableType::NAME)
-            ->setParameter('statuses', PlanningConflictDetectionService::ACTIVE_STATUSES)
-            ->getQuery()
-            ->getResult();
+        // D-196 — the single source of an instrumentist's blocking engagements (B01-4).
+        $others = ($this->commitments ?? new InstrumentistCommitmentReader($this->em))->overlappingMissions(array_keys($instrumentists), $minStart, $maxEnd);
 
         $byInstrumentist = [];
         foreach ($others as $o) {
@@ -112,7 +103,7 @@ final class MissionListAnnotator
 
         $result = [];
         foreach ($withInstrumentist as $m) {
-            if (!in_array($m->getStatus(), PlanningConflictDetectionService::ACTIVE_STATUSES, true)) {
+            if (!InstrumentistCommitmentReader::isBlockingStatus($m->getStatus())) {
                 continue;
             }
             foreach ($byInstrumentist[(int) $m->getInstrumentist()->getId()] ?? [] as $o) {

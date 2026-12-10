@@ -35,6 +35,10 @@ final class MissionPostDeployServiceTest extends TestCase
     protected function setUp(): void
     {
         $this->em                 = $this->createMock(EntityManagerInterface::class);
+        // D-196 — mutations run inside their transaction (InstrumentistScheduleLock / guard).
+        $connection = $this->createMock(\Doctrine\DBAL\Connection::class);
+        $connection->method('isTransactionActive')->willReturn(true);
+        $this->em->method('getConnection')->willReturn($connection);
         $this->bus                = $this->createMock(MessageBusInterface::class);
         $this->audit              = $this->createMock(AuditService::class);
         $this->eligibilityService = $this->createMock(MissionEligibilityService::class);
@@ -515,20 +519,18 @@ final class MissionPostDeployServiceTest extends TestCase
     }
 
     /**
-     * D-101 — PLANNING_MODIFICATION policy: SCHEDULE_CONFLICT must NEVER block (D-091/
-     * D-052 — the manager's own conflict-alert mechanism, syncAlertsForMission(), is the
-     * intended non-blocking surface, called by PlanningModificationService after this
-     * succeeds).
+     * D-196 Révision 1 (2026-12-08, revises D-091/D-052) — PLANNING_MODIFICATION now blocks
+     * SCHEDULE_CONFLICT too: a future double-booking is refused on every path.
      */
-    public function test_reassign_with_planning_modification_policy_allows_schedule_conflict(): void
+    public function test_reassign_with_planning_modification_policy_blocks_schedule_conflict(): void
     {
         $fromInstrumentist = $this->makeInstrumentist('Ole', 'Salve');
         $toInstrumentist   = $this->makeInstrumentist('Perrine', 'Pineux');
         $mission           = $this->makeMission(MissionStatus::ASSIGNED, $fromInstrumentist);
         $actor             = $this->makeActor();
 
-        $this->em->method('flush');
         $this->em->method('find')->willReturn($toInstrumentist);
+        $this->em->expects($this->never())->method('flush');
 
         $this->eligibilityService = $this->createMock(MissionEligibilityService::class);
         $this->eligibilityService->method('evaluateForReassignment')
@@ -537,10 +539,14 @@ final class MissionPostDeployServiceTest extends TestCase
             $this->em, $this->bus, $this->audit, $this->eligibilityService,
         );
 
-        // Must NOT throw.
-        $this->service->reassign($mission, $actor, 99, policy: EligibilityEnforcementPolicy::PLANNING_MODIFICATION);
+        try {
+            $this->service->reassign($mission, $actor, 99, policy: EligibilityEnforcementPolicy::PLANNING_MODIFICATION);
+            $this->fail('Expected InstrumentistIneligibleException');
+        } catch (\App\Exception\InstrumentistIneligibleException $e) {
+            $this->assertSame([EligibilityReason::SCHEDULE_CONFLICT], $e->getReasons());
+        }
 
-        $this->assertSame($toInstrumentist, $mission->getInstrumentist());
+        $this->assertSame($fromInstrumentist, $mission->getInstrumentist(), 'instrumentist must be unchanged');
     }
 
     /**
@@ -854,8 +860,10 @@ final class MissionPostDeployServiceTest extends TestCase
 
         $this->service->claim($mission, $actor);
 
-        $this->assertSame(['evaluate', 'lock'], $callOrder,
-            'Eligibility must be checked before acquiring the pessimistic lock.'
+        // D-196 — a fast pre-check before any lock, then the AUTHORITATIVE check re-read under
+        // the instrumentist's schedule lock, inside the claim's transaction.
+        $this->assertSame(['evaluate', 'lock', 'evaluate'], $callOrder,
+            'Eligibility is pre-checked before the lock and re-checked under it, in the transaction.'
         );
     }
 

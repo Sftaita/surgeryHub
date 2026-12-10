@@ -424,6 +424,7 @@ class PlanningAlertService
             PlanningAlertType::INSTRUMENTIST_ABSENCE,
             PlanningAlertType::INSTRUMENTIST_CONFLICT,
             PlanningAlertType::INSTRUMENTIST_INACTIVE,
+            PlanningAlertType::SITE_AFFILIATION_REMOVED,
             PlanningAlertType::SURGEON_INCOMPATIBILITY,
         ], true);
 
@@ -435,6 +436,7 @@ class PlanningAlertService
                 PlanningAlertType::SURGEON_ABSENCE,
                 PlanningAlertType::INSTRUMENTIST_CONFLICT,
                 PlanningAlertType::INSTRUMENTIST_INACTIVE,
+                PlanningAlertType::SITE_AFFILIATION_REMOVED,
                 PlanningAlertType::SURGEON_INCOMPATIBILITY,
             ], true);
 
@@ -462,6 +464,7 @@ class PlanningAlertService
             PlanningAlertType::REASSIGNMENT_REQUIRED,
             PlanningAlertType::INSTRUMENTIST_CONFLICT,
             PlanningAlertType::INSTRUMENTIST_INACTIVE,
+            PlanningAlertType::SITE_AFFILIATION_REMOVED,
             PlanningAlertType::SURGEON_INCOMPATIBILITY => 'REASSIGN',
             PlanningAlertType::INSTRUMENTIST_ABSENCE => $alert->getMission()->getStatus() === MissionStatus::OPEN ? 'NONE' : 'REVIEW',
             PlanningAlertType::SURGEON_ABSENCE,

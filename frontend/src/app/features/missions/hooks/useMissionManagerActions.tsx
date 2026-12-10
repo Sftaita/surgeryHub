@@ -34,6 +34,7 @@ import EditServiceHoursDialog from "../components/EditServiceHoursDialog";
 import { encodingIncompleteText } from "../../encoding/api/encodingIncomplete";
 import EditMissionDialog from "../components/EditMissionDialog";
 import PublishMissionDialog from "../components/PublishMissionDialog";
+import DeclarationReviewNotice from "../components/DeclarationReviewNotice";
 import { useToast } from "../../../ui/toast/useToast";
 import { invalidateOperationalPlanning } from "../dispatch/missionDispatch.api";
 
@@ -341,6 +342,8 @@ export function useMissionManagerActions(
       <Dialog open={approveConfirmOpen} onClose={() => setApproveConfirmOpen(false)}>
         <DialogTitle>Approuver la mission</DialogTitle>
         <DialogContent dividers>
+          {/* D-196 (B01-3) — conflicts revealed by the declaration, computed by the server. */}
+          <DeclarationReviewNotice review={data?.declarationReview} />
           <Typography>Voulez-vous approuver cette mission déclarée ?</Typography>
         </DialogContent>
         <DialogActions>

@@ -2,6 +2,7 @@
 
 namespace App\Tests\Functional;
 
+use App\Tests\Support\AffiliatesInstrumentists;
 use App\Entity\Absence;
 use App\Entity\AuditEvent;
 use App\Entity\Hospital;
@@ -37,6 +38,7 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
  */
 final class AbsenceImpactSummaryFunctionalTest extends WebTestCase
 {
+    use AffiliatesInstrumentists;
     // D-158 — "now" frozen before the fixture dates: a surgeon absence only cancels a
     // mission still to come (AbsenceMissionProtectionPolicy).
     use ClockSensitiveTrait;
@@ -226,6 +228,7 @@ final class AbsenceImpactSummaryFunctionalTest extends WebTestCase
         $m->setCreatedBy($surgeon);
         $this->em->persist($m);
         $this->em->flush();
+        $this->affiliateToSite($this->em, $instrumentist, $site); // D-196
         $this->createdIds['missions'][] = $m->getId();
         return $m;
     }

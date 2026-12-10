@@ -2,6 +2,7 @@
 
 namespace App\Tests\Functional;
 
+use App\Tests\Support\AffiliatesInstrumentists;
 use App\Entity\Absence;
 use App\Entity\AuditEvent;
 use App\Entity\Hospital;
@@ -38,6 +39,7 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
  */
 final class AbsenceImpactReconciliationFunctionalTest extends WebTestCase
 {
+    use AffiliatesInstrumentists;
     // D-158 — "now" frozen before the fixture dates: a surgeon absence only cancels a
     // mission still to come (AbsenceMissionProtectionPolicy).
     use ClockSensitiveTrait;
@@ -231,6 +233,7 @@ final class AbsenceImpactReconciliationFunctionalTest extends WebTestCase
         $m->setCreatedBy($surgeon);
         $this->em->persist($m);
         $this->em->flush();
+        $this->affiliateToSite($this->em, $instrumentist, $site); // D-196
         $this->createdIds['missions'][] = $m->getId();
         return $m;
     }
@@ -627,6 +630,7 @@ final class AbsenceImpactReconciliationFunctionalTest extends WebTestCase
         $sophie  = $this->makeUser('ROLE_INSTRUMENTIST', 'Sophie');
         $diane   = $this->makeUser('ROLE_INSTRUMENTIST', 'Diane');
         $site    = $this->makeSite();
+        $this->affiliateToSite($this->em, $diane, $site); // D-196 — the manager may only assign an affiliated person
         $mission = $this->makeMission($surgeon, $sophie, $site, MissionStatus::ASSIGNED, '2026-08-14');
 
         $client->request('POST', '/api/absences', server: $this->auth($token, ['CONTENT_TYPE' => 'application/json']), content: json_encode([

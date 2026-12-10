@@ -28,4 +28,12 @@ enum PlanningAlertType: string
      * pool, cancellation, or explicit lifting of the incompatibility).
      */
     case SURGEON_INCOMPATIBILITY = 'SURGEON_INCOMPATIBILITY';
+
+    /**
+     * D-196 (B01-2) — a future engagement (mission still to be worked) of an instrumentist
+     * whose affiliation to the mission's site was removed. Never cancelled nor unassigned
+     * automatically; any NEW assignment there is refused by the eligibility rule. The manager
+     * decides (reassign, open to the pool, or affiliate her again).
+     */
+    case SITE_AFFILIATION_REMOVED = 'SITE_AFFILIATION_REMOVED';
 }

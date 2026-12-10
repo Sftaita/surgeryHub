@@ -32,6 +32,10 @@ final class MissionServiceAssignInstrumentistDraftTest extends TestCase
     protected function setUp(): void
     {
         $this->em = $this->createMock(EntityManagerInterface::class);
+        // D-196 — mutations run inside their transaction (InstrumentistScheduleLock / guard).
+        $connection = $this->createMock(\Doctrine\DBAL\Connection::class);
+        $connection->method('isTransactionActive')->willReturn(true);
+        $this->em->method('getConnection')->willReturn($connection);
 
         $this->service = new MissionService(
             $this->em,

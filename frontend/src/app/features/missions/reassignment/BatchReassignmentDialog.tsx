@@ -1,13 +1,15 @@
 import * as React from "react";
 import {
   Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
-  MenuItem, Paper, Select, Stack, TextField, Typography,
+  ListSubheader, MenuItem, Paper, Select, Stack, TextField, Typography,
 } from "@mui/material";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { fetchMissionById } from "../api/missions.api";
 import type { Mission } from "../api/missions.types";
 import { fetchMissionEligibleInstrumentists } from "../../planning-v2/api/planningV2.api";
 import { candidateGhostLabel } from "../../planning-v2/api/eligibilityReasons";
+import { ADMINISTRATIVE_CORRECTION_LABEL, groupCandidatesForPicker, isAdministrativeCorrection } from "../../planning-v2/api/candidatePickerGroups";
+import { NonAffiliatedToggle } from "../../planning-v2/components/NonAffiliatedToggle";
 import { invalidateOperationalPlanning } from "../dispatch/missionDispatch.api";
 import { reassignMissions, relayInstant, type ReassignmentMode, type ReassignmentResult } from "./reassignment.api";
 import { ReassignmentNotificationStatus } from "./ReassignmentNotificationStatus";
@@ -38,9 +40,12 @@ export function BatchReassignmentDialog({ missionIds, open, onClose, onDone }: P
   const [choices, setChoices] = React.useState<Record<number, Choice>>({});
   const [comment, setComment] = React.useState("");
   const [result, setResult] = React.useState<ReassignmentResult | null>(null);
+  // D-196 — non-affiliated instrumentists hidden by default (server pickerGroup).
+  const [showNonAffiliated, setShowNonAffiliated] = React.useState(false);
 
   React.useEffect(() => {
     if (open) {
+      setShowNonAffiliated(false);
       setStep("choose");
       setChoices({});
       setComment("");
@@ -102,6 +107,10 @@ export function BatchReassignmentDialog({ missionIds, open, onClose, onDone }: P
 
         {!loading && step === "choose" && (
           <Stack spacing={1.5}>
+            <NonAffiliatedToggle
+              checked={showNonAffiliated} onChange={setShowNonAffiliated}
+              count={Math.max(0, ...missions.map((m) => groupCandidatesForPicker(candidatesOf(m) ?? [], false).nonAffiliatedCount))}
+            />
             {missions.map((m) => {
               const info = m.reassignment;
               const c = choiceOf(m);
@@ -120,11 +129,14 @@ export function BatchReassignmentDialog({ missionIds, open, onClose, onDone }: P
                         inputProps={{ "data-testid": `batch-select-${m.id}` }}
                       >
                         <MenuItem value=""><em>Choisir l'instrumentiste de remplacement</em></MenuItem>
-                        {(candidates ?? []).sort((a, b) => Number(b.selectable) - Number(a.selectable)).map((cand) => (
-                          <MenuItem key={cand.id} value={cand.id} disabled={!cand.selectable} data-testid={`batch-option-${m.id}-${cand.id}`}>
-                            {cand.name}{!cand.selectable ? ` — ${candidateGhostLabel(cand) ?? ""}` : ""}
-                          </MenuItem>
-                        ))}
+                        {groupCandidatesForPicker(candidates ?? [], showNonAffiliated).sections.flatMap((section) => [
+                          <ListSubheader key={`h-${section.group}`}>{section.label}</ListSubheader>,
+                          ...section.candidates.map((cand) => (
+                            <MenuItem key={cand.id} value={cand.id} disabled={!cand.selectable} data-testid={`batch-option-${m.id}-${cand.id}`}>
+                              {cand.name}{!cand.selectable ? ` — ${candidateGhostLabel(cand) ?? ""}` : ""}{isAdministrativeCorrection(cand) ? ` — ${ADMINISTRATIVE_CORRECTION_LABEL} (mission terminée, non affiliée)` : ""}
+                            </MenuItem>
+                          )),
+                        ])}
                       </Select>
                       {(info?.modes.length ?? 0) > 1 && (
                         <Select size="small" value={c.mode ?? ""} onChange={(e) => setChoice(m, { mode: e.target.value as ReassignmentMode })}>

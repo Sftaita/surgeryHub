@@ -15,7 +15,9 @@ export type PlanningAlertType =
   | "OCCURRENCE_CANCELLED"
   | "INSTRUMENTIST_INACTIVE"
   // D-152 — a future mission still affected to an instrumentist incompatible with its surgeon.
-  | "SURGEON_INCOMPATIBILITY";
+  | "SURGEON_INCOMPATIBILITY"
+  // D-196 — a future mission of an instrumentist whose affiliation to its site was removed.
+  | "SITE_AFFILIATION_REMOVED";
 export type PlanningAlertStatus = "OPEN" | "ACKNOWLEDGED" | "RESOLVED" | "IGNORED";
 export type PreviewLineStatus = "SKIPPED" | "UNCOVERED" | "COVERED" | "MODIFIED" | "CONFLICT";
 export type MissionStatus =
@@ -616,12 +618,29 @@ export interface ConflictDetail {
  * always lists everything found, even when non-blocking under this policy (e.g. a
  * SCHEDULE_CONFLICT warning that stays selectable under PLANNING_MODIFICATION).
  */
+/**
+ * D-196 — the group a manager picker shows a candidate in, decided by the server
+ * (MissionEligibilityService::serializeCandidate()), never recomputed here.
+ */
+export type CandidatePickerGroup = "AVAILABLE" | "AFFILIATED_UNAVAILABLE" | "NOT_AFFILIATED";
+
+export type CandidateAction = "ASSIGN" | "ASSIGN_ADMINISTRATIVE_CORRECTION";
+
 export interface CandidateEligibility {
   id: number;
   name: string;
   email: string;
   eligible: boolean;
   selectable: boolean;
+  /** D-196 — affiliated to the slot's site (null: unknown / slot without site). */
+  affiliated: boolean | null;
+  pickerGroup: CandidatePickerGroup;
+  /**
+   * D-196 — what the manager may do with this candidate in this context, decided by the
+   * server: ["ASSIGN"], ["ASSIGN_ADMINISTRATIVE_CORRECTION"] (mission already over, person not
+   * affiliated — exceptional, traced) or [] (not selectable).
+   */
+  allowedActions: CandidateAction[];
   reasons: EligibilityReason[];
   unavailability: UnavailabilityDetail | null;
   conflict: ConflictDetail | null;

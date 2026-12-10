@@ -22,14 +22,17 @@ enum EligibilityEnforcementPolicy: string
 
     /**
      * `PlanningModificationService::apply()` (Mode Modification / planning vivant,
-     * `POST /api/planning/versions/{id}/apply-modifications`). `ABSENT`/`INACTIVE` block —
-     * no legitimate scenario exists anywhere in this codebase for a manager to
-     * consciously override someone's declared absence or a deactivated account.
-     * `SCHEDULE_CONFLICT` deliberately does NOT block — D-091/D-052 already established,
-     * tested behavior: a cross-site double-booking may be a deliberate manager choice (e.g.
-     * two short adjacent procedures); `PlanningModificationService::apply()` already calls
-     * `PlanningConflictDetectionService::syncAlertsForMission()` after every touched
-     * mission, which is the intended, non-blocking surface for this case.
+     * `POST /api/planning/versions/{id}/apply-modifications`).
+     *
+     * D-196 (revision of D-091/D-052, 2026-12-08) — a schedule conflict on a FUTURE engagement
+     * now blocks here too: there is no longer any path that creates or moves a future
+     * engagement of an instrumentist onto an occupied slot. The policy keeps its own name
+     * (API compatibility of the `policy` query parameter, traceability of the callers) but
+     * blocks exactly what STRICT_ASSIGNMENT blocks. The only tolerances left are not policies
+     * but facts of the change itself, decided by InstrumentistEngagementGuard::guardSlotChange():
+     * an administrative correction of a mission already over, and a pre-existing conflict that
+     * a change of the same engagement does not aggravate — both signalled (PlanningAlert) and
+     * traced (audit), never cancelled.
      */
     case PLANNING_MODIFICATION = 'PLANNING_MODIFICATION';
 
@@ -38,6 +41,8 @@ enum EligibilityEnforcementPolicy: string
     {
         return match ($this) {
             self::STRICT_ASSIGNMENT => [
+                // D-196 (B01-5) — affiliation to the mission's site is required of everyone.
+                EligibilityReason::NO_SITE_MEMBERSHIP,
                 EligibilityReason::ABSENT,
                 EligibilityReason::SCHEDULE_CONFLICT,
                 EligibilityReason::INACTIVE,
@@ -47,7 +52,11 @@ enum EligibilityEnforcementPolicy: string
                 EligibilityReason::SURGEON_INCOMPATIBILITY,
             ],
             self::PLANNING_MODIFICATION => [
+                // D-196 — never waived, not even in Mode Modification (amends D-102).
+                EligibilityReason::NO_SITE_MEMBERSHIP,
                 EligibilityReason::ABSENT,
+                // D-196 revision of D-091 (2026-12-08) — a future schedule conflict blocks here too.
+                EligibilityReason::SCHEDULE_CONFLICT,
                 EligibilityReason::INACTIVE,
                 EligibilityReason::REFUSED_FOR_MISSION,
                 EligibilityReason::SURGEON_INCOMPATIBILITY,

@@ -47,6 +47,8 @@ class UserAdministrationService
         private readonly UserAuditService $audit,
         private readonly LoggerInterface $logger,
         private readonly DeviceSessionService $sessions,
+        // D-196 (B01-2) — alerts on an instrumentist's future engagements; always autowired.
+        private readonly ?\App\Service\Availability\InstrumentistAuthorizationChangeReaction $authorizationReaction = null,
     ) {}
 
     /**
@@ -128,6 +130,9 @@ class UserAdministrationService
 
         // D-157 — événement de sécurité : toutes ses sessions, sur tous ses appareils.
         $this->sessions->revokeAllForUser($target);
+
+        // D-196 (B01-2) — ses engagements futurs d'instrumentiste deviennent des alertes manager.
+        $this->authorizationReaction?->onSuspended($target);
 
         return $target;
     }
@@ -326,10 +331,16 @@ class UserAdministrationService
         }
 
         $siteName = $membership->getSite()?->getName() ?? 'Inconnu';
+        $site = $membership->getSite();
 
         $this->em->remove($membership);
         $this->audit->userSiteRemoved($admin, $target, $siteName);
         $this->em->flush();
+
+        // D-196 (B01-2) — her future engagements there become manager alerts (never cancelled).
+        if ($site !== null) {
+            $this->authorizationReaction?->onSiteMembershipRemoved($target, $site);
+        }
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

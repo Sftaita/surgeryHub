@@ -63,7 +63,7 @@ describe("MissionCreateWizard — diffusion à la création (D-125)", () => {
       Promise.resolve({ data: url === "/api/missions" ? { id: 555 } : {} }),
     );
     getMock.mockResolvedValue({
-      data: { candidates: [{ id: 41, name: "Salve Decorte", email: "salve@x.be", eligible: true, selectable: true, reasons: [], unavailability: null, conflict: null }] },
+      data: { candidates: [{ id: 41, name: "Salve Decorte", email: "salve@x.be", eligible: true, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", allowedActions: ["ASSIGN"], reasons: [], unavailability: null, conflict: null }] },
     });
     const onDone = vi.fn();
     const user = userEvent.setup();

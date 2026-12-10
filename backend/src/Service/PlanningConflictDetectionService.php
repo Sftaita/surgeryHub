@@ -2,7 +2,9 @@
 
 namespace App\Service;
 
+use App\Service\Availability\InstrumentistCommitmentReader;
 use App\Service\Prestation\PrestationGrouping;
+use App\Service\Prestation\MultiRoomExemption;
 
 use App\Entity\Hospital;
 use App\Entity\Mission;
@@ -75,11 +77,21 @@ class PlanningConflictDetectionService
         private readonly UserRepository $userRepository,
         private readonly MessageBusInterface $bus,
         private readonly MissionConflictWaiverService $conflictWaiver,
-    ) {}
+        // D-196 Révision 3 — D-156 overlaps are exempt only inside the D-156 workflow; always autowired.
+        ?MultiRoomExemption $multiRoom = null,
+    ) {
+        $this->multiRoom = $multiRoom ?? new MultiRoomExemption($em);
+    }
+
+    private readonly MultiRoomExemption $multiRoom;
 
     // ── Pure detection ───────────────────────────────────────────────────────
 
     /**
+     * D-196 — for the INSTRUMENTIST role the blocking statuses are
+     * InstrumentistCommitmentReader::BLOCKING_MISSION_STATUSES (B01-4: every status but
+     * CANCELLED/REJECTED, CLOSED included); ACTIVE_STATUSES above remains the SURGEON-role set.
+     *
      * Real-time, single-person check. Returns the first other active mission of $person
      * that overlaps [$start, $end), or null. Never filtered by site for the person as a
      * whole — this IS the cross-site check — EXCEPT for the one carve-out $doubleRoomSite
@@ -136,14 +148,19 @@ class PlanningConflictDetectionService
 
         return array_values(array_filter(
             $conflicts,
-            static fn (Mission $candidate) => !self::isMultiRoomOverlap($candidate, $person, $multiRoomContext, $start, $end),
+            fn (Mission $candidate) => !$this->isMultiRoomOverlap($candidate, $person, $multiRoomContext, $start, $end),
         ));
     }
 
-    /** D-156 — $existing vs the slot [$start,$end) of $context, for $person as instrumentist. */
-    private static function isMultiRoomOverlap(Mission $existing, User $person, Mission $context, \DateTimeImmutable $start, \DateTimeImmutable $end): bool
+    /**
+     * D-156 — $existing vs the slot [$start,$end) of $context, for $person as instrumentist.
+     * D-196 Révision 3 — the criteria AND the D-156 workflow (MultiRoomExemption: DRAFT group
+     * of one version awaiting confirmation, confirmed group, or past prestation).
+     */
+    private function isMultiRoomOverlap(Mission $existing, User $person, Mission $context, \DateTimeImmutable $start, \DateTimeImmutable $end): bool
     {
-        return PrestationGrouping::isMultiRoomSlot($existing, $person, $context->getSurgeon(), $context->getSite(), $context->getType(), $start, $end);
+        return PrestationGrouping::isMultiRoomSlot($existing, $person, $context->getSurgeon(), $context->getSite(), $context->getType(), $start, $end)
+            && $this->multiRoom->allows($existing, $context, $person, $end);
     }
 
     private function conflictQuery(User $person, \DateTimeImmutable $start, \DateTimeImmutable $end, ?int $excludeMissionId, ?Hospital $doubleRoomSite): QueryBuilder
@@ -151,14 +168,16 @@ class PlanningConflictDetectionService
         $qb = $this->em->createQueryBuilder()
             ->select('m')
             ->from(Mission::class, 'm')
-            ->where('(m.surgeon = :person OR m.instrumentist = :person)')
+            // D-196 (B01-4) — as instrumentist, every blocking status of
+            // InstrumentistCommitmentReader (CLOSED included); as surgeon, ACTIVE_STATUSES.
+            ->where('((m.surgeon = :person AND m.status IN (:statuses)) OR (m.instrumentist = :person AND m.status IN (:instrumentistStatuses)))')
             ->andWhere('m.startAt < :end')
             ->andWhere('m.endAt > :start')
-            ->andWhere('m.status IN (:statuses)')
             ->setParameter('person', $person)
             ->setParameter('start', $start)
             ->setParameter('end', $end)
             ->setParameter('statuses', self::ACTIVE_STATUSES)
+            ->setParameter('instrumentistStatuses', InstrumentistCommitmentReader::BLOCKING_MISSION_STATUSES)
             ->orderBy('m.startAt', 'ASC');
 
         if ($excludeMissionId !== null) {
@@ -218,12 +237,13 @@ class PlanningConflictDetectionService
         )
             ->setParameter('from', $fromDt, Types::DATETIME_IMMUTABLE)
             ->setParameter('to', $toDt, Types::DATETIME_IMMUTABLE)
-            ->setParameter('statuses', self::ACTIVE_STATUSES)
+            // D-196 — superset (instrumentist blocking statuses), surgeon side filtered below.
+            ->setParameter('statuses', InstrumentistCommitmentReader::BLOCKING_MISSION_STATUSES)
             ->getResult();
 
         $index = [];
         foreach ($missions as $mission) {
-            if ($mission->getSurgeon() !== null) {
+            if ($mission->getSurgeon() !== null && in_array($mission->getStatus(), self::ACTIVE_STATUSES, true)) {
                 $index[$mission->getSurgeon()->getId()][] = $mission;
             }
             if ($mission->getInstrumentist() !== null) {
@@ -254,7 +274,7 @@ class PlanningConflictDetectionService
         foreach ($pool[$personId] ?? [] as $mission) {
             // D-156 — same multi-room exception as findConflict(), for the INSTRUMENTIST role.
             if ($multiRoomContext !== null && $mission->getInstrumentist()?->getId() === $personId
-                && self::isMultiRoomOverlap($mission, $mission->getInstrumentist(), $multiRoomContext, $start, $end)) {
+                && $this->isMultiRoomOverlap($mission, $mission->getInstrumentist(), $multiRoomContext, $start, $end)) {
                 continue;
             }
             if ($excludeMissionId !== null && $mission->getId() === $excludeMissionId) {
@@ -505,7 +525,7 @@ class PlanningConflictDetectionService
 
         $type = $alert->getType();
         if ($type === PlanningAlertType::INSTRUMENTIST_CONFLICT
-            && self::isMultiRoomOverlap($other, $person, $anchor, $anchor->getStartAt(), $anchor->getEndAt())) {
+            && $this->isMultiRoomOverlap($other, $person, $anchor, $anchor->getStartAt(), $anchor->getEndAt())) {
             return sprintf('%s : les missions #%d et #%d forment une prestation multi-salles du même chirurgien (D-156).', $prefix, $anchor->getId(), $other->getId());
         }
         if (!$this->pairConflicts($anchor, $other, $person, $type) && !$this->pairConflicts($other, $anchor, $person, $type)) {

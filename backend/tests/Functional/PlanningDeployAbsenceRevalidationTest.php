@@ -2,6 +2,7 @@
 
 namespace App\Tests\Functional;
 
+use App\Tests\Support\AffiliatesInstrumentists;
 use App\Doctrine\Type\BusinessDateTimeImmutableType;
 use App\Entity\Absence;
 use App\Entity\AuditEvent;
@@ -29,6 +30,7 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
  */
 final class PlanningDeployAbsenceRevalidationTest extends WebTestCase
 {
+    use AffiliatesInstrumentists;
     private const PASSWORD = 'Revalidation90!';
 
     private EntityManagerInterface $em;
@@ -192,6 +194,7 @@ final class PlanningDeployAbsenceRevalidationTest extends WebTestCase
         }
         $this->em->persist($m);
         $this->em->flush();
+        $this->affiliateToSite($this->em, $instrumentist, $site); // D-196
         $this->createdMissionIds[] = $m->getId();
         return $m;
     }

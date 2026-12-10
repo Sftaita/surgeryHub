@@ -4,7 +4,7 @@ import type { CandidateEligibility } from "./planningV2.types";
 
 function candidate(overrides: Partial<CandidateEligibility> = {}): CandidateEligibility {
   return {
-    id: 24, name: "Françoise Detrembleur", email: "f@x.fr", eligible: false, selectable: true,
+    id: 24, name: "Françoise Detrembleur", email: "f@x.fr", eligible: false, selectable: true, affiliated: true, pickerGroup: "AVAILABLE", allowedActions: ["ASSIGN"],
     reasons: ["SCHEDULE_CONFLICT"], unavailability: null,
     conflict: {
       missionId: 1085, siteName: "CHIREC Delta", surgeonName: "Philippe Schiepers", missionStatus: "IN_PROGRESS",

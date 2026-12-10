@@ -30,6 +30,8 @@ final class MissionMapper
         private readonly ?PrestationGroupResolver $prestationGroups = null,
         // D-181 — optional for the same reason.
         private readonly ?MissionReassignmentService $relays = null,
+        // D-196 — optional for the same reason.
+        private readonly ?MissionEligibilityService $eligibility = null,
     ) {}
 
     /**
@@ -161,6 +163,9 @@ final class MissionMapper
                 'hasEncodingData' => MissionEncodingDataGuard::hasEncodingData($m),
             ] : null,
             replacement: $this->replacementLinks($m),
+            declarationReview: $isManagerViewer && $m->getStatus() === \App\Enum\MissionStatus::DECLARED
+                ? $this->eligibility?->declarationReview($m)
+                : null,
         );
     }
 

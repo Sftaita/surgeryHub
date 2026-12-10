@@ -70,6 +70,7 @@ final class NotificationPresenter
         'OCCURRENCE_CANCELLED'    => 'créneau annulé',
         'INSTRUMENTIST_INACTIVE'  => 'instrumentiste désactivée',
         'SURGEON_INCOMPATIBILITY' => 'incompatibilité avec le chirurgien',
+        'SITE_AFFILIATION_REMOVED' => "instrumentiste plus affiliée au site",
     ];
 
     private const ANOMALY_LABELS = [
