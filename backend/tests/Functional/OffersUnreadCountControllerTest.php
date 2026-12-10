@@ -2,6 +2,7 @@
 
 namespace App\Tests\Functional;
 
+use App\Tests\Support\AffiliatesInstrumentists;
 use App\Entity\AuditEvent;
 use App\Entity\Hospital;
 use App\Entity\Mission;
@@ -28,6 +29,10 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
  */
 final class OffersUnreadCountControllerTest extends WebTestCase
 {
+    use AffiliatesInstrumentists;
+    /** @var User[] D-196 — freelancers are no longer exempted from site affiliation. */
+    private array $d196Freelancers = [];
+
     private const PASSWORD = 'OffersUnread28!';
 
     private EntityManagerInterface $em;
@@ -90,7 +95,9 @@ final class OffersUnreadCountControllerTest extends WebTestCase
         $u->setPassword($hasher->hashPassword($u, self::PASSWORD));
         $this->em->persist($u);
         $this->em->flush();
+        $this->d196Freelancers[] = $u; // D-196 — affiliated to the test's mission sites
         $this->createdUserIds[] = $u->getId();
+        $this->trackInstrumentistForAffiliation($this->em, $u); // D-196
         return $u;
     }
 
@@ -112,6 +119,7 @@ final class OffersUnreadCountControllerTest extends WebTestCase
         $this->em->persist($h);
         $this->em->flush();
         $this->createdSiteIds[] = $h->getId();
+        $this->trackSiteForAffiliation($this->em, $h); // D-196
         return $h;
     }
 
@@ -137,6 +145,7 @@ final class OffersUnreadCountControllerTest extends WebTestCase
         $m->setStatus(MissionStatus::OPEN);
         $this->em->persist($m);
         $this->em->flush();
+        foreach ($this->d196Freelancers as $freelancer) { $this->affiliateToSite($this->em, $freelancer, $site); } // D-196
         $this->createdMissionIds[] = $m->getId();
         return $m;
     }

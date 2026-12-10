@@ -154,6 +154,7 @@ describe("PostFormDialog — récurrence mensuelle (Batch 14C)", () => {
       weekdays: [4],
       monthWeeks: [2, 3],
       anchorDate: payload.startDate,
+      weekPattern: null,
     });
     expect(payload.recurrence).not.toHaveProperty("monthlyNthWeekday");
   }, 15000);

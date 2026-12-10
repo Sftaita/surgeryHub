@@ -117,6 +117,33 @@ final class PrestationGrouping
     }
 
     /**
+     * D-196 — même règle que isMultiRoomSlot(), pour une mission lue sous verrou
+     * (InstrumentistCommitmentReader::lockedOverlappingMissions()) : valeurs validées en base,
+     * jamais une entité éventuellement périmée. $existing appartient par construction à
+     * l'instrumentiste vérifié (lecture filtrée sur lui).
+     */
+    public static function isMultiRoomLockedSlot(
+        \App\Service\Availability\LockedMissionSlot $existing,
+        ?User $surgeon,
+        ?Hospital $site,
+        ?MissionType $type,
+        \DateTimeImmutable $startAt,
+        \DateTimeImmutable $endAt,
+    ): bool {
+        if ($surgeon === null || $site === null || $type !== MissionType::BLOCK
+            || $existing->startAt === null || $existing->endAt === null) {
+            return false;
+        }
+        $tz = new \DateTimeZone(BusinessDateTimeImmutableType::BUSINESS_TIMEZONE);
+
+        return $existing->type === MissionType::BLOCK
+            && $existing->surgeonId === $surgeon->getId()
+            && $existing->siteId === $site->getId()
+            && $existing->startAt->setTimezone($tz)->format('Y-m-d') === $startAt->setTimezone($tz)->format('Y-m-d')
+            && $existing->startAt < $endAt && $startAt < $existing->endAt;
+    }
+
+    /**
      * Partitionne des missions en prestations : chaque mission regroupable rejoint la
      * composante de chevauchement de son contexte ; toute autre mission est seule.
      * Chaque groupe est trié (début, fin, id) ; l'ordre des groupes suit leur première mission.

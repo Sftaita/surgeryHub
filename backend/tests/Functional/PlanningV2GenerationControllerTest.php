@@ -2,6 +2,7 @@
 
 namespace App\Tests\Functional;
 
+use App\Tests\Support\AffiliatesInstrumentists;
 use App\Entity\Absence;
 use App\Entity\AuditEvent;
 use App\Entity\Hospital;
@@ -35,6 +36,7 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
  */
 final class PlanningV2GenerationControllerTest extends WebTestCase
 {
+    use AffiliatesInstrumentists;
     private const PASSWORD = 'Batch9Test123!';
 
     /**
@@ -184,6 +186,7 @@ final class PlanningV2GenerationControllerTest extends WebTestCase
         $this->em->persist($u);
         $this->em->flush();
         $this->createdIds['users'][] = $u->getId();
+        $this->trackInstrumentistForAffiliation($this->em, $u); // D-196
         return $u;
     }
 
@@ -194,6 +197,7 @@ final class PlanningV2GenerationControllerTest extends WebTestCase
         $this->em->persist($h);
         $this->em->flush();
         $this->createdIds['sites'][] = $h->getId();
+        $this->trackSiteForAffiliation($this->em, $h); // D-196
         return $h;
     }
 
@@ -236,6 +240,7 @@ final class PlanningV2GenerationControllerTest extends WebTestCase
         $p->setCreatedBy($surgeon);
         $this->em->persist($p);
         $this->em->flush();
+        $this->affiliateToSite($this->em, $instrumentist, $site); // D-196
         $this->createdIds['posts'][] = $p->getId();
         return $p;
     }
@@ -794,7 +799,7 @@ final class PlanningV2GenerationControllerTest extends WebTestCase
         $this->addShiftConfig($site, '08:00', '13:00');
         $this->makePost($surgeon, $site, null); // null → no pre-assigned → mission will be OPEN
 
-        // FREELANCER bypasses the site-membership requirement for pool eligibility.
+        // D-196 — a freelancer is eligible for the pool only on a site she is affiliated to.
         ['user' => $instrumentist, 'token' => $instrToken] = $this->authenticate($client, 'ROLE_INSTRUMENTIST');
         // authenticate() makes an HTTP request (login) internally, which detaches all
         // entities from $this->em (Symfony resets the EntityManager identity map after each
@@ -803,6 +808,7 @@ final class PlanningV2GenerationControllerTest extends WebTestCase
         $instrumentist = $this->em->find(User::class, $instrumentist->getId());
         $instrumentist->setEmploymentType(EmploymentType::FREELANCER);
         $this->em->flush();
+        $this->affiliateToSite($this->em, $instrumentist, $this->em->find(\App\Entity\Hospital::class, $site->getId()));
 
         // ── Generate + Deploy ─────────────────────────────────────────────────
         $generateResponse = $this->postJson($client, $managerToken, '/api/planning/v2/generate', [
@@ -902,6 +908,7 @@ final class PlanningV2GenerationControllerTest extends WebTestCase
         $this->em->flush();
 
         $site = $this->makeSite();
+        $this->affiliateToSite($this->em, $instrumentist, $site); // D-196 — no freelancer exemption
 
         $response = $this->getJson($client, $token, sprintf(
             '/api/planning/v2/eligible-instrumentists?siteId=%d&date=2026-08-14&startTime=08:00&endTime=18:00',
@@ -948,9 +955,9 @@ final class PlanningV2GenerationControllerTest extends WebTestCase
         self::assertSame(['type' => 'ABSENCE', 'dateStart' => '2026-08-01', 'dateEnd' => '2026-08-16'], $entry['unavailability']);
     }
 
-    /** D-102 — NO_SITE_MEMBERSHIP is informational only, never blocking (D-101). */
+    /** D-196 — NO_SITE_MEMBERSHIP is blocking under every policy (amends D-101/D-102). */
     #[WithoutErrorHandler]
-    public function test_roster_eligible_instrumentists_flags_non_affiliated_but_selectable(): void
+    public function test_roster_eligible_instrumentists_flags_non_affiliated_as_not_selectable(): void
     {
         $client = static::createClient();
         $this->em = static::getContainer()->get(EntityManagerInterface::class);
@@ -969,7 +976,7 @@ final class PlanningV2GenerationControllerTest extends WebTestCase
         $entry = current(array_filter($body['candidates'], fn ($c) => $c['id'] === $instrumentist->getId()));
         self::assertNotFalse($entry);
         self::assertFalse($entry['eligible'], 'raw fact: not affiliated');
-        self::assertTrue($entry['selectable'], 'D-101: NO_SITE_MEMBERSHIP never blocks a manager-driven assignment');
+        self::assertFalse($entry['selectable'], 'D-196: NO_SITE_MEMBERSHIP blocks every assignment, managers included');
         self::assertContains('NO_SITE_MEMBERSHIP', $entry['reasons']);
     }
 
@@ -1066,8 +1073,10 @@ final class PlanningV2GenerationControllerTest extends WebTestCase
         $modResponse = $this->getJson($client, $token, "/api/missions/{$mission->getId()}/eligible-instrumentists?policy=PLANNING_MODIFICATION");
         $modBody = $this->json($modResponse);
         $modEntry = current(array_filter($modBody['candidates'], fn ($c) => $c['id'] === $busy->getId()));
-        self::assertContains('SCHEDULE_CONFLICT', $modEntry['reasons'], 'reason still reported, just not blocking under this policy');
-        self::assertTrue($modEntry['selectable'], 'PLANNING_MODIFICATION: SCHEDULE_CONFLICT never blocks (D-091/D-052)');
+        self::assertContains('SCHEDULE_CONFLICT', $modEntry['reasons']);
+        // D-196 Révision 1 (revises D-091/D-052) — blocking under PLANNING_MODIFICATION too.
+        self::assertFalse($modEntry['selectable'], 'PLANNING_MODIFICATION: SCHEDULE_CONFLICT blocks since D-196 Révision 1');
+        self::assertSame('AFFILIATED_UNAVAILABLE', $modEntry['pickerGroup']);
         self::assertNotNull($modEntry['conflict']);
         self::assertSame($busyMission->getId(), $modEntry['conflict']['missionId']);
     }

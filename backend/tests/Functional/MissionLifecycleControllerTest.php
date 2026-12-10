@@ -2,6 +2,7 @@
 
 namespace App\Tests\Functional;
 
+use App\Tests\Support\AffiliatesInstrumentists;
 use App\Entity\AuditEvent;
 use App\Entity\Hospital;
 use App\Entity\Mission;
@@ -23,6 +24,10 @@ use Symfony\Component\Clock\Test\ClockSensitiveTrait;
  */
 final class MissionLifecycleControllerTest extends WebTestCase
 {
+    /** @var User[] D-196 — freelancers are no longer exempted from site affiliation. */
+    private array $d196Freelancers = [];
+
+    use AffiliatesInstrumentists;
     // D-151 — "now" is frozen just before the fixture dates: a started mission is no
     // longer claimable (MISSION_ALREADY_STARTED), so the fixtures must stay in the future.
     use ClockSensitiveTrait;
@@ -93,6 +98,7 @@ final class MissionLifecycleControllerTest extends WebTestCase
         $this->em->persist($u);
         $this->em->flush();
         $this->createdUserIds[] = $u->getId();
+        $this->trackInstrumentistForAffiliation($this->em, $u); // D-196
         return $u;
     }
 
@@ -114,6 +120,7 @@ final class MissionLifecycleControllerTest extends WebTestCase
         $this->em->persist($h);
         $this->em->flush();
         $this->createdSiteIds[] = $h->getId();
+        $this->trackSiteForAffiliation($this->em, $h); // D-196
         return $h;
     }
 
@@ -132,6 +139,8 @@ final class MissionLifecycleControllerTest extends WebTestCase
         }
         $this->em->persist($m);
         $this->em->flush();
+        $this->affiliateToSite($this->em, $instrumentist, $site); // D-196
+        foreach ($this->d196Freelancers as $freelancer) { $this->affiliateToSite($this->em, $freelancer, $site); } // D-196
         $this->createdMissionIds[] = $m->getId();
         return $m;
     }
@@ -155,6 +164,7 @@ final class MissionLifecycleControllerTest extends WebTestCase
         $u = $this->createUser('ROLE_INSTRUMENTIST');
         $u->setEmploymentType(EmploymentType::FREELANCER);
         $this->em->flush();
+        $this->d196Freelancers[] = $u; // D-196 — affiliated to the test's mission sites
         return $u;
     }
 

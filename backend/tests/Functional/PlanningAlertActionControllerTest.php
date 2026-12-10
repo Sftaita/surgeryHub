@@ -389,7 +389,8 @@ final class PlanningAlertActionControllerTest extends WebTestCase
     // ── Eligible instrumentists ───────────────────────────────────────────────
 
     #[WithoutErrorHandler]
-    public function test_eligible_instrumentists_excludes_non_affiliated(): void
+    /** D-196 — a non-affiliated candidate is listed greyed with NO_SITE_MEMBERSHIP, never selectable. */
+    public function test_eligible_instrumentists_greys_non_affiliated(): void
     {
         $client = static::createClient();
         $this->em = static::getContainer()->get(EntityManagerInterface::class);
@@ -399,6 +400,9 @@ final class PlanningAlertActionControllerTest extends WebTestCase
         $site    = $this->makeSite();
         $otherSite = $this->makeSite();
         $mission = $this->makeMission($surgeon, null, $site, MissionStatus::OPEN);
+        // D-196 (B01-1) — a FUTURE mission: affiliation is not re-applied to a mission already over.
+        $mission->setStartAt(new \DateTimeImmutable('+30 days 08:00'))->setEndAt(new \DateTimeImmutable('+30 days 13:00'));
+        $this->em->flush();
         $alert   = $this->makeAlert($mission, PlanningAlertType::REASSIGNMENT_REQUIRED);
 
         $eligible = $this->makeUser('ROLE_INSTRUMENTIST');
@@ -410,13 +414,14 @@ final class PlanningAlertActionControllerTest extends WebTestCase
         $body = $this->json($client->getResponse());
 
         self::assertSame(Response::HTTP_OK, $client->getResponse()->getStatusCode());
-        // D-102 (Lot 2): a candidate affiliated with a DIFFERENT site than the mission's
-        // is genuinely outside this site-scoped candidate pool (never returned at all —
-        // distinct from the "ghost with NO_SITE_MEMBERSHIP" case, which only applies to
-        // the full-roster Preview Editor endpoint, not this mission-site-scoped one).
+        // D-196 — every active instrumentist is listed: one affiliated to ANOTHER site is a
+        // ghost with NO_SITE_MEMBERSHIP (blocking under every policy), never silently missing.
         $ids = array_map(fn ($i) => $i['id'], $body['candidates']);
         self::assertContains($eligible->getId(), $ids);
-        self::assertNotContains($notAffiliated->getId(), $ids);
+        $outsider = current(array_filter($body['candidates'], fn ($i) => $i['id'] === $notAffiliated->getId()));
+        self::assertNotFalse($outsider);
+        self::assertFalse($outsider['selectable']);
+        self::assertSame(['NO_SITE_MEMBERSHIP'], $outsider['reasons']);
 
         $eligibleEntry = current(array_filter($body['candidates'], fn ($i) => $i['id'] === $eligible->getId()));
         self::assertTrue($eligibleEntry['eligible']);

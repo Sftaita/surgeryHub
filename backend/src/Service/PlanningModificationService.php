@@ -2,6 +2,8 @@
 
 namespace App\Service;
 
+use App\Exception\InstrumentistIneligibleException;
+
 use App\Message\PlanningModificationAppliedMessage;
 use App\Notification\OpenEpisode;
 use App\Enum\OpenEpisodeCause;
@@ -139,9 +141,11 @@ class PlanningModificationService
 
                 // D-091 — a manual reassignment/reschedule can create (or resolve) a cross-site
                 // conflict; re-sync SURGEON_CONFLICT/INSTRUMENTIST_CONFLICT alerts for every
-                // touched mission so the Alertes tab reflects reality immediately. Deliberately
-                // non-blocking here (unlike deploy()): the alert makes the conflict visible for
-                // manager review, it does not reject the save itself. D-167: a mission cancelled
+                // touched mission so the Alertes tab reflects reality immediately. D-196 revision
+                // of D-091: a NEW conflict of an instrumentist is now refused by the save itself
+                // (PLANNING_MODIFICATION blocks SCHEDULE_CONFLICT); what remains to signal here is
+                // a tolerated one (past correction, pre-existing conflict not aggravated), a
+                // surgeon conflict, or a conflict resolved by this batch. D-167: a mission cancelled
                 // by this batch is synced too — it raises nothing, but the conflict alerts it took
                 // part in are re-evaluated (and resolved) instead of outliving it.
                 if ($mission !== null && $mission->getStatus() !== MissionStatus::REJECTED) {
@@ -367,8 +371,8 @@ class PlanningModificationService
         }
 
         if ($mission->getStatus() === MissionStatus::OPEN) {
-            // D-101 — Mode Modification: ABSENT/INACTIVE block, SCHEDULE_CONFLICT does
-            // not (D-091/D-052 — surfaced instead via syncAlertsForMission() below).
+            // D-101 / D-196 — Mode Modification: every reason blocks, SCHEDULE_CONFLICT included
+            // since the D-196 revision of D-091 (no future double-booking by any path).
             $this->postDeploy->assign($mission, $actor, $newInstrumentistId, notify: false, policy: EligibilityEnforcementPolicy::PLANNING_MODIFICATION);
             $detail['assigned']++;
             return true;
@@ -413,6 +417,8 @@ class PlanningModificationService
     private function applyLines(PlanningVersion $version, array $lines, User $actor, array &$counts, array &$touchedMissionIds, array &$detail, array &$removedBy, array &$createdIds): void
     {
             foreach ($this->orderForApplication($lines) as $line) {
+              // D-196 Révision 3 — a refusal names the planning line it comes from.
+              try {
                 $existingMissionId = $line['existingMissionId'] ?? null;
 
                 if ($existingMissionId === null) {
@@ -455,6 +461,9 @@ class PlanningModificationService
                 } else {
                     $counts['unchanged']++;
                 }
+              } catch (InstrumentistIneligibleException $e) {
+                  throw $e->onLine(self::lineContext($line));
+              }
             }
     }
 
@@ -505,6 +514,29 @@ class PlanningModificationService
             'created'          => $counts['created'],
             'unchanged'        => $counts['unchanged'],
         ] + $detail;
+    }
+
+    /**
+     * D-196 Révision 3 — the planning line a refusal comes from (editor identifiers + label).
+     *
+     * @param array<string, mixed> $line
+     * @return array<string, mixed>
+     */
+    private static function lineContext(array $line): array
+    {
+        $date = is_string($line['date'] ?? null) ? $line['date'] : null;
+
+        return [
+            'existingMissionId' => isset($line['existingMissionId']) ? (int) $line['existingMissionId'] : null,
+            'date'              => $date,
+            'dateLabel'         => $date !== null ? (\DateTimeImmutable::createFromFormat('Y-m-d', $date) ?: null)?->format('d/m/Y') : null,
+            'startTime'         => $line['startTime'] ?? null,
+            'endTime'           => $line['endTime'] ?? null,
+            'surgeonId'         => isset($line['surgeonId']) ? (int) $line['surgeonId'] : null,
+            'surgeonName'       => $line['surgeonName'] ?? null,
+            'postId'            => $line['postId'] ?? null,
+            'instrumentistId'   => isset($line['instrumentistId']) ? (int) $line['instrumentistId'] : null,
+        ];
     }
 
     private function createFromLine(PlanningVersion $version, array $line, User $actor): Mission

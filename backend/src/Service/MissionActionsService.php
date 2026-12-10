@@ -4,7 +4,7 @@ namespace App\Service;
 
 use App\Entity\Mission;
 use App\Entity\User;
-use App\Enum\EmploymentType;
+use App\Service\Availability\SiteAffiliation;
 use App\Enum\MissionStatus;
 use App\Enum\PublicationScope;
 use Symfony\Component\Clock\Clock;
@@ -152,7 +152,7 @@ final class MissionActionsService
             return $actions;
         }
 
-        // Instrumentiste : claim si OPEN + éligible (publication + règles EMPLOYEE/FREELANCER)
+        // Instrumentiste : claim si OPEN + éligible (affiliation au site + publication, D-196)
         if ($isInstr && $this->canInstrumentistClaim($mission, $viewer)) {
             $actions[] = 'claim';
         }
@@ -300,22 +300,11 @@ final class MissionActionsService
             return false;
         }
 
-        // Vérifie l'éligibilité via publications:
-        // - TARGETED vers moi => OK
-        // - POOL => FREELANCER OK partout, EMPLOYEE nécessite membership sur le site de la mission
-        $isFreelancer = ($instrumentist->getEmploymentType() === EmploymentType::FREELANCER);
-
-        $hasMembershipForSite = false;
-        if (!$isFreelancer) {
-            $missionSiteId = $mission->getSite()?->getId();
-            if ($missionSiteId !== null) {
-                foreach ($instrumentist->getSiteMemberships() as $sm) {
-                    if ($sm->getSite()?->getId() === $missionSiteId) {
-                        $hasMembershipForSite = true;
-                        break;
-                    }
-                }
-            }
+        // D-196 (B01-5) — same rule as MissionVoter / claim(): affiliation to the mission's
+        // site is required of everyone (no FREELANCER exemption), then the publications:
+        // TARGETED to me, or POOL.
+        if (!SiteAffiliation::isAffiliated($instrumentist, $mission->getSite())) {
+            return false;
         }
 
         // D-177 — same rule as MissionVoter: an active room take-over priority reserves the
@@ -338,7 +327,7 @@ final class MissionActionsService
             }
 
             if ($pub->getScope() === PublicationScope::POOL) {
-                return $isFreelancer ? true : $hasMembershipForSite;
+                return true;
             }
         }
 

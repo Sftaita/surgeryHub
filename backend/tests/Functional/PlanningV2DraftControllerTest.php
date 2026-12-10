@@ -2,6 +2,7 @@
 
 namespace App\Tests\Functional;
 
+use App\Tests\Support\AffiliatesInstrumentists;
 use App\Entity\Absence;
 use App\Entity\AuditEvent;
 use App\Entity\Hospital;
@@ -35,6 +36,7 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
  */
 final class PlanningV2DraftControllerTest extends WebTestCase
 {
+    use AffiliatesInstrumentists;
     private const PASSWORD = 'CasDTest123!';
     private const YEAR     = 2026;
     private const MONTH    = 11;
@@ -180,6 +182,7 @@ final class PlanningV2DraftControllerTest extends WebTestCase
         $this->em->persist($u);
         $this->em->flush();
         $this->createdIds['users'][] = $u->getId();
+        $this->trackInstrumentistForAffiliation($this->em, $u); // D-196
         return $u;
     }
 
@@ -190,6 +193,7 @@ final class PlanningV2DraftControllerTest extends WebTestCase
         $this->em->persist($h);
         $this->em->flush();
         $this->createdIds['sites'][] = $h->getId();
+        $this->trackSiteForAffiliation($this->em, $h); // D-196
         return $h;
     }
 
@@ -235,6 +239,7 @@ final class PlanningV2DraftControllerTest extends WebTestCase
         $p->setCreatedBy($surgeon);
         $this->em->persist($p);
         $this->em->flush();
+        $this->affiliateToSite($this->em, $instrumentist, $site); // D-196
         $this->createdIds['posts'][] = $p->getId();
         return $p;
     }

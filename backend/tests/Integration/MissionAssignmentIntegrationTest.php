@@ -2,6 +2,7 @@
 
 namespace App\Tests\Integration;
 
+use App\Tests\Support\AffiliatesInstrumentists;
 use App\Doctrine\Type\BusinessDateTimeImmutableType;
 use App\Dto\Request\DeclareMissionRequest;
 use App\Entity\Hospital;
@@ -43,6 +44,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
  */
 final class MissionAssignmentIntegrationTest extends KernelTestCase
 {
+    use AffiliatesInstrumentists;
     /** D-150 — the only statuses that may carry an open affectation. */
     private const LIVE_STATUSES = [
         MissionStatus::DECLARED, MissionStatus::ASSIGNED, MissionStatus::IN_PROGRESS,
@@ -116,6 +118,7 @@ final class MissionAssignmentIntegrationTest extends KernelTestCase
         $this->em->flush();
         $this->userIds[] = $u->getId();
 
+        $this->trackInstrumentistForAffiliation($this->em, $u); // D-196
         return $u;
     }
 
@@ -127,6 +130,7 @@ final class MissionAssignmentIntegrationTest extends KernelTestCase
         $this->em->flush();
         $this->siteIds[] = $h->getId();
 
+        $this->trackSiteForAffiliation($this->em, $h); // D-196
         return $h;
     }
 

@@ -14,6 +14,25 @@ final class PlanningDraftReopenConflictTest extends WebTestCase
 {
     use LivingPlanningFixturesTrait;
 
+    /**
+     * D-196 Révision 1 — generation no longer gives one person two overlapping lines of the
+     * same batch (the second is rejected, SCHEDULE_CONFLICT). The conflicting draft these tests
+     * need is the one a generation made before the revision: written directly.
+     */
+    private function legacyConflictingDraft(array $generateBody, int $versionId, \App\Entity\User $who, array $surgeonIds): void
+    {
+        self::assertNotEmpty($generateBody['rejectedAssignments']);
+        foreach ($generateBody['rejectedAssignments'] as $rejected) {
+            self::assertSame(['SCHEDULE_CONFLICT'], $rejected['reasons'], 'generation refuses the second overlapping line of each Monday');
+        }
+        $monday = $this->firstMonday()->format('Y-m-d');
+        $n = $this->em->getConnection()->executeStatement(
+            'UPDATE mission SET instrumentist_id = ? WHERE planning_version_id = ? AND instrumentist_id IS NULL AND DATE(start_at) = ? AND surgeon_id IN (' . implode(',', array_map('intval', $surgeonIds)) . ')',
+            [$who->getId(), $versionId, $monday],
+        );
+        self::assertSame(1, $n);
+    }
+
     #[WithoutErrorHandler]
     public function test_a_reopened_draft_shows_the_real_conflicts_deploy_blocks_on(): void
     {
@@ -32,6 +51,7 @@ final class PlanningDraftReopenConflictTest extends WebTestCase
         ]);
         self::assertSame(200, $gen->getStatusCode(), (string) $gen->getContent());
         $versionId = (int) $this->body($gen)['versionId'];
+        $this->legacyConflictingDraft($this->body($gen), $versionId, $sophie, [$berger->getId(), $petronilia->getId()]);
 
         $reopen = $this->api($client, $token, 'GET', "/api/planning/v2/drafts/{$versionId}");
         self::assertSame(200, $reopen->getStatusCode(), (string) $reopen->getContent());
@@ -64,8 +84,10 @@ final class PlanningDraftReopenConflictTest extends WebTestCase
         $site = $this->makeSite();
         $sophie = $this->makeSiteInstrumentist($site, 'Sophie', 'Collette');
         $perrine = $this->makeSiteInstrumentist($site, 'Perrine', 'Pineux');
-        $this->makeMondayPost($this->makeUser('ROLE_SURGEON', 'Yorick', 'Berger'), $site, $sophie);
-        $this->makeMondayPost($this->makeUser('ROLE_SURGEON', 'Ana', 'Petronilia'), $site, $sophie);
+        $berger = $this->makeUser('ROLE_SURGEON', 'Yorick', 'Berger');
+        $petronilia = $this->makeUser('ROLE_SURGEON', 'Ana', 'Petronilia');
+        $this->makeMondayPost($berger, $site, $sophie);
+        $this->makeMondayPost($petronilia, $site, $sophie);
         $this->makeMondayPost($this->makeUser('ROLE_SURGEON', 'Jean', 'Libre'), $site, null);
 
         $gen = $this->api($client, $token, 'POST', '/api/planning/v2/generate', [
@@ -73,6 +95,7 @@ final class PlanningDraftReopenConflictTest extends WebTestCase
         ]);
         self::assertSame(200, $gen->getStatusCode(), (string) $gen->getContent());
         $versionId = (int) $this->body($gen)['versionId'];
+        $this->legacyConflictingDraft($this->body($gen), $versionId, $sophie, [$berger->getId(), $petronilia->getId()]);
         $lines = $this->body($this->api($client, $token, 'GET', "/api/planning/v2/drafts/{$versionId}"))['lines'];
 
         // The manager only staffs the free post; every other line is resent unchanged.

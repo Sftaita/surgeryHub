@@ -2,6 +2,7 @@
 
 namespace App\Service;
 
+use App\Service\Availability\InstrumentistScheduleLock;
 use App\Activity\Recorder\PlanningActivityRecorder;
 use App\Entity\Hospital;
 use App\Entity\Mission;
@@ -30,10 +31,15 @@ class PlanningDeploymentService
         private readonly PlanningActivityRecorder $activity,
         private readonly MultiRoomConfirmationService $multiRoom,
         ?MissionAssignmentService $assignments = null,
+        // D-196 — always autowired; a plain unit test that omits it still gets the real lock.
+        ?InstrumentistScheduleLock $scheduleLock = null,
     ) {
         // Always autowired; a plain unit test that omits it still gets the real writer.
         $this->assignments = $assignments ?? new MissionAssignmentService($em);
+        $this->scheduleLock = $scheduleLock ?? new InstrumentistScheduleLock($em);
     }
+
+    private readonly InstrumentistScheduleLock $scheduleLock;
 
     /**
      * Deploy a PlanningVersion — only fast DB operations run synchronously:
@@ -96,8 +102,33 @@ class PlanningDeploymentService
         $archivedVersionId = null;
         $assignedCount     = null;
 
+        // D-196 — steps 2 to 4 are ONE transaction, opened before anything is activated: the
+        // instrumentists of the version's DRAFT missions are locked (ascending id) and the
+        // blocking checks re-run under those locks — an engagement taken concurrently since the
+        // revalidation above (claim, assignment elsewhere…) is seen, and the deploy refused,
+        // before the version is activated or any mission published.
+        if ($version !== null) {
+            $this->em->getConnection()->beginTransaction();
+            try {
+                $this->scheduleLock->acquire(...array_map('intval', $this->em->getConnection()->fetchFirstColumn(
+                    'SELECT DISTINCT instrumentist_id FROM mission WHERE planning_version_id = ? AND status = ? AND instrumentist_id IS NOT NULL',
+                    [$version->getId(), MissionStatus::DRAFT->value],
+                )));
+                $locked = $this->draftRevalidation->revalidate($version);
+                if (!empty($locked['blockingConflicts'])) {
+                    throw new PlanningDraftConflictException($locked['blockingConflicts']);
+                }
+            } catch (\Throwable $e) {
+                if ($this->em->getConnection()->isTransactionActive()) {
+                    $this->em->getConnection()->rollBack();
+                }
+                throw $e;
+            }
+        }
+
         // ── 2. Archive the current ACTIVE version (if any) ───────────────────
         if ($version !== null) {
+          try {
             $previousActive = $this->findActiveVersion($version->getSite()?->getId(), $fromDate, $toDate, $version->getSiteGroup()?->getId());
             if ($previousActive !== null && $previousActive->getId() !== $version->getId()) {
                 $previousActive->setStatus(PlanningVersionStatus::ARCHIVED);
@@ -118,6 +149,12 @@ class PlanningDeploymentService
             // surfaces this kind of bug. Affects V1 and V2 equally; this service is
             // reused unchanged by both, see docs/planning-v2-architecture-freeze.md §D).
             $this->em->flush();
+          } catch (\Throwable $e) {
+            if ($this->em->getConnection()->isTransactionActive()) {
+                $this->em->getConnection()->rollBack();
+            }
+            throw $e;
+          }
         }
 
         // ── 4. Publish missions — two targeted bulk UPDATEs ──────────────────
@@ -125,8 +162,8 @@ class PlanningDeploymentService
         if ($version !== null) {
             // D-150 — publishing and opening the affectations of the published missions commit
             // together: a mission is never ASSIGNED without its MissionAssignment.
+            // D-196 — the transaction opened before step 2 (locks held since).
             $publication = $this->em->getConnection();
-            $publication->beginTransaction();
             try {
                 // 4a. Pre-assigned missions (instrumentist already set) → ASSIGNED.
                 //     These instrumentists own their mission immediately; no pool claim needed.

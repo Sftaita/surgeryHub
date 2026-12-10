@@ -22,9 +22,20 @@ use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
  * sites), a different-surgeon double-booking of the same instrumentist, or an ABSENCE
  * conflict (no second mission to pair against at all) are never waivable — they stay
  * unconditionally blocking.
+ *
+ * D-196 revision of D-091 (2026-12-08) — CLOSED. A schedule conflict on a future engagement of
+ * an instrumentist blocks on every path, deployment included, and no manager override
+ * remains: isWaivable() answers "never", authorize() therefore refuses every pair, and
+ * findActiveWaiver() no longer lets any waiver — even one authorized before — skip a
+ * conflict. Existing rows are kept untouched (history; a rollback of the code restores their
+ * effect). A legitimate multi-room prestation (D-156: same instrumentist, surgeon, site, day,
+ * BLOC) is not a conflict at all and never needed a waiver.
  */
 final class MissionConflictWaiverService
 {
+    /** D-196 revision of D-091 — see the class docblock. */
+    private const WAIVERS_CLOSED = true;
+
     public function __construct(
         private readonly EntityManagerInterface $em,
     ) {
@@ -33,6 +44,11 @@ final class MissionConflictWaiverService
     /** @return array{waivable: bool, reason: ?string} */
     public function isWaivable(Mission $a, Mission $b): array
     {
+        // D-196 revision of D-091 — no conflict of an instrumentist is waivable any more.
+        if (self::WAIVERS_CLOSED) {
+            return ['waivable' => false, 'reason' => "Conflit horaire de l'instrumentiste : il n'est plus dérogeable (D-196) — modifiez l'horaire ou l'instrumentiste de l'une des missions."];
+        }
+
         $surgeonA = $a->getSurgeon();
         $surgeonB = $b->getSurgeon();
         if ($surgeonA === null || $surgeonB === null || $surgeonA->getId() !== $surgeonB->getId()) {
@@ -62,6 +78,11 @@ final class MissionConflictWaiverService
      */
     public function findActiveWaiver(Mission $a, Mission $b): ?MissionConflictWaiver
     {
+        // D-196 revision of D-091 — a waiver, even authorized before, never skips a conflict.
+        if (self::WAIVERS_CLOSED) {
+            return null;
+        }
+
         [$low, $high] = $this->canonicalOrder($a, $b);
 
         $waiver = $this->em->getRepository(MissionConflictWaiver::class)->findOneBy(

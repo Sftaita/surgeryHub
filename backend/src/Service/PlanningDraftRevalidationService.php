@@ -145,6 +145,30 @@ class PlanningDraftRevalidationService
                 continue;
             }
 
+            // D-196 (B01-2/B01-5) — a DRAFT whose instrumentist is (no longer) affiliated to its
+            // site is never published: deploying it would newly engage her there. Blocking, the
+            // manager changes the line or affiliates her (never automatically).
+            if ($instrumentist !== null && $mission->getSite() !== null && $this->eligibility !== null
+                && !$this->eligibility->hasSiteMembership($instrumentist, $mission->getSite())) {
+                $blockingConflicts[] = [
+                    'type'              => 'NOT_AFFILIATED',
+                    'missionId'         => $mission->getId(),
+                    'date'              => $start->format('Y-m-d'),
+                    'siteId'            => $mission->getSite()->getId(),
+                    'siteName'          => $mission->getSite()->getName(),
+                    'surgeonId'         => $surgeon?->getId(),
+                    'surgeonName'       => $surgeon !== null ? self::displayName($surgeon) : null,
+                    'instrumentistId'   => $instrumentist->getId(),
+                    'instrumentistName' => self::displayName($instrumentist),
+                    'reason'            => sprintf(
+                        "Instrumentiste %s non affilié(e) à %s — déploiement bloqué : changez l'instrumentiste de cette ligne ou affiliez-le(la) au site.",
+                        self::displayName($instrumentist),
+                        $mission->getSite()->getName(),
+                    ),
+                ];
+                continue;
+            }
+
             // D-152 — a DRAFT prepared before an incompatibility was created would otherwise be
             // published as an incompatible affectation: the deploy is blocked until the
             // manager changes the line (never silently unassigned).

@@ -15,6 +15,7 @@ const TYPE_LABELS: Record<PlanningAlertType, string> = {
   OCCURRENCE_CANCELLED: "Mission annulée",
   INSTRUMENTIST_INACTIVE: "Instrumentiste inactif",
   SURGEON_INCOMPATIBILITY: "Incompatibilité chirurgien–instrumentiste",
+  SITE_AFFILIATION_REMOVED: "Affiliation au site retirée",
 };
 
 type Severity = "crit" | "warn" | "info";
@@ -28,6 +29,7 @@ const TYPE_SEVERITY: Record<PlanningAlertType, Severity> = {
   OCCURRENCE_CANCELLED: "warn",
   INSTRUMENTIST_INACTIVE: "warn",
   SURGEON_INCOMPATIBILITY: "crit",
+  SITE_AFFILIATION_REMOVED: "warn",
 };
 
 const STATUS_LABELS: Record<PlanningAlertStatus, string> = {
@@ -99,10 +101,17 @@ function buildProbleme(alert: PlanningAlertV2): string {
       return `Instrumentiste devenu(e) inactif(ve) — mission du ${formatFr(date)} toujours assignée`;
     case "SURGEON_INCOMPATIBILITY":
       return `Instrumentiste incompatible avec ${surgeon} — mission du ${formatFr(date)} toujours affectée : réaffectez-la, ouvrez-la au pool ou levez l'incompatibilité`;
+    case "SITE_AFFILIATION_REMOVED":
+      return `Instrumentiste plus affilié(e) à ce site — mission du ${formatFr(date)} toujours affectée (jamais annulée automatiquement) : réaffectez-la, ouvrez-la au pool ou affiliez à nouveau l'instrumentiste`;
   }
 }
 
 function buildImpact(alert: PlanningAlertV2): string {
+  // D-196 — these alerts concern a mission that KEEPS its instrumentist (never cancelled):
+  // it is to be reviewed, not "without instrumentist".
+  if (alert.type === "SITE_AFFILIATION_REMOVED" || alert.type === "INSTRUMENTIST_INACTIVE" || alert.type === "SURGEON_INCOMPATIBILITY") {
+    return `1 mission toujours affectée à revoir le ${formatFr(alert.mission.startAt?.slice(0, 10))}`;
+  }
   const type = alert.mission.status === "ASSIGNED" || alert.mission.status === "OPEN" ? "mission" : "poste";
   return `1 ${type} de bloc sans instrumentiste confirmée le ${formatFr(alert.mission.startAt?.slice(0, 10))}`;
 }

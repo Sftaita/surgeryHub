@@ -43,6 +43,10 @@ final class MissionUrgentReassignmentTest extends TestCase
     protected function setUp(): void
     {
         $this->em = $this->createMock(EntityManagerInterface::class);
+        // D-196 — mutations run inside their transaction (InstrumentistScheduleLock / guard).
+        $connection = $this->createMock(\Doctrine\DBAL\Connection::class);
+        $connection->method('isTransactionActive')->willReturn(true);
+        $this->em->method('getConnection')->willReturn($connection);
         $this->bus = $this->createMock(MessageBusInterface::class);
         $this->bus->method('dispatch')->willReturnCallback(function (object $m) { $this->dispatched[] = $m; return new Envelope($m); });
         $this->audit = $this->createMock(AuditService::class);

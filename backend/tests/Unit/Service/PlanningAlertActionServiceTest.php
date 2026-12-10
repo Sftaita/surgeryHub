@@ -46,6 +46,10 @@ class PlanningAlertActionServiceTest extends TestCase
     protected function setUp(): void
     {
         $this->em                  = $this->createMock(EntityManagerInterface::class);
+        // D-196 — mutations run inside their transaction (InstrumentistScheduleLock / guard).
+        $connection = $this->createMock(\Doctrine\DBAL\Connection::class);
+        $connection->method('isTransactionActive')->willReturn(true);
+        $this->em->method('getConnection')->willReturn($connection);
         $this->alertService        = $this->createMock(PlanningAlertService::class);
         $this->deployService       = $this->createMock(MissionPostDeployService::class);
         $this->conflictDetection   = $this->createMock(PlanningConflictDetectionService::class);
@@ -84,6 +88,9 @@ class PlanningAlertActionServiceTest extends TestCase
                     $q->method('getSingleScalarResult')->willReturnCallback(fn () => $this->absent ? 1 : 0);
                 } elseif (str_contains($dql, 'JOIN u.siteMemberships sm')) {
                     $q->method('getResult')->willReturnCallback(fn () => $this->candidateRows);
+                } elseif (str_contains($dql, 'FROM App\Entity\Mission m')) {
+                    // D-196 — the instrumentist's blocking engagements (InstrumentistCommitmentReader).
+                    $q->method('getResult')->willReturnCallback(fn () => $this->conflicting ? [$this->makeConflictingMissionStub()] : []);
                 }
 
                 return $q;
@@ -132,8 +139,9 @@ class PlanningAlertActionServiceTest extends TestCase
         $m->setSurgeon($surgeon);
         $m->setInstrumentist($instrumentist);
         $m->setSite($site);
-        $m->setStartAt(new \DateTimeImmutable('2026-02-02 08:00:00'));
-        $m->setEndAt(new \DateTimeImmutable('2026-02-02 13:00:00'));
+        // D-196 — a FUTURE mission: affiliation is not re-applied to a mission already over (B01-1).
+        $m->setStartAt(new \DateTimeImmutable('2030-02-04 08:00:00'));
+        $m->setEndAt(new \DateTimeImmutable('2030-02-04 13:00:00'));
         $m->setCreatedBy($surgeon);
         $m->setSchedulePrecision(SchedulePrecision::EXACT);
         $rp = new \ReflectionProperty(Mission::class, 'id');

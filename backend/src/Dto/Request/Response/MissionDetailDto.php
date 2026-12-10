@@ -136,5 +136,14 @@ final class MissionDetailDto
         public readonly ?array $cancellation = null,
         /** D-182 — duplicate links: {replacedByMissionId, replacesMissionIds}, null when none. */
         public readonly ?array $replacement = null,
+        /**
+         * D-196 (B01-3) — managers only, DECLARED missions only: what the instrumentist's
+         * declaration reveals, computed by MissionEligibilityService::declarationReview() and
+         * shown before approval — {reasons: string[] (EligibilityReason values, e.g.
+         * SCHEDULE_CONFLICT, ABSENT), conflicts: [{missionId, missionStatus, siteName,
+         * surgeonName, startAt, endAt, source}]}. Never blocking: the activity really happened.
+         * Null otherwise.
+         */
+        public readonly ?array $declarationReview = null,
     ) {}
 }

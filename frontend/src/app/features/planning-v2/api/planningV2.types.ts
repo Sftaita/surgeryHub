@@ -15,7 +15,9 @@ export type PlanningAlertType =
   | "OCCURRENCE_CANCELLED"
   | "INSTRUMENTIST_INACTIVE"
   // D-152 — a future mission still affected to an instrumentist incompatible with its surgeon.
-  | "SURGEON_INCOMPATIBILITY";
+  | "SURGEON_INCOMPATIBILITY"
+  // D-196 — a future mission of an instrumentist whose affiliation to its site was removed.
+  | "SITE_AFFILIATION_REMOVED";
 export type PlanningAlertStatus = "OPEN" | "ACKNOWLEDGED" | "RESOLVED" | "IGNORED";
 export type PreviewLineStatus = "SKIPPED" | "UNCOVERED" | "COVERED" | "MODIFIED" | "CONFLICT";
 export type MissionStatus =
@@ -35,12 +37,23 @@ export interface SiteRefV2 {
 
 // ── Recurrence ───────────────────────────────────────────────────────────────
 
+/**
+ * D-195 — which weeks a WEEKLY rule is active in: ISO 8601 even / odd weeks, strict
+ * alternation from a reference date, or every week. Decided by the backend (never inferred
+ * from the anchor on the client).
+ */
+export type RecurrenceWeekPattern = "EVERY_WEEK" | "ISO_EVEN" | "ISO_ODD" | "ALTERNATING";
+
 export interface RecurrenceRuleV2 {
   frequency: RecurrenceFrequency;
   interval: number;
   weekdays: number[]; // ISO 1=Monday..7=Sunday — required for both WEEKLY and MONTHLY
   anchorDate: string; // YYYY-MM-DD
   monthWeeks: number[]; // MONTHLY only: occurrence numbers in the month (1-5), empty for WEEKLY
+  /** D-195 — stored pattern; null = rule created before D-195 and not classified yet. */
+  weekPattern?: RecurrenceWeekPattern | null;
+  /** D-195 — behaviour actually applied by the engine (null for MONTHLY). */
+  effectiveWeekPattern?: RecurrenceWeekPattern | null;
 }
 
 const WEEKDAY_LABELS = ["", "lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
@@ -72,8 +85,29 @@ export function summarizeRecurrence(rule: RecurrenceRuleV2): string {
     }
     return rule.interval === 1 ? "Tous les mois" : `Tous les ${rule.interval} mois`;
   }
-  const cadence = rule.interval === 1 ? "Toutes les semaines" : `Une semaine sur ${rule.interval}`;
+  const cadence = weeklyCadence(rule);
   return days ? `${cadence} · ${days}` : cadence;
+}
+
+/** D-195 — wording of a WEEKLY rule; an unclassified every-other-week rule is flagged. */
+function weeklyCadence(rule: RecurrenceRuleV2): string {
+  switch (rule.weekPattern) {
+    case "ISO_EVEN":
+      return "Semaines ISO paires";
+    case "ISO_ODD":
+      return "Semaines ISO impaires";
+    case "ALTERNATING":
+      return `Une semaine sur ${rule.interval} (depuis le ${formatShortDate(rule.anchorDate)})`;
+    case "EVERY_WEEK":
+      return "Toutes les semaines";
+    default:
+      return rule.interval === 1 ? "Toutes les semaines" : `Une semaine sur ${rule.interval} (à confirmer)`;
+  }
+}
+
+function formatShortDate(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  return d && m && y ? `${d}/${m}/${y}` : iso;
 }
 
 // ── Surgeon posts ────────────────────────────────────────────────────────────
@@ -107,6 +141,8 @@ export interface SurgeonPostInput {
     weekdays?: number[];
     anchorDate: string;
     monthWeeks?: number[];
+    /** D-195 — explicit for WEEKLY presets; null lets the server read an unclassified legacy rule. */
+    weekPattern?: RecurrenceWeekPattern | null;
   };
 }
 
@@ -582,12 +618,29 @@ export interface ConflictDetail {
  * always lists everything found, even when non-blocking under this policy (e.g. a
  * SCHEDULE_CONFLICT warning that stays selectable under PLANNING_MODIFICATION).
  */
+/**
+ * D-196 — the group a manager picker shows a candidate in, decided by the server
+ * (MissionEligibilityService::serializeCandidate()), never recomputed here.
+ */
+export type CandidatePickerGroup = "AVAILABLE" | "AFFILIATED_UNAVAILABLE" | "NOT_AFFILIATED";
+
+export type CandidateAction = "ASSIGN" | "ASSIGN_ADMINISTRATIVE_CORRECTION";
+
 export interface CandidateEligibility {
   id: number;
   name: string;
   email: string;
   eligible: boolean;
   selectable: boolean;
+  /** D-196 — affiliated to the slot's site (null: unknown / slot without site). */
+  affiliated: boolean | null;
+  pickerGroup: CandidatePickerGroup;
+  /**
+   * D-196 — what the manager may do with this candidate in this context, decided by the
+   * server: ["ASSIGN"], ["ASSIGN_ADMINISTRATIVE_CORRECTION"] (mission already over, person not
+   * affiliated — exceptional, traced) or [] (not selectable).
+   */
+  allowedActions: CandidateAction[];
   reasons: EligibilityReason[];
   unavailability: UnavailabilityDetail | null;
   conflict: ConflictDetail | null;

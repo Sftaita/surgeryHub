@@ -2,6 +2,9 @@
 
 namespace App\Service;
 
+use App\Service\Availability\InstrumentistEngagementGuard;
+use App\Service\Availability\InstrumentistCommitmentReader;
+use App\Service\Availability\InstrumentistScheduleLock;
 use App\Service\Prestation\MultiRoomConfirmationService;
 use App\Service\Prestation\PrestationGrouping;
 
@@ -20,7 +23,6 @@ use App\Enum\OccurrenceExceptionSource;
 use App\Enum\OccurrenceExceptionType;
 use App\Enum\PlanningVersionScopeSource;
 use App\Enum\PlanningVersionStatus;
-use App\Enum\RecurrenceFrequency;
 use App\Enum\SchedulePrecision;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -42,7 +44,20 @@ class PlanningGeneratorServiceV2
         private readonly MissionEligibilityService $eligibilityService,
         private readonly PlanningActivityRecorder $activity,
         private readonly ?MultiRoomConfirmationService $multiRoom = null,
-    ) {}
+        // D-196 — always autowired; plain unit tests get the real guard.
+        ?InstrumentistEngagementGuard $engagementGuard = null,
+        ?RecurrenceExpander $recurrence = null,
+    ) {
+        $this->engagementGuard = $engagementGuard
+            ?? new InstrumentistEngagementGuard($em, $eligibilityService, new InstrumentistScheduleLock($em));
+        // D-195 — the single, pure recurrence engine (optional only so that hand-built test
+        // instances keep working; the container always injects the shared service).
+        $this->recurrence = $recurrence ?? new RecurrenceExpander();
+    }
+
+    private readonly InstrumentistEngagementGuard $engagementGuard;
+
+    private readonly RecurrenceExpander $recurrence;
 
     /**
      * D-156 — what the last preview() did for occurrences matched WITHOUT a stable link (by the
@@ -87,9 +102,11 @@ class PlanningGeneratorServiceV2
         $allPosts = $this->loadActivePosts($siteIds, $from, $to, $surgeonId);
         // Query 2: all absences overlapping the month → [userId => [[start,end], ...]]
         $absencesByUser = $this->loadAbsencesMap($from, $to);
-        // Query 3: all existing missions in the period/sites → claim pool + instrumentist index
-        $existingMissionsPool    = $this->loadExistingMissionsPool($from, $to, $siteIds);
-        $missionsByInstrumentist = $this->buildInstrumentistIndex($existingMissionsPool);
+        // Query 3: existing missions of the period — those of the sites → claim pool; plus,
+        // D-196 (B01-4), every mission WITH an instrumentist on ANY site → her blocking
+        // engagements (same single query: the preview no longer misses a conflict on a site
+        // outside the generation, nor in another site group or planning version).
+        [$existingMissionsPool, $missionsByInstrumentist] = $this->loadExistingMissionsPool($from, $to, $siteIds);
         // Query 4: shift-period hour configs for the resolved sites
         $shiftConfigs = $this->loadShiftPeriodConfigs($siteIds);
         // Query 5: one-off occurrence exceptions for these posts (CANCELLED/MOVED/TIME_OVERRIDE/INSTRUMENTIST_OVERRIDE)
@@ -434,6 +451,11 @@ class PlanningGeneratorServiceV2
                 'weekdays'   => $weekdays,
                 'monthWeeks' => $monthWeeks,
             ];
+            // D-195 — only when set, so that the fingerprint of an unclassified (legacy) post is
+            // unchanged by the new column.
+            if ($rule->getWeekPattern() !== null) {
+                $postData[array_key_last($postData)]['weekPattern'] = $rule->getWeekPattern()->value;
+            }
         }
         usort($postData, static fn (array $a, array $b) => $a['id'] <=> $b['id']);
 
@@ -503,110 +525,121 @@ class PlanningGeneratorServiceV2
 
         $this->em->persist($version);
 
-        $created  = 0;
-        $updated  = 0;
-        $skipped  = 0;
-        $rejected = [];
-        // D-156 — multi-room confirmations decided in the editor: groups confirmed there
-        // (multiRoomConfirmedKey) and missions the manager staffed himself (never asked to
-        // confirm a decision he just took). Recorded once the missions exist.
-        $confirmedKeys    = [];
-        $explicitMissions = [];
+        // H1 (D-126) — the version, its missions and its PLANNING_GENERATED journal entry
+        // commit together: a generated version never exists without its trace (nor the
+        // reverse). Plain connection-level transaction (not wrapInTransaction()).
+        // D-196 — opened BEFORE the lines are built: every instrumentist written on a new or
+        // updated DRAFT is locked (InstrumentistScheduleLock) and re-read under that lock in
+        // this very transaction (guardInstrumentist()), never checked then written apart.
+        $connection = $this->em->getConnection();
+        $connection->beginTransaction();
+        try {
+            // D-196 — the whole batch's instrumentists locked up front, by ascending id: two
+            // batches (or a batch and a single assignment) never wait on each other in a cycle.
+            $this->engagementGuard->lock(...array_values(array_filter(array_map(
+                static fn (array $l) => isset($l['instrumentistId']) ? (int) $l['instrumentistId'] : null,
+                $lines,
+            ))));
+            // D-196 — two lines of this batch never give one person overlapping missions.
+            $this->engagementGuard->beginBatch();
 
-        foreach ($lines as $line) {
-            if (is_string($line['multiRoomConfirmedKey'] ?? null) && $line['status'] !== 'SKIPPED') {
-                $confirmedKeys[$line['multiRoomConfirmedKey']] = true;
-            }
-            if ($line['status'] === 'SKIPPED') {
-                $skipped++;
-                continue;
-            }
+            $created  = 0;
+            $updated  = 0;
+            $skipped  = 0;
+            $rejected = [];
+            // D-156 — multi-room confirmations decided in the editor: groups confirmed there
+            // (multiRoomConfirmedKey) and missions the manager staffed himself (never asked to
+            // confirm a decision he just took). Recorded once the missions exist.
+            $confirmedKeys    = [];
+            $explicitMissions = [];
 
-            // Override mode: the editor's explicit decision — always sync instrumentist, enforce R-01.
-            if ($overrideLines !== null && ($line['existingMissionId'] ?? null) !== null) {
-                $mission = $this->em->find(Mission::class, $line['existingMissionId']);
-                if ($mission === null || $mission->getStatus() !== MissionStatus::DRAFT) {
+            foreach ($lines as $line) {
+                if (is_string($line['multiRoomConfirmedKey'] ?? null) && $line['status'] !== 'SKIPPED') {
+                    $confirmedKeys[$line['multiRoomConfirmedKey']] = true;
+                }
+                if ($line['status'] === 'SKIPPED') {
                     $skipped++;
                     continue;
                 }
-                $mission->setPlanningVersion($version);
-                $this->adoptOccurrenceLink($mission, $line);
-                $newInstrumentist = ($line['instrumentistId'] ?? null) !== null
-                    ? $this->em->find(User::class, $line['instrumentistId'])
-                    : null;
-                $newInstrumentist = $this->guardInstrumentist($mission, $newInstrumentist, $rejected);
-                $mission->setInstrumentist($newInstrumentist);
-                if ($newInstrumentist !== null && $this->isExplicitAssignment($line)) {
-                    $explicitMissions[] = $mission;
-                }
-                $updated++;
-                continue;
-            }
 
-            if ($line['existingMissionId'] !== null && $line['status'] === 'MODIFIED') {
-                $mission = $this->em->find(Mission::class, $line['existingMissionId']);
-                if ($mission !== null) {
-                    if ($mission->getStatus() !== MissionStatus::DRAFT) {
+                // Override mode: the editor's explicit decision — always sync instrumentist, enforce R-01.
+                if ($overrideLines !== null && ($line['existingMissionId'] ?? null) !== null) {
+                    $mission = $this->em->find(Mission::class, $line['existingMissionId']);
+                    if ($mission === null || $mission->getStatus() !== MissionStatus::DRAFT) {
                         $skipped++;
                         continue;
                     }
-                    $newInstrumentist = $line['instrumentistId'] !== null
+                    $mission->setPlanningVersion($version);
+                    $this->adoptOccurrenceLink($mission, $line);
+                    $newInstrumentist = ($line['instrumentistId'] ?? null) !== null
                         ? $this->em->find(User::class, $line['instrumentistId'])
                         : null;
                     $newInstrumentist = $this->guardInstrumentist($mission, $newInstrumentist, $rejected);
                     $mission->setInstrumentist($newInstrumentist);
-                    $mission->setPlanningVersion($version);
-                    $this->adoptOccurrenceLink($mission, $line);
+                    if ($newInstrumentist !== null && $this->isExplicitAssignment($line)) {
+                        $explicitMissions[] = $mission;
+                    }
                     $updated++;
+                    continue;
                 }
-                continue;
-            }
 
-            if ($line['existingMissionId'] !== null) {
-                $mission = $this->em->find(Mission::class, $line['existingMissionId']);
-                if ($mission !== null && $mission->getStatus() === MissionStatus::DRAFT) {
-                    $mission->setPlanningVersion($version);
-                    $this->adoptOccurrenceLink($mission, $line);
-
-                    if (($line['freedFrom'] ?? false) && $line['instrumentistId'] !== null && $mission->getInstrumentist() === null) {
-                        $freed = $this->em->find(User::class, $line['instrumentistId']);
-                        $freed = $this->guardInstrumentist($mission, $freed, $rejected);
-                        if ($freed !== null) {
-                            $mission->setInstrumentist($freed);
-                            $updated++;
+                if ($line['existingMissionId'] !== null && $line['status'] === 'MODIFIED') {
+                    $mission = $this->em->find(Mission::class, $line['existingMissionId']);
+                    if ($mission !== null) {
+                        if ($mission->getStatus() !== MissionStatus::DRAFT) {
+                            $skipped++;
                             continue;
                         }
+                        $newInstrumentist = $line['instrumentistId'] !== null
+                            ? $this->em->find(User::class, $line['instrumentistId'])
+                            : null;
+                        $newInstrumentist = $this->guardInstrumentist($mission, $newInstrumentist, $rejected);
+                        $mission->setInstrumentist($newInstrumentist);
+                        $mission->setPlanningVersion($version);
+                        $this->adoptOccurrenceLink($mission, $line);
+                        $updated++;
                     }
+                    continue;
                 }
-                $skipped++;
-                continue;
+
+                if ($line['existingMissionId'] !== null) {
+                    $mission = $this->em->find(Mission::class, $line['existingMissionId']);
+                    if ($mission !== null && $mission->getStatus() === MissionStatus::DRAFT) {
+                        $mission->setPlanningVersion($version);
+                        $this->adoptOccurrenceLink($mission, $line);
+
+                        if (($line['freedFrom'] ?? false) && $line['instrumentistId'] !== null && $mission->getInstrumentist() === null) {
+                            $freed = $this->em->find(User::class, $line['instrumentistId']);
+                            $freed = $this->guardInstrumentist($mission, $freed, $rejected);
+                            if ($freed !== null) {
+                                $mission->setInstrumentist($freed);
+                                $updated++;
+                                continue;
+                            }
+                        }
+                    }
+                    $skipped++;
+                    continue;
+                }
+
+                $mission = $this->createMissionFromLine($line, $version, $generatedBy, $rejected);
+                if ($mission === null) { $skipped++; continue; }
+
+                $this->em->persist($mission);
+                if ($mission->getInstrumentist() !== null && $this->isExplicitAssignment($line)) {
+                    $explicitMissions[] = $mission;
+                }
+                $created++;
             }
 
-            $mission = $this->createMissionFromLine($line, $version, $generatedBy, $rejected);
-            if ($mission === null) { $skipped++; continue; }
+            $result = [
+                'versionId'           => null,
+                'created'             => $created,
+                'updated'             => $updated,
+                'skipped'             => $skipped,
+                'rejectedAssignments' => $rejected,
+            ];
 
-            $this->em->persist($mission);
-            if ($mission->getInstrumentist() !== null && $this->isExplicitAssignment($line)) {
-                $explicitMissions[] = $mission;
-            }
-            $created++;
-        }
-
-        $result = [
-            'versionId'           => null,
-            'created'             => $created,
-            'updated'             => $updated,
-            'skipped'             => $skipped,
-            'rejectedAssignments' => $rejected,
-        ];
-
-        // H1 (D-126) — the version, its missions and its PLANNING_GENERATED journal entry
-        // commit together: a generated version never exists without its trace (nor the
-        // reverse). Plain connection-level transaction (not wrapInTransaction()) so the
-        // existing flush-based behaviour and its tests stay byte-for-byte the same.
-        $connection = $this->em->getConnection();
-        $connection->beginTransaction();
-        try {
             $this->em->flush();
             $this->multiRoom?->recordFromSave($version, $confirmedKeys, $explicitMissions, $generatedBy);
             $result['versionId'] = $version->getId();
@@ -617,6 +650,8 @@ class PlanningGeneratorServiceV2
                 $connection->rollBack();
             }
             throw $e;
+        } finally {
+            $this->engagementGuard->endBatch();
         }
 
         // D-091 — surface cross-site conflicts as PlanningAlert rows right after
@@ -652,8 +687,15 @@ class PlanningGeneratorServiceV2
             return null;
         }
 
-        $eligibility = $this->eligibilityService->evaluateForReassignment($mission, $candidate);
+        // D-196 — inside the writing transaction (generate(), PlanningDraftService::update()):
+        // under her schedule lock, locking read of her engagements on every site.
+        $eligibility = $this->em->getConnection()->isTransactionActive()
+            ? $this->engagementGuard->evaluateLocked($mission, $candidate)
+            : $this->eligibilityService->evaluateForReassignment($mission, $candidate);
         if ($eligibility->eligible) {
+            // D-196 — the next lines of this batch are checked against this one too.
+            $this->engagementGuard->recordBatchEngagement($mission);
+
             return $candidate;
         }
 
@@ -789,92 +831,20 @@ class PlanningGeneratorServiceV2
      * D-103 (Lot 3) — public read-only wrapper around the recurrence engine, for callers
      * that need theoretical occurrence dates of a Post within a range WITHOUT running a
      * full preview() (no absence/mission/conflict resolution — just the pure recurrence
-     * rule). Reuses isOccurrenceActive() as the single source of truth for interval/
-     * weekdays/monthWeeks math — never reimplemented outside this class.
+     * rule). D-195: the math lives in RecurrenceExpander, the single recurrence engine —
+     * never reimplemented elsewhere.
      *
      * @return \DateTimeImmutable[] ascending, date-only
      */
     public function theoreticalOccurrenceDates(SurgeonSchedulePost $post, \DateTimeImmutable $from, \DateTimeImmutable $to): array
     {
-        $current = $from > $post->getStartDate() ? $from : $post->getStartDate();
-        $end     = $post->getEndDate() !== null && $post->getEndDate() < $to ? $post->getEndDate() : $to;
-
-        $dates = [];
-        while ($current <= $end) {
-            if ($this->isOccurrenceActive($post, $current, (int) $current->format('N'))) {
-                $dates[] = $current;
-            }
-            $current = $current->modify('+1 day');
-        }
-
-        return $dates;
+        return $this->recurrence->occurrences($post->getRecurrence(), $post->getStartDate(), $post->getEndDate(), $from, $to);
     }
 
+    /** D-195 — delegates to the shared RecurrenceExpander (ISO parity, alternation, monthly). */
     private function isOccurrenceActive(SurgeonSchedulePost $post, \DateTimeImmutable $date, int $isoDay): bool
     {
-        if ($date < $post->getStartDate()) {
-            return false;
-        }
-        if ($post->getEndDate() !== null && $date > $post->getEndDate()) {
-            return false;
-        }
-
-        $rule = $post->getRecurrence();
-
-        if ($rule->getFrequency() === RecurrenceFrequency::WEEKLY) {
-            if (!in_array($isoDay, $rule->getWeekdays(), true)) {
-                return false;
-            }
-            return $this->weekPhaseMatches($date, $rule->getAnchorDate(), $rule->getInterval());
-        }
-
-        // MONTHLY
-        $interval   = max(1, $rule->getInterval());
-        $anchor     = $rule->getAnchorDate();
-        $monthsDiff = ((int) $date->format('Y') - (int) $anchor->format('Y')) * 12
-            + ((int) $date->format('n') - (int) $anchor->format('n'));
-        $mod = $monthsDiff % $interval;
-        if ($mod < 0) {
-            $mod += $interval;
-        }
-        if ($mod !== 0) {
-            return false;
-        }
-
-        if (!in_array($isoDay, $rule->getWeekdays(), true)) {
-            return false;
-        }
-
-        // nth-occurrence-of-this-weekday-in-the-month: occurrences of a given weekday are
-        // always exactly 7 days apart, so ceil(dayOfMonth / 7) is the correct 1-5 index
-        // regardless of what weekday the month starts on (this is NOT "calendar week").
-        $nth = (int) ceil(((int) $date->format('j')) / 7);
-        return in_array($nth, $rule->getMonthWeeks(), true);
-    }
-
-    private function weekPhaseMatches(\DateTimeImmutable $date, \DateTimeImmutable $anchor, int $interval): bool
-    {
-        if ($interval <= 1) {
-            return true;
-        }
-
-        $dateMonday   = $this->mondayOf($date);
-        $anchorMonday = $this->mondayOf($anchor);
-        $diff         = $dateMonday->diff($anchorMonday);
-        $days         = $diff->days * ($diff->invert ? -1 : 1);
-        $weeks        = intdiv($days, 7);
-
-        $mod = $weeks % $interval;
-        if ($mod < 0) {
-            $mod += $interval;
-        }
-        return $mod === 0;
-    }
-
-    private function mondayOf(\DateTimeImmutable $date): \DateTimeImmutable
-    {
-        $isoDay = (int) $date->format('N');
-        return $isoDay === 1 ? $date : $date->modify('-' . ($isoDay - 1) . ' days');
+        return $this->recurrence->occursOn($post->getRecurrence(), $post->getStartDate(), $post->getEndDate(), $date);
     }
 
     private function monthRange(string $month): array
@@ -1103,19 +1073,28 @@ class PlanningGeneratorServiceV2
     private function hasConflictFast(User $instrumentist, \DateTimeImmutable $slotStart, \DateTimeImmutable $slotEnd, array $missionsByInstrumentist, User $surgeon, Hospital $site, MissionType $type): bool
     {
         foreach ($missionsByInstrumentist[$instrumentist->getId()] ?? [] as $mission) {
-            if ($mission->getStatus() === MissionStatus::REJECTED) {
+            // D-196 (B01-4) — CANCELLED and REJECTED never block (a cancelled mission used to).
+            if (!InstrumentistCommitmentReader::isBlockingStatus($mission->getStatus())) {
                 continue;
             }
             if ($mission->getStartAt() < $slotEnd && $mission->getEndAt() > $slotStart
-                // D-156 — legitimate multi-room overlap: same prestation, not a conflict.
-                && !PrestationGrouping::isMultiRoomSlot($mission, $instrumentist, $surgeon, $site, $type, $slotStart, $slotEnd)) {
+                // D-156 / D-196 Révision 3 — a multi-room overlap is not a conflict only with a
+                // DRAFT of a draft being prepared (its group will need the manager's
+                // confirmation before deploy) or for a past prestation; never with a published
+                // mission (no implicit exemption). No query (no confirmed group for a new line).
+                && !(PrestationGrouping::isMultiRoomSlot($mission, $instrumentist, $surgeon, $site, $type, $slotStart, $slotEnd)
+                    && (new \App\Service\Prestation\MultiRoomExemption($this->em))->allows($mission, null, $instrumentist, $slotEnd, MissionStatus::DRAFT, $mission->getPlanningVersion()?->getId()))) {
                 return true;
             }
         }
         return false;
     }
 
-    /** @return array<string, Mission[]> keyed "{surgeonId}_{siteId}_{YYYY-MM-DD}" */
+    /**
+     * @return array{0: array<string, Mission[]>, 1: array<int, Mission[]>} the claim pool keyed
+     *         "{surgeonId}_{siteId}_{YYYY-MM-DD}" (sites of the generation only), and the
+     *         instrumentist index [instrumentistId => Mission[]] (every site — D-196)
+     */
     private function loadExistingMissionsPool(string $from, string $to, array $siteIds): array
     {
         $fromDt = (new \DateTimeImmutable($from))->setTime(0, 0, 0);
@@ -1126,7 +1105,7 @@ class PlanningGeneratorServiceV2
              WHERE m.startAt >= :poolFrom
                AND m.startAt <= :poolTo
                AND m.status NOT IN (:excluded)
-               AND m.site IN (:poolSiteIds)'
+               AND (m.site IN (:poolSiteIds) OR m.instrumentist IS NOT NULL)'
         )
             ->setParameter('poolFrom', $fromDt, \Doctrine\DBAL\Types\Types::DATETIME_IMMUTABLE)
             ->setParameter('poolTo', $toDt, \Doctrine\DBAL\Types\Types::DATETIME_IMMUTABLE)
@@ -1136,18 +1115,20 @@ class PlanningGeneratorServiceV2
         /** @var Mission[] $missions */
         $missions = $q->getResult();
 
-        $pool = [];
+        $poolSites = array_flip(array_map('intval', $siteIds));
+        $pool      = [];
         foreach ($missions as $mission) {
             $surgeon = $mission->getSurgeon();
             $site    = $mission->getSite();
-            if ($surgeon === null || $site === null) {
+            if ($surgeon === null || $site === null || !isset($poolSites[(int) $site->getId()])) {
                 continue;
             }
             $key          = $surgeon->getId() . '_' . $site->getId() . '_' . $mission->getStartAt()->format('Y-m-d');
             $pool[$key][] = $mission;
         }
 
-        return $pool;
+        // D-196 — the instrumentist index spans every site (not only the generation's).
+        return [$pool, $this->buildInstrumentistIndex([$missions])];
     }
 
     /**
