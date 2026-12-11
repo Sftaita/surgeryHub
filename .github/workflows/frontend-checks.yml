@@ -1,17 +1,47 @@
 name: SurgicalHub frontend (D-168)
+# Protection de main : le contrôle requis est le job `frontend`, qui rend TOUJOURS un résultat.
+# Plus de filtre `paths` au niveau du déclencheur (un workflow filtré ne démarre pas, et un
+# contrôle requis absent bloque la fusion indéfiniment). Le job `frontend-changes` détecte si la
+# PR touche le frontend ; sinon la construction est sautée et `frontend` réussit en l'indiquant.
+# Si la détection ou la construction échoue (ou est annulée), `frontend` échoue.
 on:
   pull_request:
     branches: [main]
-    paths:
-      - 'frontend/**'
-      - '.github/workflows/frontend-checks.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: frontend-checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  frontend:
+  frontend-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ steps.diff.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        name: Fichiers frontend modifiés ?
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "${{ github.event_name }}" != pull_request ]; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if git diff --name-only "$BASE_SHA" HEAD | grep -qE '^(frontend/|\.github/workflows/frontend-checks\.yml$)'; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "frontend=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  frontend-build:
+    needs: frontend-changes
+    if: needs.frontend-changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     env:
       TZ: Europe/Brussels
@@ -32,3 +62,26 @@ jobs:
       - name: Frontend regression tests
         working-directory: frontend
         run: npm run test:run -- --maxWorkers=2
+
+  frontend:
+    needs: [frontend-changes, frontend-build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verdict
+        env:
+          CHANGES: ${{ needs.frontend-changes.result }}
+          CONCERNED: ${{ needs.frontend-changes.outputs.frontend }}
+          BUILD: ${{ needs.frontend-build.result }}
+        run: |
+          if [ "$CHANGES" != success ]; then
+            echo "::error::Détection des changements frontend : $CHANGES"; exit 1
+          fi
+          if [ "$CONCERNED" != true ]; then
+            echo "Frontend non concerné par cette PR : construction et tests non nécessaires." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$BUILD" != success ]; then
+            echo "::error::Construction ou tests frontend : $BUILD"; exit 1
+          fi
+          echo "Frontend : construction et tests réussis." >> "$GITHUB_STEP_SUMMARY"
