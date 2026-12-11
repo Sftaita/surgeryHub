@@ -445,7 +445,13 @@ final class RoomSlotAvailableNotificationFunctionalTest extends WebTestCase
         $this->enableColleagues($site);
         $today = new \DateTimeImmutable('today');
         $this->makePost($absent, $site, MissionType::CONSULTATION, [(int) $today->format('N')], $today, $today->format('Y-m-d'));
-        $this->makePost($absent, $site, MissionType::BLOCK, [5], new \DateTimeImmutable('2020-01-03'), '2020-01-01');
+        // #110 — le poste BLOCK n'a pas de date de fin : son jour de semaine doit différer
+        // d'aujourd'hui, sinon l'absence « +0 days » libère réellement la salle du jour (le test
+        // échouait chaque vendredi avec l'ancien jour fixe 5). Ancre : première occurrence de ce
+        // jour dans l'absence passée du 01 au 10/01/2020 (le 01/01/2020 est un mercredi, N=3).
+        $blockWeekday = ((int) $today->format('N') % 7) + 1;
+        $blockAnchor = (new \DateTimeImmutable('2020-01-01'))->modify('+' . (($blockWeekday - 3 + 7) % 7) . ' days');
+        $this->makePost($absent, $site, MissionType::BLOCK, [$blockWeekday], $blockAnchor, '2020-01-01');
 
         $this->declareAbsence($absent, '+0 days', '+0 days');
         $this->declareAbsence($absent, '2020-01-01', '2020-01-10');
