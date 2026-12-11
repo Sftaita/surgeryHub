@@ -47,6 +47,20 @@ final class InstrumentistCommitmentReader
         MissionStatus::REJECTED,
     ];
 
+    /**
+     * D-196 (correctif de portée des verrous) — index de mission.instrumentist_id (clé
+     * étrangère, nom généré par Doctrine, identique en production et dans la base construite
+     * par les migrations ; vérifié par InstrumentistLockScopeD196Test).
+     *
+     * La lecture verrouillante (FOR SHARE) DOIT passer par cet index : InnoDB ne pose alors des
+     * verrous que sur les entrées de cette personne (et les intervalles d'index qui les
+     * bordent), jamais sur les lignes des missions des autres instrumentistes. Sans indication,
+     * le choix de l'index dépend des statistiques : sur une table petite ou peu analysée,
+     * MySQL parcourait la clé primaire et verrouillait CHAQUE mission lue (y compris celles des
+     * autres et les missions libres), d'où des attentes et des erreurs 1205 sans rapport.
+     */
+    public const MISSION_INSTRUMENTIST_INDEX = 'IDX_9067F23CFF41632';
+
     /** @var list<InstrumentistCommitmentSource> */
     private readonly array $sources;
 
@@ -130,7 +144,8 @@ final class InstrumentistCommitmentReader
         $excludeMissionIds = array_values(array_filter($excludeMissionIds, static fn ($id) => $id !== null && $id > 0)) ?: [0];
 
         $rows = $this->em->getConnection()->fetchAllAssociative(
-            'SELECT id, surgeon_id, site_id, type, start_at, end_at, status, planning_version_id FROM mission
+            'SELECT id, surgeon_id, site_id, type, start_at, end_at, status, planning_version_id
+               FROM mission FORCE INDEX (' . self::MISSION_INSTRUMENTIST_INDEX . ')
               WHERE instrumentist_id = ? AND start_at < ? AND end_at > ? AND status IN (?) AND id NOT IN (?)
               FOR SHARE',
             [
