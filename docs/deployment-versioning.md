@@ -95,6 +95,50 @@ mutable.
 
 ---
 
+## 1 bis. Protection de `main` et contrôles requis (#110, activée le 2026-12-11)
+
+`main` ne change **que** par la fusion d'une pull request dont les contrôles requis sont verts.
+Paramètres réellement actifs (protection de branche classique, *Settings → Branches*) :
+
+| Règle | Valeur |
+|---|---|
+| Pull request obligatoire | oui (0 approbation exigée : le mainteneur est seul) |
+| Contrôles requis | `backend` (`backend-checks.yml`), `inventory` (`work-inventory.yml`), `frontend` (`frontend-checks.yml`), tous trois liés à l'application GitHub Actions |
+| Branche à jour avec `main` avant fusion | oui (*strict*) : bouton « Update branch », puis attendre de nouveau les contrôles |
+| Règles appliquées aux administrateurs | oui |
+| Push forcé sur `main` | interdit |
+| Suppression de `main` | interdite |
+
+Chaque contrôle requis **rend toujours un résultat**, y compris quand la PR ne concerne pas sa
+partie. Le job de détection (`changes`, `frontend-changes`) saute alors la construction, et le
+verdict (`backend`, `frontend`) réussit en l'indiquant. Le verdict échoue si la détection, un lot
+ou la construction échoue, expire ou est annulé. `backend` échoue aussi si un fichier de test
+n'a pas été exécuté.
+
+Procédure de fusion :
+1. ouvrir la PR ;
+2. attendre `backend`, `inventory` et `frontend` au vert ;
+3. si GitHub demande « Update branch », l'appliquer et attendre de nouveau les contrôles ;
+4. fusionner par commit de fusion (*Create a merge commit*), depuis l'interface ou l'API des PR.
+
+**Interdit** : pousser un commit ou une fusion directement sur `main`, même pour contourner une
+erreur de l'interface GitHub (erreur 500 à la fusion : réessayer plus tard, ne rien pousser à la
+main). Désactiver temporairement la protection n'est pas une procédure : c'est un incident à
+documenter.
+
+Vérification faite à l'activation (PR #116, test en échec volontaire, fermée sans fusion) :
+la fusion a été refusée, contrôles en cours (HTTP 405 « required status checks have not
+succeeded ») puis contrôle `backend` en échec.
+
+Limites connues :
+- dépôt public d'un compte personnel : la règle « restreindre qui peut pousser » n'existe que
+  pour les organisations ; ici, c'est « PR obligatoire et appliquée aux administrateurs » qui
+  bloque tout push direct ;
+- aucun relecteur n'est exigé (projet à mainteneur unique) ;
+- les contrôles ne remplacent pas la procédure de déploiement ci-dessous, qui reste manuelle.
+
+---
+
 ## 2. Rapport obligatoire AVANT déploiement
 
 Avant de toucher au serveur, produire ce rapport et **l'afficher dans la
