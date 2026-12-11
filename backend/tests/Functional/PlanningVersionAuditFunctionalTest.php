@@ -16,9 +16,11 @@ use App\Enum\MissionStatus;
 use App\Enum\MissionType;
 use App\Enum\PlanningVersionStatus;
 use App\Service\MissionPostDeployService;
+use App\Tests\Support\AffiliatesInstrumentists;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
@@ -28,6 +30,9 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
  */
 final class PlanningVersionAuditFunctionalTest extends WebTestCase
 {
+    use AffiliatesInstrumentists;
+    use ClockSensitiveTrait;
+
     private const PASSWORD = 'Lot6Audit123!';
 
     private EntityManagerInterface $em;
@@ -39,6 +44,11 @@ final class PlanningVersionAuditFunctionalTest extends WebTestCase
 
     protected function setUp(): void
     {
+        // #110 — horloge figée au 1er novembre 2026, avant les missions de test (5–17/11) :
+        // ces missions restent « à venir », donc encore libérables ou annulables par le scan
+        // (D-158 protège les missions passées). Sans horloge figée, le test échouait dès que
+        // ces dates étaient dépassées (constaté à partir du 18/11/2026).
+        self::mockTime('2026-11-01 07:00:00');
         parent::setUp();
         self::ensureKernelShutdown();
     }
@@ -506,6 +516,10 @@ final class PlanningVersionAuditFunctionalTest extends WebTestCase
         $absence = $this->makeAbsence($surgeon, $manager, '2026-11-01', '2026-11-16');
         $version = $this->makeActiveVersion($site, $manager, '2026-11-01', '2026-11-30');
         $mission = $this->makeMission($version, $site, $surgeon, $manager, '2026-11-14', '08:00', '13:00', $instr, MissionStatus::ASSIGNED);
+        // D-196 — the restored instrumentist must be affiliated to the site, like any assignment
+        // of a future mission. Before #110 froze the clock, the mission had silently become past
+        // and the test passed without it.
+        $this->affiliateToSite($this->em, $instr, $site);
 
         $freshMissionForCancel = $this->freshMission($mission->getId());
         $freshManagerForCancel = $this->em->find(User::class, $manager->getId());

@@ -245,7 +245,10 @@ final class MissionBusinessTimezoneIntegrationTest extends KernelTestCase
         $instr = $this->makeUser('ROLE_INSTRUMENTIST');
         $site = $this->makeSite();
 
-        $naiveDay = new \DateTimeImmutable('2026-01-05'); // no explicit timezone — container default (UTC)
+        // #110 — the "naive" value is a UTC-labeled instant, as the container default (UTC)
+        // produces in production. Labeled explicitly so the result never depends on the
+        // php.ini of the machine running the suite (Europe/Brussels under WAMP).
+        $naiveDay = new \DateTimeImmutable('2026-01-05', new \DateTimeZone('UTC'));
         $mission = $this->makeMission($surgeon, $instr, $site, $naiveDay->setTime(8, 0), $naiveDay->setTime(13, 0));
 
         self::assertSame(
