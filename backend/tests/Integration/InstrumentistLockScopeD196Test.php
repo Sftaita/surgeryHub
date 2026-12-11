@@ -35,12 +35,12 @@ use Symfony\Component\Messenger\MessageBusInterface;
  * alors la fin de la transaction, jusqu'à l'erreur 1205. La lecture impose désormais l'index de
  * la personne (InstrumentistCommitmentReader::MISSION_INSTRUMENTIST_INDEX).
  *
- * Chaque scénario tourne sur une table presque vide, avec un volume supérieur à la production
- * (389 missions le 10/12/2026), statistiques recalculées (ANALYZE TABLE), ET avec des
- * statistiques défavorables imposées (index instrumentist_id jugé non sélectif, comme sur une
- * base neuve) : celles-ci reproduisent de façon déterministe le plan fautif (parcours de la clé
- * primaire), ce que le test vérifie avant de mesurer. Le résultat ne doit dépendre ni du volume
- * ni des statistiques.
+ * Chaque scénario sensible tourne sur trois jeux : table presque vide ; volume supérieur à la
+ * production (389 missions le 10/12/2026) ; instrumentiste très chargé (historique de 400 missions
+ * passées sur 900). Ce dernier reproduit de façon DÉTERMINISTE le plan fautif, statistiques à
+ * jour (MySQL 8.0.46 et 8.3) : la plage d'index de la personne n'étant plus sélective,
+ * l'optimiseur parcourt la clé primaire — ce que le test vérifie pendant la course, avant de
+ * mesurer. Le résultat ne doit dépendre ni du volume, ni des statistiques, ni de l'historique.
  */
 final class InstrumentistLockScopeD196Test extends KernelTestCase
 {
@@ -51,7 +51,6 @@ final class InstrumentistLockScopeD196Test extends KernelTestCase
     private array $created = ['users' => [], 'sites' => []];
     /** @var EntityManagerInterface[] */
     private array $connections = [];
-    private bool $statisticsSkewed = false;
 
     protected function setUp(): void
     {
@@ -93,19 +92,15 @@ final class InstrumentistLockScopeD196Test extends KernelTestCase
                 // best effort : une table absente de cette version du schéma est ignorée
             }
         }
-        if ($this->statisticsSkewed) {
-            $conn->executeStatement('ALTER TABLE mission STATS_AUTO_RECALC = DEFAULT');
-            $conn->fetchAllAssociative('ANALYZE TABLE mission');
-        }
         parent::tearDown();
     }
 
     public static function volumes(): array
     {
         return [
-            'table presque vide' => [0, false],
-            'volume supérieur à la production' => [1500, false],
-            'statistiques défavorables (plan d\'une base neuve)' => [0, true],
+            'table presque vide' => [0, 0],
+            'volume supérieur à la production' => [1500, 0],
+            'instrumentiste très chargé (plan fautif reproduit)' => [500, 400],
         ];
     }
 
@@ -125,7 +120,7 @@ final class InstrumentistLockScopeD196Test extends KernelTestCase
     // ── 2. Un engagement en cours ne verrouille aucune mission d'un autre ────
 
     #[DataProvider('volumes')]
-    public function test_an_engagement_in_progress_locks_no_mission_of_another_instrumentist(int $volume, bool $adverseStatistics): void
+    public function test_an_engagement_in_progress_locks_no_mission_of_another_instrumentist(int $volume, int $history): void
     {
         $site = $this->site();
         $manager = $this->user('ROLE_MANAGER');
@@ -141,17 +136,20 @@ final class InstrumentistLockScopeD196Test extends KernelTestCase
         $freeSameSlot = $this->mission($site, MissionStatus::OPEN, $day, '08:00', '13:00');
         $wMission = $this->mission($site, MissionStatus::ASSIGNED, $day, '08:00', '13:00', $w);
         $zMission = $this->mission($site, MissionStatus::ASSIGNED, $day, '09:00', '12:00', $z);
-        $this->prepareStatistics($adverseStatistics);
+        $this->history($x, $site, $history);
+        $this->em->getConnection()->fetchAllAssociative('ANALYZE TABLE mission');
 
         // T1 : X prend la mission cible, transaction ouverte (verrous tenus).
         $t1 = $this->holdClaim($target, $x);
-        $this->assertFaultyPlanWithoutHint($adverseStatistics, $x, $target);
+        $this->assertUnhintedPlanIsFaulty($history, $x, $target);
 
         // Verrous de ligne posés par T1 sur la table mission : seulement ses propres missions.
         $locked = $this->primaryRowLocksOnMission($t1);
         self::assertNotEmpty($locked, 'le diagnostic doit voir les verrous de T1');
-        self::assertSame([], array_values(array_diff($locked, [$target->getId(), $xEarlier->getId()])),
-            'T1 ne verrouille que la mission prise et les engagements de X — jamais ceux des autres ni les missions libres.');
+        $ownMissions = array_map('intval', $this->em->getConnection()->fetchFirstColumn('SELECT id FROM mission WHERE instrumentist_id = ?', [$x->getId()]));
+        self::assertContains($xEarlier->getId(), $locked, "l'engagement de X qui borde le créneau est bien relu sous verrou");
+        self::assertSame([], array_values(array_diff($locked, [$target->getId(), ...$ownMissions])),
+            'T1 ne verrouille que la mission prise et des missions de X — jamais celles des autres ni les missions libres.');
 
         // T2 : un autre instrumentiste prend une mission libre du même créneau, sans attendre.
         $t2 = $this->connection();
@@ -224,21 +222,22 @@ final class InstrumentistLockScopeD196Test extends KernelTestCase
     // ── 3. Le même instrumentiste reste sérialisé, quel que soit le volume ───
 
     #[DataProvider('volumes')]
-    public function test_a_concurrent_overlapping_claim_by_the_same_instrumentist_waits_then_is_refused_with_409(int $volume, bool $adverseStatistics): void
+    public function test_a_concurrent_overlapping_claim_by_the_same_instrumentist_waits_then_is_refused_with_409(int $volume, int $history): void
     {
         [$siteA, $siteB] = [$this->site(), $this->site()];
         $x = $this->user('ROLE_INSTRUMENTIST', $siteA, $siteB);
         $this->backgroundVolume($siteA, $volume);
         $a = $this->mission($siteA, MissionStatus::OPEN, $this->day(), '08:00', '13:00');
         $b = $this->mission($siteB, MissionStatus::OPEN, $this->day(), '11:00', '16:00');
-        $this->prepareStatistics($adverseStatistics);
+        $this->history($x, $siteA, $history);
+        $this->em->getConnection()->fetchAllAssociative('ANALYZE TABLE mission');
 
         $loser = $this->connection();
         $staleB = $loser->find(Mission::class, $b->getId());
         $staleX = $loser->find(User::class, $x->getId());
 
         $winner = $this->holdClaim($a, $x);
-        $this->assertFaultyPlanWithoutHint($adverseStatistics, $x, $b);
+        $this->assertUnhintedPlanIsFaulty($history, $x, $b);
 
         $waiting = $this->connection();
         try {
@@ -349,46 +348,47 @@ final class InstrumentistLockScopeD196Test extends KernelTestCase
         return $event->getResponse()?->getStatusCode() ?? 0;
     }
 
-    /**
-     * Statistiques recalculées, ou statistiques défavorables imposées : l'index de
-     * mission.instrumentist_id est déclaré non sélectif (une seule valeur distincte), ce qui
-     * fait choisir la clé primaire à l'optimiseur pour la requête SANS indication d'index — le
-     * plan qui verrouillait toutes les missions. Le recalcul automatique est suspendu pendant le
-     * test (tearDown rétablit la table et ses statistiques réelles).
-     */
-    private function prepareStatistics(bool $adverse): void
+    /** Historique de $count missions passées (clôturées, 2023-2025) de $instrumentist. */
+    private function history(User $instrumentist, Hospital $site, int $count): void
     {
-        $conn = $this->em->getConnection();
-        $conn->fetchAllAssociative('ANALYZE TABLE mission');
-        if (!$adverse) {
+        if ($count === 0) {
             return;
         }
-        $this->statisticsSkewed = true;
-        $conn->executeStatement('ALTER TABLE mission STATS_AUTO_RECALC = 0');
-        $conn->executeStatement(
-            "UPDATE mysql.innodb_index_stats SET stat_value = 1
-              WHERE database_name = DATABASE() AND table_name = 'mission' AND index_name = ? AND stat_name = 'n_diff_pfx01'",
-            [InstrumentistCommitmentReader::MISSION_INSTRUMENTIST_INDEX],
-        );
-        $conn->executeStatement('FLUSH TABLE mission');
+        $surgeon = $this->user('ROLE_SURGEON')->getId();
+        $values = [];
+        for ($i = 0; $i < $count; $i++) {
+            $day = (new \DateTimeImmutable('2023-01-02'))->modify('+' . (int) ($i * 2.5) . ' days')->format('Y-m-d');
+            $values[] = sprintf("(%d, %d, 'BLOCK', 'CLOSED', '%s 08:00:00', '%s 13:00:00', %d, %d, NOW(), NOW())", $site->getId(), $surgeon, $day, $day, $instrumentist->getId(), $surgeon);
+        }
+        foreach (array_chunk($values, 500) as $chunk) {
+            $this->em->getConnection()->executeStatement('INSERT INTO mission (site_id, surgeon_id, type, status, start_at, end_at, instrumentist_id, created_by_id, created_at, updated_at) VALUES ' . implode(',', $chunk));
+        }
     }
 
     /**
-     * Précondition des cas « statistiques défavorables », vérifiée pendant la course (transaction
-     * concurrente ouverte) : la lecture verrouillante de CE test (cette personne, ce créneau),
-     * SANS FORCE INDEX, parcourrait la clé primaire — le plan fautif est bien reproduit.
+     * Précondition du jeu « instrumentiste très chargé », vérifiée pendant la course (transaction
+     * concurrente ouverte, statistiques à jour) : la lecture verrouillante de CE test (cette
+     * personne, ce créneau), SANS FORCE INDEX, n'utiliserait pas l'index de la personne — elle
+     * parcourrait d'autres lignes et les verrouillerait. Le plan fautif est donc bien reproduit.
      */
-    private function assertFaultyPlanWithoutHint(bool $adverse, User $instrumentist, Mission $atStake): void
+    private function assertUnhintedPlanIsFaulty(int $history, User $instrumentist, Mission $atStake): void
     {
-        if (!$adverse) {
+        if ($history === 0) {
             return;
         }
         $plan = $this->em->getConnection()->fetchAssociative(
-            "EXPLAIN SELECT id FROM mission WHERE instrumentist_id = ? AND start_at < ? AND end_at > ?
-                AND status IN ('ASSIGNED') AND id NOT IN (?) FOR SHARE",
-            [$instrumentist->getId(), $atStake->getEndAt()->format('Y-m-d H:i:s'), $atStake->getStartAt()->format('Y-m-d H:i:s'), $atStake->getId()],
+            'EXPLAIN SELECT id FROM mission WHERE instrumentist_id = ? AND start_at < ? AND end_at > ?
+                AND status IN (?) AND id NOT IN (?) FOR SHARE',
+            [
+                $instrumentist->getId(),
+                $atStake->getEndAt()->format('Y-m-d H:i:s'),
+                $atStake->getStartAt()->format('Y-m-d H:i:s'),
+                'ASSIGNED',
+                $atStake->getId(),
+            ],
         );
-        self::assertSame('PRIMARY', $plan['key'], 'les statistiques imposées doivent reproduire le plan fautif : ' . json_encode($plan));
+        self::assertNotSame(InstrumentistCommitmentReader::MISSION_INSTRUMENTIST_INDEX, $plan['key'],
+            'le jeu « instrumentiste très chargé » doit reproduire le plan fautif : ' . json_encode($plan));
     }
 
     /** $count missions de fond (40 instrumentistes, 12 mois, 1/7 non affectées), insérées en SQL. */
