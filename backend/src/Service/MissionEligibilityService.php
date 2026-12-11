@@ -305,6 +305,9 @@ class MissionEligibilityService
      * affect this instrumentist (claim, assignments). A concurrent creation of the
      * incompatibility either commits first (seen here → refused) or waits for this transaction
      * (and then finds the new affectation as a conflict to raise): never a silent overlap.
+     *
+     * D-196 (portée des verrous) — l'index de la paire est imposé : le verrou ne couvre que la
+     * paire (chirurgien, instrumentiste), quel que soit le plan que choisiraient les statistiques.
      */
     public function isIncompatibleLocked(User $surgeon, User $instrumentist): bool
     {
@@ -313,7 +316,7 @@ class MissionEligibilityService
         }
 
         return (bool) $this->em->getConnection()->fetchOne(
-            'SELECT 1 FROM surgeon_instrumentist_incompatibility WHERE surgeon_id = ? AND instrumentist_id = ? AND lifted_at IS NULL FOR SHARE',
+            'SELECT 1 FROM surgeon_instrumentist_incompatibility FORCE INDEX (idx_sii_pair) WHERE surgeon_id = ? AND instrumentist_id = ? AND lifted_at IS NULL FOR SHARE',
             [$surgeon->getId(), $instrumentist->getId()],
             [ParameterType::INTEGER, ParameterType::INTEGER],
         );
