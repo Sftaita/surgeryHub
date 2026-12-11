@@ -25,6 +25,12 @@
             détectable).
         -->
         <ini name="memory_limit" value="4096M" />
+        <!--
+            #110 — fuseau horaire PHP explicite, identique à la production (image php:8.2-fpm :
+            date_default_timezone_get() = UTC). Sans cette ligne, certains résultats dépendaient
+            du php.ini du poste (Europe/Brussels sous WAMP, UTC en conteneur et en CI).
+        -->
+        <ini name="date.timezone" value="UTC" />
         <server name="APP_ENV" value="test" force="true" />
         <server name="SHELL_VERBOSITY" value="-1" />
     </php>

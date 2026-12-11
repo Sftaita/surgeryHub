@@ -42,8 +42,8 @@ final class MailSafeModeIntegrationTest extends KernelTestCase
     public function test_the_container_resolved_listener_captures_a_real_looking_recipient_in_the_test_environment(): void
     {
         // kernel.environment is "test" here — MAIL_SAFE_MODE=auto resolves to enabled
-        // (same as dev), and the committed MAILER_DSN (smtp://127.0.0.1:1025) matches
-        // the committed MAIL_SAFE_LOCAL_SINKS default — so MAIL_SAFE_DELIVERY_MODE=auto
+        // (same as dev), and the test MAILER_DSN (null://null, .env.test — #110) is a
+        // recognised local sink — so MAIL_SAFE_DELIVERY_MODE=auto
         // resolves to CAPTURE, not allowlist: a real-looking recipient must be left
         // untouched (visible in Mailpit for real testing) rather than rejected, because
         // this transport cannot deliver externally regardless (2026-07-12 redesign —
