@@ -149,7 +149,42 @@ réécrire une ligne existante — c'est un historique._
 ssh deploy@187.124.55.15
 ```
 
-Aucun port personnalisé, clé SSH standard. La clé publique autorisée est
+Aucun port personnalisé, clé SSH standard.
+
+---
+
+## DNS officiel
+
+La zone est gérée chez Hostinger (hPanel), avec les serveurs de noms `hermes.dns-parking.com`
+et `artemis.dns-parking.com`. Configuration de référence, rétablie le 2026-12-12 08:31 UTC
+(voir [l'incident du 2026-12-12](incidents/2026-12-12-indisponibilite-dns-cdn-hostinger.md)) :
+
+| Nom | Type | Valeur | TTL |
+|---|---|---|---|
+| `@` (`surgicalhub.be`) | A | `187.124.55.15` | 300 |
+| `www` | CNAME | `surgicalhub.be` | 300 |
+| `api` | A | `187.124.55.15` | 300 |
+| MX / SPF / DKIM / DMARC | — | messagerie Hostinger, inchangés | — |
+
+Règles :
+
+- **Aucun AAAA, aucun ALIAS** sur `@` ni sur `www` : le VPS ne sert pas SurgicalHub en IPv6.
+- **CDN Hostinger désactivé.** Son activation, le 2026-12-10, a remplacé l'apex et `www`
+  par des adresses du CDN (`*.cdn.hstgr.net`, `217.65.x.x`, `2a02:4780:…`) qui ne relaient
+  pas vers le VPS. Ne jamais « connecter » le domaine à un hébergement ou à un site Hostinger.
+- Les certificats Let's Encrypt (`surgicalhub.be` + `www`, `api.surgicalhub.be`) sont émis
+  et renouvelés par Traefik sur le VPS (défi HTTP). Un DNS qui ne pointe pas vers le VPS
+  fait échouer le renouvellement.
+
+Contrôle rapide :
+
+```bash
+for ns in hermes.dns-parking.com artemis.dns-parking.com 1.1.1.1 8.8.8.8 9.9.9.9; do
+  echo "$ns: $(dig +short surgicalhub.be @$ns) | www: $(dig +short www.surgicalhub.be @$ns | tr '\n' ' ') | AAAA: $(dig +short AAAA surgicalhub.be @$ns)"
+done
+# Attendu : 187.124.55.15 | www: surgicalhub.be. 187.124.55.15 | AAAA: (vide)
+curl -s --resolve surgicalhub.be:443:187.124.55.15 -o /dev/null -w '%{http_code}\n' https://surgicalhub.be/   # VPS seul : 200
+``` La clé publique autorisée est
 `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMDcVFk8oihxXDhVj+iKUTAytqwBhRXSuL/ZsFTL5rW5 samy.ftaita89@gmail.com`.
 
 ---
