@@ -109,12 +109,15 @@ Aucune réponse 5xx depuis la correction.
   pointaient vers le frontend, et étaient donc inaccessibles pendant l'incident.
 - Aucune perte ni corruption de données.
 
-## Points ouverts
+## Points résiduels (résolus pendant la validation)
 
-1. Désynchronisation du numéro de série SOA entre nœuds Hostinger (contenu correct). Pour le
-   support : serials `2026121003` et `2026121206` observés tous deux sur `hermes` et
-   `artemis.dns-parking.com` le 2026-12-12 entre 08:35 et 08:45 UTC.
-2. Cache Google : `www` → CDN jusqu'à l'expiration du TTL (~09:55 UTC). À revérifier.
+1. Désynchronisation du numéro de série SOA entre nœuds Hostinger (contenu toujours correct) :
+   les serials `2026121003` et `2026121206` ont été observés tous deux sur `hermes` et
+   `artemis.dns-parking.com` lors des premiers contrôles. Au contrôle de **08:37 UTC**,
+   les 6 interrogations renvoyaient toutes `2026121206` : la zone est resynchronisée.
+2. Cache Google : un nœud servait encore `www` → CDN lors des premiers contrôles. À 08:37 UTC,
+   8.8.8.8 renvoyait `www CNAME surgicalhub.be`. Un nœud isolé peut garder l'ancienne réponse
+   jusqu'à l'expiration de son TTL, au plus tard ~09:55 UTC.
 
 ## Mesures préventives
 
