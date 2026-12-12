@@ -4,6 +4,12 @@
 > **Authority:** This document is the single source of truth for all remaining Planning V2 implementation.  
 > Every batch must reference this document before implementation begins.  
 > Changes require an explicit ADR amendment.
+>
+> **Note (audit 2026-12-12).** This file still holds the technical detail of each batch. It is
+> not authoritative for their status. The verified status of every Planning V2 chantier
+> (deployed, partial, open) is tracked in `docs/BACKLOG.md`. Known stale statements in this file
+> are listed in BL-029 and in `docs/audits/2026-12-12-audit-global.md` §7. Content below is
+> unchanged.
 
 ---
 
