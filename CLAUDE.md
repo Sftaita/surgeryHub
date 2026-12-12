@@ -39,11 +39,27 @@ When in doubt, the docs take precedence over inferred conventions.
 
 ## Backlog governance (mandatory for every agent and contributor)
 
-`docs/BACKLOG.md` is the central register of all remaining SurgicalHub work, across every
-module. `docs/work-registry.json` (D-169) is the machine register used by the release inventory.
-Keep both consistent: a delivery tracked in the registry must also appear in the backlog. Their
-respective roles are open decision BL-110. Specialized roadmaps (e.g.
-`docs/planning-v2-roadmap.md`) keep the technical detail; the backlog references them.
+Roles of the documents (decision BL-110, 2026-12-12):
+
+- **`docs/BACKLOG.md`** is the functional and operational reference for every chantier, across
+  every module: status, priority, evidence, next action.
+- **`docs/work-registry.json`** (D-169) is the structured technical register read by automated
+  checks (release inventory). It does not repeat the backlog; the backlog links to it through
+  its table « Correspondance avec le registre D-169 », one row per link, marked `livraison` or
+  `suite`.
+- **`CLAUDE.md`** (this section) sets the maintenance rules for both.
+- **Specialized roadmaps** (`docs/planning-v2-roadmap.md`, `docs/history-and-notifications-roadmap.md`,
+  deploy plans…) keep technical detail only. They are **never a source of truth for statuses**.
+
+`node deploy/work-inventory/backlog-check.mjs` checks consistency on the shared entries:
+- unique BL IDs, and every referenced BL defined;
+- statuses valid for their section;
+- every open registry item linked to a BL;
+- compatible statuses for `livraison` links;
+- open/closed alignment for `suite` links.
+
+It runs in the required CI job `inventory`, so an inconsistent PR cannot be merged. Run it
+together with `node deploy/work-inventory/inventory.mjs --check-registry` before pushing.
 
 1. **Read the backlog first.** Consult `docs/BACKLOG.md` before starting any development.
 2. **Register before implementing.** Add every newly validated chantier to the backlog before
@@ -69,4 +85,5 @@ respective roles are open decision BL-110. Specialized roadmaps (e.g.
    en attente de validation" section with status `PROPOSED`, and are never implemented without
    explicit validation (and an ADR when they change architecture or behaviour).
 10. **Update the backlog with the work.** The PR that delivers, defers or reclassifies a chantier
-    also updates `docs/BACKLOG.md` (and `docs/work-registry.json` for deliveries).
+    also updates `docs/BACKLOG.md`, plus `docs/work-registry.json` and the correspondence table
+    when a registry item is added, reopened or closed.

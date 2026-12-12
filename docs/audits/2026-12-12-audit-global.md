@@ -4,6 +4,9 @@
 > déploiement et aucune modification de données. Les chantiers qui en sont issus sont tenus
 > dans **`docs/BACKLOG.md`** (identifiants `BL-NNN`) ; ce rapport en donne les preuves et le
 > contexte.
+>
+> **Validation finale (même jour, PR #120) : voir §12.** Elle complète ou corrige les §1, §4, §9,
+> §10 et §11. Le corps du rapport est conservé tel qu'écrit à l'audit initial.
 
 ## Périmètre et méthode
 
@@ -227,3 +230,184 @@ Le rôle respectif des deux fichiers reste à trancher (BL-110).
 - Les deux specs fonctionnelles longues (`manager_instrumentists_ux_spec.md`,
   « Planning Instrumentiste v1.0 ») n'ont été comparées au code que par sondage.
 - BL-002 est une lecture statique du code : il n'est pas confirmé par l'exécution.
+
+## 12. Validation finale (2026-12-12, après l'ouverture de la PR #120)
+
+### 12.1 PR #120
+
+- **Contrôles CI** sur `acf82e7c`. Réussis : `backend`, `frontend`, `inventory`, `changes` et
+  `frontend-changes`. Ignorés par filtre de chemins, aucun fichier applicatif n'étant modifié :
+  `tests (lot)` et `frontend-build`.
+- **Revue.** Aucune revue ni aucun commentaire.
+- **Fusion.** `mergeable_state = clean`, et `git merge-tree` contre `origin/main` ne signale aucun
+  conflit.
+- **Périmètre.** Seuls `CLAUDE.md`, `docs/**`, `deploy/work-inventory/**` et
+  `.github/workflows/work-inventory.yml` sont touchés : aucun fichier applicatif.
+- **Registre.** `--check-registry` : 52 éléments valides.
+- **Identifiants BL.** Aucun doublon ; toute référence est définie (contrôle désormais automatique).
+
+### 12.2 Décision BL-110 et contrôle automatique
+
+- **Décision de l'utilisateur.** `BACKLOG.md` est la référence fonctionnelle et opérationnelle ;
+  `work-registry.json` est le registre technique structuré ; `CLAUDE.md` fixe les règles ; les
+  feuilles de route ne font plus foi pour les statuts.
+- **Mise en œuvre.**
+  - La table de correspondance passe à une ligne par lien, `livraison` ou `suite`.
+  - `deploy/work-inventory/backlog-check.mjs` est lancé par le job requis `inventory`.
+  - Ses tests (11, sur fixtures et sur le dépôt réel) sont dans
+    `deploy/work-inventory/tests/backlog-check.test.mjs`.
+  - Une note « ne fait pas foi pour les statuts » est ajoutée à
+    `history-and-notifications-roadmap.md`.
+- **Incohérences révélées puis corrigées.**
+  - D-169 ouvert dans le registre sans chantier BL : ajout de BL-101.
+  - Statut non normalisé de BL-100 (« Résolu » devient `DONE`).
+
+### 12.3 Investigations en lecture seule
+
+**BL-005 : confirmé.** Aucune limitation de débit nulle part.
+- Traefik : `dynamic/middlewares.yml` = `secure-headers` + `compress`, et les routeurs SurgicalHub
+  n'utilisent que ces deux middlewares.
+- Nginx : pas de `limit_req`.
+- Application servie : pas de `login_throttling`.
+- Le statut reste TODO P1.
+
+**BL-061 (D-164) : tous les prérequis techniques sont présents**, mais rien n'est installé. Le
+détail est dans le backlog. Restent trois décisions humaines :
+- la copie de la passphrase hors serveur ;
+- `archive_mysql_weekly.sh` ;
+- l'appel de l'ancien `backup_mysql.sh` par `deploy/remote.sh`.
+
+**BL-002 : reproduit** dans une base de test isolée. Annexe A pour le code.
+- Environnement : MySQL 8.3 local, port 3338, schéma construit par les 101 migrations,
+  `origin/main` `5822ab6e`.
+- Le pool notifie un instrumentiste qui reçoit ensuite 403, et n'avertit pas la cible de la
+  demande, seule à pouvoir prendre la mission.
+- Production (SELECT seulement) : 0 cas sur 147 notifications de pool depuis le 2026-10-11.
+- Repasse en P2 TODO ; le correctif attend une ADR et une validation.
+
+**Dossier principal (BL-058, BL-121).**
+- 364 entrées non commitées (le rapport initial en comptait 233 : il avait compté autrement).
+- Toutes sont dans `origin/main`, via l'instantané `05d5b39e` et ses suites, **sauf 64 fichiers de
+  design** jamais versionnés, dont `medclick-inami`, qui relève d'un autre produit (BL-121).
+- Aucune migration absente de `origin/main`.
+
+**D-170 (BL-075).**
+- 2 commits jamais poussés, 241 commits de retard.
+- Simulation de fusion : 9 conflits avec D-172, D-178, D-183, D-185 et D-192.
+- Aucune migration.
+- Le worktree `SurgicalHub-intervention-inactive` est propre.
+
+**PR docs (BL-026).**
+- #90, #92, #94, #99 et #102 sont toutes en conflit avec `main`, et leurs entrées de registre
+  sont reprises par #120.
+- #119 et #104 ne présentent aucun conflit.
+
+### 12.4 Limites levées et limites restantes
+
+- **Levées.**
+  - Traefik a été lu (BL-005).
+  - BL-002 a été exécuté.
+  - La production a été interrogée, en SELECT seulement, pour BL-002.
+- **Restantes.**
+  - Aucune suite de tests complète n'a été lancée localement ; la CI de la PR fait foi.
+  - GitHub Projects n'a pas été consulté.
+  - Les comptages de données BL-076 à BL-082 n'ont pas été recomptés.
+
+## Annexe A — test de reproduction de BL-002 (non versionné dans la suite)
+
+**Construction de la classe.** `Bl002PoolNotificationReproTest` est une copie de
+`backend/tests/Functional/OrdinaryMissionDispatchNonRegressionTest.php` :
+- `setUp`, `tearDown` et toutes les fixtures (`scene`, `mission`, `loggedUser`, `publishTargeted`,
+  `publishPool`, `claim`, `request`…) sont repris à l'identique ;
+- `setUp` vide en plus le transport `async` ;
+- les tests 1 à 8 sont remplacés par les méthodes ci-dessous, avec les helpers `transport()` et
+  `drain()` de `LifecycleNotificationDispatchFunctionalTest`.
+
+**Exécution.**
+```bash
+APP_ENV=test DATABASE_URL=… php vendor/bin/phpunit tests/Functional/Bl002PoolNotificationReproTest.php
+```
+
+**Sortie du 2026-12-12.**
+```text
+[BL-002 A] lifecycle msgs=1 status=OPEN | OPEN_MISSION_AVAILABLE: X(targeted)=0 Y(other)=1 | pool eval: cause=RELEASED eligible=2 excluded=[["X","REMOVED_BY_MANAGER"]] | claim: Y=403 X=200   → ÉCHEC (anomalie reproduite)
+[BL-002 B] lifecycle msgs=0 status=OPEN | OPEN_MISSION_AVAILABLE: X(targeted)=0 Y(other)=0 | claim: Y=403 X=200                                                                     → OK
+[BL-002 C] lifecycle msgs=1 status=OPEN | OPEN_MISSION_AVAILABLE: X(targeted)=0 Y(other)=1 | pool eval: cause=RELEASED eligible=2 excluded=[["X","REMOVED_BY_MANAGER"]] | claim: Y=200      → OK (témoin)
+```
+
+**Méthodes de test.**
+```php
+    /** BL-002 audit 2026-12-12 — reproduction only, not committed to the test suite. */
+    private array $obs = [];
+
+    // A. Demande nominative acceptée, puis libérée par le manager.
+    public function test_A_accepted_targeted_request_released_by_manager(): void
+    {
+        $s = $this->scene();
+        $m = $this->mission($s, MissionStatus::DRAFT);
+        self::assertSame(204, $this->publishTargeted($s, $m, $s['x'])->getStatusCode());
+        self::assertSame(200, $this->claim($m, $s['xToken'])->getStatusCode());
+        $this->transport()->reset();
+        self::assertSame(200, $this->request('POST', "/api/missions/{$m->getId()}/release", $s['managerToken'])->getStatusCode());
+        $handled = $this->drain(MissionLifecycleChangedMessage::class);
+        $this->report('A', $s, $m, count($handled));
+    }
+
+    // B. Demande nominative en attente, mission annulée puis restaurée en OPEN.
+    public function test_B_pending_targeted_request_cancelled_then_restored(): void
+    {
+        $s = $this->scene();
+        $m = $this->mission($s, MissionStatus::DRAFT);
+        self::assertSame(204, $this->publishTargeted($s, $m, $s['x'])->getStatusCode());
+        $service = static::getContainer()->get(MissionPostDeployService::class);
+        $service->cancel($this->ref($m), $this->ref($s['manager']), 'Bloc fermé', false);
+        $this->em->clear();
+        $this->drain(MissionLifecycleChangedMessage::class);
+        $this->transport()->reset();
+        $service->restoreAfterCancellation($this->ref($m), $this->ref($s['manager']), null, 0);
+        $this->em->clear();
+        $handled = $this->drain(MissionLifecycleChangedMessage::class);
+        $this->report('B', $s, $m, count($handled));
+    }
+
+    // C. Témoin : publication POOL, prise, libération → le pool est sollicité légitimement.
+    public function test_C_control_pool_claim_then_release(): void
+    {
+        $s = $this->scene();
+        $m = $this->mission($s, MissionStatus::DRAFT);
+        self::assertSame(204, $this->publishPool($s, $m)->getStatusCode());
+        self::assertSame(200, $this->claim($m, $s['xToken'])->getStatusCode());
+        $this->transport()->reset();
+        self::assertSame(200, $this->request('POST', "/api/missions/{$m->getId()}/release", $s['managerToken'])->getStatusCode());
+        $handled = $this->drain(MissionLifecycleChangedMessage::class);
+        $this->report('C', $s, $m, count($handled));
+    }
+
+    private function report(string $label, array $s, Mission $m, int $handled): void
+    {
+        $conn = $this->em->getConnection();
+        $notified = static fn (int $uid) => (int) $conn->fetchOne(
+            "SELECT COUNT(*) FROM notification_dispatch WHERE recipient_user_id = ? AND notification_type = 'OPEN_MISSION_AVAILABLE' AND mission_id = ?",
+            [$uid, $m->getId()],
+        );
+        $eval = $conn->fetchOne("SELECT payload FROM activity_event WHERE event_type = 'OPEN_POOL_EVALUATED' AND mission_id = ? ORDER BY id DESC LIMIT 1", [$m->getId()]);
+        $ep = $eval ? json_decode((string) $eval, true) : null;
+        $xN = $notified($s['x']->getId());
+        $yN = $notified($s['y']->getId());
+        $status = $this->ref($m)->getStatus()->value;
+        $yClaim = $this->claim($m, $s['yToken'])->getStatusCode();
+        $xClaim = $yClaim === 200 ? null : $this->claim($m, $s['xToken'])->getStatusCode();
+        $line = sprintf(
+            "[BL-002 %s] lifecycle msgs=%d status=%s | OPEN_MISSION_AVAILABLE: X(targeted)=%d Y(other)=%d | pool eval: cause=%s eligible=%s solicited=%s excluded=%s | claim: Y=%d X=%s",
+            $label, $handled, $status, $xN, $yN, $ep['cause'] ?? '-', $ep['eligibleCount'] ?? '-', $ep['solicitedCount'] ?? '-',
+            json_encode(array_map(static fn ($e) => [$e['userId'] === $s['x']->getId() ? 'X' : $e['userId'], $e['reason']], $ep['excluded'] ?? [])),
+            $yClaim, $xClaim === null ? '-' : (string) $xClaim,
+        );
+        fwrite(STDERR, $line . PHP_EOL);
+        // Expected rule (voter): whoever is notified of an open mission can take it.
+        if ($yN > 0) {
+            self::assertSame(200, $yClaim, "{$label}: Y was notified (OPEN_MISSION_AVAILABLE) but cannot claim the mission");
+        }
+        self::assertTrue(true);
+    }
+```

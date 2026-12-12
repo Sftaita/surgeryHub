@@ -4,6 +4,10 @@
 > Planning V2). Créé par l'audit global du 2026-12-12 (`docs/audits/2026-12-12-audit-global.md`).
 > Règles de tenue : `CLAUDE.md` § « Gouvernance du backlog ».
 >
+> - **Mise à jour du 2026-12-12 (validation finale, PR #120)** : BL-002 reproduit en test isolé
+>   (passe en P2), BL-005 confirmé par lecture de Traefik, prérequis de BL-061 vérifiés,
+>   inventaire du dossier principal (BL-058, BL-121), D-170 analysé (BL-075), état des PR docs
+>   (BL-026), décision BL-110 appliquée et contrôlée en CI (`backlog-check.mjs`).
 > - **Référence de l'audit** : `origin/main` = `5822ab6e` ; production = `b075c029`
 >   (`v2026.12.08-prod`). La production a été lue en SSH, en lecture seule, le 2026-12-12 :
 >   `current → releases/b075c029…`, 101 migrations, dernière migration `Version20261207100000`.
@@ -48,6 +52,15 @@ change de section garde son identifiant.
 | P2 | Défaut ou dette gênants |
 | P3 | Confort, documentation, nettoyage |
 
+**Format contrôlé** (`deploy/work-inventory/backlog-check.mjs`, job CI `inventory`).
+- Une entrée détaillée commence par `### BL-NNN — titre` et porte `**Statut** : \`XXX\``.
+- Une entrée de table commence par `| BL-NNN |`, et son statut est le premier mot de la colonne
+  « Statut ».
+- Sans colonne « Statut », la section fixe le statut : 5 → `BLOCKED`, 6 →
+  `IMPLEMENTED_NOT_DEPLOYED`, 8 → `PROPOSED`.
+- La section 7 n'admet que `DONE`, `DEPLOYED` ou `OBSOLETE`, et `DONE` / `DEPLOYED` n'existent
+  qu'en section 7.
+
 **Preuve « déployé ».** `git merge-base --is-ancestor <commit> <SHA de current>` est vrai, et le
 SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
 
@@ -80,27 +93,6 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
   Actions (voir l'issue #118). Ajouter ensuite un contrôle de la file `failed` et un `/healthz`
   qui teste vraiment les dépendances (BL-071).
 
-### BL-002 — Notifications de pool envoyées alors qu'une demande nominative réserve la mission
-- **Module** : Planning V2 / notifications. **Statut** : `UNKNOWN`. L'écart se lit dans le code
-  mais aucun test ne le reproduit encore. **Priorité** : P1. C'est la même classe de défaut que
-  l'ancien P1 « non éligibles », qui est corrigé : voir BL-091.
-- **Constat.**
-  - `OpenMissionPoolNotifier` appelle `MissionEligibilityService::findEligibleByMission()`
-    (`backend/src/Notification/OpenMissionPoolNotifier.php:88`), qui ne lit pas
-    `MissionPublication`.
-  - Or `MissionVoter::isEligibleInstrumentistForOpenMission()`
-    (`backend/src/Security/Voter/MissionVoter.php:483-517`) réserve une mission qui porte une
-    publication `TARGETED` active à sa seule cible. Le test
-    `OrdinaryMissionDispatchNonRegressionTest` (l.107-136) montre que, après une demande
-    acceptée puis libérée par le manager, les autres reçoivent 403.
-  - `handleReleased()` (`backend/src/MessageHandler/MissionLifecycleChangedMessageHandler.php:411`)
-    déclenche pourtant le pool. Hypothèse : des instrumentistes sont notifiés d'une mission
-    qu'ils ne peuvent pas prendre, et la vraie cible ne l'est pas.
-- **Risque.** Fausses alertes, et une mission qui peut rester non couverte.
-- **Tests.** Manque : un test fonctionnel « demande acceptée → libérée → destinataires du pool ».
-- **Prochaine action.** Écrire le test de reproduction. S'il échoue, aligner le notifier sur les
-  règles de publication du voter (ADR à rédiger, D-197 ou suivant).
-
 ### BL-003 — Affiliation des instrumentistes au site Basilique (prérequis de BL-060)
 - **Module** : sites / affectations. **Statut** : `TODO` (opération manager dans l'interface, pas
   de développement). **Priorité** : P1, à cause de l'échéance.
@@ -119,18 +111,31 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
 - **Prochaine action.** Le manager génère le planning, puis le relit.
 
 ### BL-005 — Aucune limitation de débit sur l'authentification
-- **Module** : authentification et sécurité. **Statut** : `TODO`. Une limitation au niveau de
-  Traefik n'est pas exclue : sa configuration est hors dépôt et n'a pas été vérifiée.
-  **Priorité** : P1.
+- **Module** : authentification et sécurité. **Statut** : `TODO`. **Priorité** : P1.
+  **Confirmé le 2026-12-12** par lecture seule du serveur : aucune limitation à aucun niveau.
 - **Constat.** Aucune limitation n'existe dans l'application :
   - `backend/config/packages/security.yaml` ne déclare pas de `login_throttling` ;
   - `rate_limiter.yaml` ne couvre que MedVue et le push.
 
   Sont donc exposés `json_login`, `/api/auth/google`, le refresh et les invitations, sur une API
   publique.
+- **Traefik** (`/opt/stack/traefik`, lu le 2026-12-12).
+  - `dynamic/middlewares.yml` ne définit que `secure-headers` et `compress`.
+  - Les routeurs `surgicalhub-api` (`api.surgicalhub.be`) et `surgicalhub-web` n'utilisent que
+    `secure-headers@file,compress@file`.
+  - Aucun middleware `rateLimit` ni `inFlightReq` n'existe dans la configuration statique ou
+    dynamique.
+- **Autres niveaux.**
+  - Nginx du conteneur `surgicalhub-nginx` : aucun `limit_req` ni `limit_conn`.
+  - Application servie (`b075c029`) : pas de `login_throttling`. `rate_limiter.yaml` ne couvre
+    que MedVue et le push.
 - **Risque.** Force brute sur les mots de passe.
-- **Prochaine action.** Vérifier la configuration Traefik en lecture seule. Si rien n'y est
-  limité, faire un lot sécurité dédié (`login_throttling`, limiteurs), avec son ADR.
+- **Contrainte de conception.** `rate_limiter.yaml` (D-175) note qu'il n'y a pas d'adresse
+  client fiable derrière Traefik puis nginx. Une limite par IP suppose de régler
+  `trusted_proxies` et les en-têtes transmis. Sinon, limiter par identifiant de compte.
+- **Prochaine action.** Lot sécurité dédié : `login_throttling` sur `json_login`, limiteurs sur
+  `/api/auth/google`, le refresh et les invitations, ou un middleware Traefik `rateLimit`. ADR
+  et validation d'abord.
 
 ---
 
@@ -206,8 +211,19 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
 - **Preuve.** Les PR docs #90, #92, #94, #99 et #102 (déploiements v2026.11.10 → v2026.12.05)
   sont **ouvertes et jamais fusionnées**. `production.md` sur `main` n'a donc pas ces entrées,
   alors que les tags existent.
-- **Prochaine action.** Mettre à jour puis fusionner ces PR une par une, en résolvant les conflits
-  probables sur `production.md`. Fusionner aussi #119 (incident DNS).
+- **État vérifié le 2026-12-12** (`git merge-tree` contre `origin/main` `5822ab6e`).
+  - #90, #92, #94, #99 et #102 : un commit chacun, de 57 à 70 commits de retard. **Toutes en
+    conflit** sur `docs/production.md` (ligne « Dernier tag déployé » et table). #90, #92, #99
+    et #102 sont aussi en conflit sur `docs/work-registry.json`.
+  - Leurs entrées de registre (D-189 à D-192, UX-NOTIF-MOBILE) sont **reprises par la PR #120**.
+    Seul leur apport à `production.md` reste utile : lignes de table, « Dernier tag » et
+    contrôles de version.
+  - #119 (incident DNS) : à jour avec `main`, sans conflit.
+  - #104 (spec des postes libres, 3 documents absents de `main`) : sans conflit. Suivie par
+    BL-074.
+- **Prochaine action.** Après #120 : une seule PR docs qui reporte dans `production.md` les cinq
+  déploiements (contenu repris de #90 à #102) puis le 08/12. Ensuite, fermer les cinq PR en
+  renvoyant à cette PR (décision humaine). Fusionner #119.
 
 ### BL-027 — Scripts serveur de production non versionnés
 - **Module** : infrastructure. **Statut** : `TODO`. **Priorité** : P2.
@@ -259,10 +275,45 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
 - **Reste.**
   - Les ADR déployés antérieurs (D-158, D-160 à D-163, D-165, D-166, D-182, D-184) n'ont pas
     d'entrée.
-  - D-169 est encore « fusionne » alors que ce n'est que de l'outillage.
   - Plusieurs entrées n'ont pas été relues depuis plus de 14 jours.
-- **Prochaine action.** Décision humaine (BL-110) sur le rôle respectif de `BACKLOG.md` et du
-  registre, puis complétion.
+- **Fait le 2026-12-12.**
+  - D-169 est suivi par BL-101 (outillage : `fusionne` = terminé).
+  - BL-110 est tranché, et `backlog-check.mjs` garantit désormais qu'aucun élément ouvert du
+    registre n'échappe au backlog.
+- **Prochaine action.** Compléter les ADR déployés antérieurs, si l'inventaire de release en a
+  besoin, et relire les entrées anciennes.
+
+### BL-002 — Notifications de pool envoyées alors qu'une demande nominative réserve la mission
+- **Module** : Planning V2 / notifications. **Statut** : `TODO`. Anomalie **reproduite** le
+  2026-12-12 dans une base de test isolée. **Priorité** : P2 (P1 à l'audit initial). Elle est
+  descendue parce qu'aucun cas réel n'existe en production, voir « Exposition ». Même classe de
+  défaut que l'ancien P1 « non éligibles », corrigé : voir BL-091.
+- **Reproduction.** Test fonctionnel jetable, non versionné dans la suite. Son code figure dans
+  `docs/audits/2026-12-12-audit-global.md`, annexe A. Il a tourné sur MySQL 8.3 local, port
+  3338, schéma construit par les 101 migrations, sur `origin/main` `5822ab6e`.
+  - **Scénario A.** Demande nominative à X, acceptée par X, puis libérée par le manager. Le pool
+    notifie Y (`OPEN_MISSION_AVAILABLE` = 1), mais Y reçoit **403** à la prise. X est exclu de
+    l'épisode (`REMOVED_BY_MANAGER`) et **n'est pas notifié**, alors qu'il est **le seul à
+    pouvoir prendre** la mission (X : 200).
+  - **Scénario B.** Demande en attente, mission annulée puis restaurée : aucun message de cycle
+    de vie, donc aucune notification. Pas d'anomalie.
+  - **Scénario C (témoin).** Publication POOL, prise, libération : Y est notifié et peut prendre
+    (200). Comportement correct.
+- **Cause.** `OpenMissionPoolNotifier` (`backend/src/Notification/OpenMissionPoolNotifier.php:88`)
+  s'appuie sur `MissionEligibilityService::findEligibleByMission()`, qui ignore
+  `MissionPublication`. Or `MissionVoter::isEligibleInstrumentistForOpenMission()`
+  (`backend/src/Security/Voter/MissionVoter.php:483-517`) réserve à sa seule cible une mission
+  qui porte une publication `TARGETED` active.
+- **Exposition en production.** Lue en SELECT seulement, le 2026-12-12 :
+  - 0 notification `OPEN_MISSION_AVAILABLE` envoyée à un non-destinataire pendant qu'une
+    demande `TARGETED` était active sans POOL, sur 147 envoyées depuis le 2026-10-11 ;
+  - 8 publications `TARGETED` au total, dont 6 actives ;
+  - 0 mission future OPEN réservée par une demande.
+- **Risque.** Fausse alerte pour Y. La personne qui peut couvrir la mission n'est pas prévenue,
+  et la mission peut rester non couverte.
+- **Prochaine action.** Aligner la sélection du notifier sur les règles de publication du voter.
+  C'est un correctif métier : ADR (D-197 ou suivant) et validation avant tout développement. Le
+  test de l'annexe A devient le test de non-régression.
 
 ---
 
@@ -288,7 +339,7 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
 | BL-055 | Déploiement | Tests `deploy/tests/*` (cache nginx, scripts) lancés par aucun workflow | TODO | `.github/workflows/` | Les ajouter à la CI |
 | BL-056 | CI | `frontend-checks.yml` ne tourne que sur les PR, pas après la fusion sur `main` | TODO | `.github/workflows/frontend-checks.yml:7-10` ; `docs/deployment-versioning.md:98` | Ajouter `push: main` ou corriger la doc |
 | BL-057 | Sécurité | `backend/.env` versionné avec une `JWT_PASSPHRASE` non vide. C'est une valeur de développement, différente de la production selon l'audit D-163 du 2026-10-22, non revérifié | TODO | `backend/.env` | Vider la valeur et ajouter un test de garde comme `NoRealVapidKeyCommittedTest` |
-| BL-058 | Poste de travail | Dossier principal `SurgicalHub` : `main` local 426 commits en retard sur `origin/main`, 233 fichiers modifiés (ancienne copie H1–H8, registre `WT-MAIN-H1H8`) ; 73 worktrees, dont des détachés (registre `WT-DETACHED`) ; branches remplacées (registre `BR-OBSOLETE`) | TODO | `git status`, `git worktree list` | Décision humaine avant tout nettoyage. Aucune suppression sans accord |
+| BL-058 | Poste de travail | **Dossier principal `SurgicalHub`.** `main` local a 426 commits de retard. Inventaire du 2026-12-12 : **364 entrées** non commitées (157 modifiées, 8 supprimées, 199 non suivies). Toutes sont dans `origin/main`, via l'instantané `05d5b39e` (H1–H8, fusionné par `f66d2fe5`) ou ses suites, **sauf 64 fichiers de design (BL-121)**. Aucune migration absente de `origin/main`, aucun changement de fins de ligne seulement. **75 worktrees** : 62 propres ; 11 n'ont qu'un `config/reference.php` régénéré (bruit). Branches locales jamais poussées : `backup/firm-billing-pre-rebase-c9c25e1` (4 commits sans équivalent), `backup/pre-push-history-fix` (2), `fix/manager-notification-test-accounts` (1 commit, D-149, version retouchée dans `c2a6bd62`). Registre : `WT-MAIN-H1H8`, `WT-DETACHED`, `BR-OBSOLETE` | TODO | `git --no-optional-locks status`, `hash-object` comparé à `origin/main` et à `05d5b39e` | Sécuriser BL-121, puis décider du nettoyage (remettre le dossier principal sur `origin/main`, supprimer les worktrees). Aucune suppression sans accord |
 
 ---
 
@@ -301,7 +352,7 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
 | BL-072 | Encodage | Suppression d'une intervention liée à des demandes ou signalements (#101) : 409 `ENCODING_DELETION_LINKED_REQUESTS` provisoire | P2 | Décision métier, non tranchée (`decisions.md` ≈ l.17363) | `EncodingDeletionService.php:149-170` | Proposer le workflow (annulation tracée, historique conservé) |
 | BL-073 | Base de données | Audit des index Doctrine (#115) : 4 contraintes d'unicité et 1 index réellement absents (dont `uniq_site_user`, affiliations) ; `doctrine:schema` inutilisable (introspection de `SlotPeriod`) | P2 (`uniq_site_user` : P1 selon l'issue) | Migrations interdites sans validation | issue #115 | Décider des migrations une à une |
 | BL-074 | Planning V2 | Postes libres et préaffectation, Batches 02 à 05 : aucun code | P2 | Spec non fusionnée (PR #104) ; décisions D-2 à D-15 à valider avant chaque batch ; BL-060 déployé d'abord | branche `docs/planning-v2-free-posts-spec` | Fusionner la spec après validation, puis rédiger l'ADR D-197 |
-| BL-075 | Catalogue | **D-170, désactivation d'une intervention** : 2 commits **locaux, jamais poussés** (`aec17625`, `6e0d984c`, branche `feat/intervention-type-deactivation`), 47 jours de retard sur `main`, aucun ADR sur `main` | P2 | Décision : reprendre (rebase et PR) ou abandonner | `git log feat/intervention-type-deactivation` (absente du remote) | Décision humaine ; tant qu'elle manque, le travail n'existe que sur ce poste |
+| BL-075 | Catalogue | **D-170, désactivation d'une intervention** : 2 commits **locaux, jamais poussés**, branche `feat/intervention-type-deactivation`, worktree `SurgicalHub-intervention-inactive` propre. `aec17625` : 22 fichiers, +780/−16, ADR D-170 compris. `6e0d984c` : tests des exceptions manager. Aucune migration : repose sur `InterventionType.active`, déjà sur `main`. Base `5784f00c` (25/10), **241 commits de retard**. Simulation de fusion : **9 conflits**, avec D-172, D-178, D-183, D-185 et D-192 (`InterventionService`, `InterventionRequirementsService`, `api.md`, `decisions.md`, 5 fichiers frontend). Le numéro D-170 est toujours libre sur `main` | P2 | Décision : reprendre (rebase avec résolution des 9 conflits, tests, PR) ou abandonner | `git log origin/main..feat/intervention-type-deactivation` ; `git merge-tree --write-tree` ; `branch -r --contains` vide | Décision humaine. Tant qu'elle manque, le travail n'existe que sur ce poste : un `git push` de la branche, sans PR, le mettrait à l'abri |
 | BL-076 | Données absences | Salles libérées des absences #66/#67, postes #3–#7 (registre `D-159-ABSENCES-66-67`) | P2 | Validation métier | registre | Dry-run `--absence=66,67`, puis exécution réelle sur accord |
 | BL-077 | Données catalogue | Environ 40 éléments `UNSPECIFIED` sans décision de facturation (registre `D-142-DATA`, chiffre du 2026-10-11) | P2 | Décisions de facturation | registre | Recompter en lecture seule |
 | BL-078 | Données encodage | Missions 434, 435, 451, 1224 et 1225 sans horaires réels (registre `D-143-DATA`) | P2 | Régularisation par l'interface non autorisée | registre | Le manager renvoie ou rouvre les missions |
@@ -312,6 +363,7 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
 | BL-083 | Push | D-175 : test réel sur un appareil dédié, puis décision d'activer `PUSH_AUTO_RENEW_*` (à `0` aujourd'hui) | P3 | Décision sur mesures | `config/services.yaml:18-19` | Ne pas activer sans mesure |
 | BL-084 | Recettes | Réserves de recette utilisateur non closes : D-157 (suivi des refresh), D-156 (prestation 426/427), D-171 (#1079 « Terminer et valider »), D-179, D-180, STATS-RECETTES-DEPENSES, NOTIFICATION-CENTER, UX-MANAGER-MOBILE | P3 | Retours de l'utilisateur | registre, `pendingOps` | Faire confirmer ou clore chaque réserve |
 | BL-085 | API | Routes sans documentation ni appel frontend : `POST /api/missions/{id}/instrumentist-rating` et `/surgeon-rating` (`RatingController.php:28,41`), `GET /api/instrumentists/with-rates` (`InstrumentistController.php:415`), `POST /api/exports/surgeon-activity` (`ExportController.php:25`), `POST /api/sites/{id}/photo` (`SiteController.php:165`), `POST /api/missions/{id}/encoding/start` | P3 | Décision : documenter ou retirer | contrôleurs cités | Décision |
+| BL-121 | Poste de travail / design | **64 fichiers de design non versionnés** dans le dossier principal (environ 900 Ko), introuvables dans tout Git. Handoffs D-168 (tiroir), D-173/D-174 (pastille) et « heures réelles » (PR #51) : contenu adapté depuis dans `frontend/`. Plus `docs/design/Instruction design/medclick-inami/**` (21 fichiers, **autre produit : MedClick**) et un cache Vitest sans valeur. Fichiers ignorés et absents de Git, à connaître : `backend/public/uploads/**` (photos), `.env.local`, clés JWT locales | P2 | Décision : où conserver ces fichiers (dépôt MedClick pour `medclick-inami`, `docs/design/` ou archive hors dépôt) | Inventaire du 2026-12-12 (`hash-object` + `git log --all --find-object` : aucune correspondance) | Décision humaine, puis copie. Ne rien supprimer avant |
 
 ---
 
@@ -323,7 +375,7 @@ périmètre applicatif diffèrent. **Tout déploiement de `main` livre BL-060 et
 | ID | Chantier | Fusion | Prio | Tests | Dépendances | Prochaine action |
 |---|---|---|---|---|---|---|
 | BL-060 | **D-196 : éligibilité et sécurisation des affectations (postes libres, Batch 01)**. Affiliation obligatoire, conflits futurs bloquants, verrous par instrumentiste, multi-salles D-156 encadré (Révision 3) | PR #106 `7b37b799` (2026-12-10) ; PR #113 `900b88e1` (portée des verrous, 2026-12-11) | P1 | `InstrumentistAssignmentSafetyD196Test`, `InstrumentistLockScopeD196Test`, `InstrumentistScheduleConcurrencyTest` ; suite backend en CI (#112) | **BL-003** (Basilique) ; accord de déploiement ; résiduels sur les verrous à arbitrer (index composite `(instrumentist_id, start_at)`, verrou d'intervalle) | Après BL-003 : plan de déploiement et accord |
-| BL-061 | **D-164 : sauvegardes chiffrées, copie hors serveur, rotation, restauration distante** | PR #36 `d02d6ec7`, PR #38 `7cc1e828` | P1 | `deploy/server/backup/tests/*`, workflow `backup-d164.yml` | La passphrase est créée par l'utilisateur dans son propre terminal ; décision sur `archive_mysql_weekly.sh` ; installation (`install.sh --apply-scripts`, puis `--apply-crontab`) | **Aucun script D-164 installé** : la crontab de production lance encore les anciens scripts (lue le 2026-12-12). Constats du 2026-10-22, non revérifiés : rotation mal parenthésée, volume `surgicalhub_var` (clés JWT, registre) jamais sauvegardé |
+| BL-061 | **D-164 : sauvegardes chiffrées, copie hors serveur, rotation, restauration distante** | PR #36 `d02d6ec7`, PR #38 `7cc1e828` | P1 | `deploy/server/backup/tests/*`, workflow `backup-d164.yml` | La passphrase est créée par l'utilisateur dans son propre terminal ; décision sur `archive_mysql_weekly.sh` ; installation (`install.sh --apply-scripts`, puis `--apply-crontab`) | **Aucun script D-164 installé.** Prérequis vérifiés en lecture seule le 2026-12-12 : passphrase `~/.surgicalhub-backup-passphrase` (600, 65 o, 25/10) **présente** ; gpg 2.4.4 ; rclone 1.74.3 (`~/bin`, dans le `PATH` de la crontab) avec le remote `gdrive:` ; conteneur `mysql` et `/opt/stack/mysql/.env` (`MYSQL_ROOT_PASSWORD` renseigné) ; images `mysql:8.0` (test de restauration) et `alpine:latest` ; volumes `surgicalhub_uploads`, `surgicalhub_var`, `medatwork_uploads` (`medclick_uploads` absent, ignoré par le script) ; 22 Go libres (78 %). **Manquent** : `/home/deploy/scripts/surgicalhub-backup/` ; `~/.config/surgicalhub-backup.conf` (facultatif, valeurs par défaut) ; dossier Drive `surgicalhub-chiffre` (créé à la première copie) ; lignes de crontab D-164 (4 anciennes lignes actives). **Décisions** : confirmer qu'une copie de la passphrase existe hors serveur ; sort de `archive_mysql_weekly.sh`, qui recopie chaque semaine les dumps en clair ; `deploy/remote.sh` appelle encore l'ancien `backup_mysql.sh` |
 | BL-062 | D-193 : présence du délégué dans l'en-tête des cartes d'intervention | PR #103 `1ecfdb1f` (2026-12-10) | P2 | tests backend et frontend de la PR, recette navigateur 4 rôles | Part avec BL-060 | Déploiement groupé sur accord |
 
 Hors périmètre de déploiement : la CI backend (#112, #114, #117, voir BL-092) agit sur GitHub
@@ -345,7 +397,9 @@ seulement.
 | BL-097 | D-189 : heures instrumentistes, PDF et décompte | DEPLOYED (le registre disait « teste », corrigé) | `691231d0` dans `v2026.11.15-prod` |
 | BL-098 | UX-NOTIF-MOBILE : centre de notifications sur téléphone | DEPLOYED (le registre disait « teste », corrigé) | `f8c7f339` dans `v2026.11.10-prod` |
 | BL-099 | Planning V1 retiré | DEPLOYED | `570a5518` (code), `26d66efb` (routes) ; tests `PlanningLegacyDeployUnreachableTest`, `PlanningDeployAlwaysVersionedArchitectureTest` ; restes : BL-052 |
-| BL-100 | Incident P0 du 10–12/12 : DNS / CDN Hostinger | Résolu (le code n'était pas en cause) | Zone corrigée le 2026-12-12 à 08:31 UTC ; documentation en PR #119 (ouverte, BL-026) ; suite BL-001 |
+| BL-100 | Incident P0 du 10–12/12 : DNS / CDN Hostinger | DONE (résolu, le code n'était pas en cause) | Zone corrigée le 2026-12-12 à 08:31 UTC ; documentation en PR #119 (ouverte, BL-026) ; suite BL-001 |
+| BL-101 | D-169 : registre des travaux et inventaire de release (outillage, rien à déployer sur le serveur) | DONE | PR #44 `adf4439` ; `deploy/work-inventory/inventory.mjs` ; job CI `inventory` (contrôle requis) ; registre `D-169` = `fusionne` |
+| BL-110 | Gouvernance : rôles de `docs/BACKLOG.md` et de `docs/work-registry.json` | DONE (décision de l'utilisateur, 2026-12-12) | `BACKLOG.md` est la référence fonctionnelle et opérationnelle ; le registre est le support technique structuré des contrôles automatisés ; les feuilles de route ne font pas foi pour les statuts. Contrôle `deploy/work-inventory/backlog-check.mjs` et ses tests `tests/backlog-check.test.mjs`, lancés par le job `inventory` ; règles dans `CLAUDE.md` |
 
 État vérifié des autres chantiers Planning V2 demandés par l'audit : tous `DEPLOYED`. Détail
 dans le rapport d'audit.
@@ -368,7 +422,6 @@ explicite ni ADR.
 
 | ID | Module | Proposition | Origine | Décision attendue |
 |---|---|---|---|---|
-| BL-110 | Gouvernance | Rôle de `docs/BACKLOG.md` (registre humain de tous les chantiers) face à `docs/work-registry.json` (registre machine des livraisons, D-169) : les garder synchronisés, ou générer l'un depuis l'autre | Audit 2026-12-12 | Choix du modèle |
 | BL-111 | Planning V2 | Batch 15I : indicateurs (délai de prise, charge, taux de couverture dans le temps) | `planning-v2-roadmap.md` (« Future ») | Valider ou abandonner |
 | BL-112 | Planning V2 | Suivi quotidien des missions non couvertes, regroupé par chirurgien à J-7, et nouvelle notification du pool à T+24 h | `planning-v2-roadmap.md` | Valider ou abandonner |
 | BL-113 | Planning V2 | Annuler / rétablir dans l'éditeur de preview | roadmap 14.5 (« nice-to-have ») | Valider ou abandonner |
@@ -384,20 +437,57 @@ explicite ni ADR.
 
 ## Correspondance avec le registre D-169
 
-| Registre (`docs/work-registry.json`) | Backlog |
-|---|---|
-| D-164 | BL-061 |
-| D-196, D-193 | BL-060, BL-062 |
-| D-195 | BL-093 ; BL-004 (opération) |
-| D-159-ABSENCES-66-67, D-142-DATA, D-143-DATA, D-149-DATA | BL-076, BL-077, BL-078, BL-079 |
-| D-156, D-167, D-178, D-175 (opérations) | BL-080, BL-081, BL-082, BL-083 |
-| D-157, D-171, D-179, D-180, STATS-RECETTES-DEPENSES, NOTIFICATION-CENTER, UX-MANAGER-MOBILE (réserves) | BL-084 |
-| OPS-SERVER-SCRIPTS, OPS-ROTATE-2026-10-23 | BL-027 |
-| WT-MAIN-H1H8, WT-DETACHED, BR-OBSOLETE | BL-058 |
-| NOTIF-ACTION-WINDOW, UX-ENCODING-403, DEBT-MUI-TOOLTIP | BL-040, BL-041, BL-042 |
-| TEST-MEMLIMIT, TEST-TIMELIMIT, TEST-TIMEZONE, TEST-DST, TEST-VITEST-TIMEOUTS, TEST-OVERNIGHT-LABEL | BL-043, BL-044, BL-045, BL-046, BL-023 |
-| DOC-HEALTHZ, H-D114-SHIFTPERIOD | BL-048, BL-049 |
-| D-189, UX-NOTIF-MOBILE, D-190, D-191, D-192 | BL-097, BL-098, BL-096, BL-095, BL-094 |
+Table lue par `node deploy/work-inventory/backlog-check.mjs` (BL-110), contrôle requis en CI
+(job `inventory`). Une ligne par lien. **livraison** : le chantier BL est la livraison du
+registre, et leurs statuts doivent être compatibles. **suite** : le chantier BL suit une
+opération en attente (`pendingOps`) de l'élément du registre ; il reste ouvert tant qu'elle
+l'est. Tout élément ouvert du registre doit avoir au moins un lien.
+
+| Registre (`docs/work-registry.json`) | Backlog | Lien |
+|---|---|---|
+| `D-164` | BL-061 | livraison |
+| `D-196` | BL-060 | livraison |
+| `D-196` | BL-003 | suite |
+| `D-193` | BL-062 | livraison |
+| `D-195` | BL-093 | livraison |
+| `D-195` | BL-004 | suite |
+| `D-159-ABSENCES-66-67` | BL-076 | livraison |
+| `D-142-DATA` | BL-077 | livraison |
+| `D-143-DATA` | BL-078 | livraison |
+| `D-149-DATA` | BL-079 | livraison |
+| `D-156` | BL-080 | suite |
+| `D-167` | BL-081 | suite |
+| `D-178` | BL-082 | suite |
+| `D-175` | BL-083 | suite |
+| `D-157` | BL-084 | suite |
+| `D-171` | BL-084 | suite |
+| `D-179` | BL-084 | suite |
+| `D-180` | BL-084 | suite |
+| `STATS-RECETTES-DEPENSES` | BL-084 | suite |
+| `NOTIFICATION-CENTER` | BL-084 | suite |
+| `UX-MANAGER-MOBILE` | BL-084 | suite |
+| `OPS-SERVER-SCRIPTS` | BL-027 | livraison |
+| `OPS-ROTATE-2026-10-23` | BL-027 | livraison |
+| `WT-MAIN-H1H8` | BL-058 | livraison |
+| `WT-DETACHED` | BL-058 | livraison |
+| `BR-OBSOLETE` | BL-058 | livraison |
+| `NOTIF-ACTION-WINDOW` | BL-040 | livraison |
+| `UX-ENCODING-403` | BL-041 | livraison |
+| `DEBT-MUI-TOOLTIP` | BL-042 | livraison |
+| `TEST-MEMLIMIT` | BL-043 | livraison |
+| `TEST-TIMELIMIT` | BL-044 | livraison |
+| `TEST-TIMEZONE` | BL-045 | livraison |
+| `TEST-DST` | BL-045 | livraison |
+| `TEST-VITEST-TIMEOUTS` | BL-046 | livraison |
+| `TEST-OVERNIGHT-LABEL` | BL-023 | livraison |
+| `DOC-HEALTHZ` | BL-048 | livraison |
+| `H-D114-SHIFTPERIOD` | BL-049 | livraison |
+| `D-169` | BL-101 | livraison |
+| `D-189` | BL-097 | livraison |
+| `UX-NOTIF-MOBILE` | BL-098 | livraison |
+| `D-190` | BL-096 | livraison |
+| `D-191` | BL-095 | livraison |
+| `D-192` | BL-094 | livraison |
 
 ## Correspondance avec les issues GitHub ouvertes
 
