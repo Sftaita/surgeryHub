@@ -5,6 +5,10 @@ Origine : diagnostic du cas Philippe Schiepers / Françoise Detrembleur (2026-10
 
 **H1 → H2 → H3 → H4 → H5a → H5b → H6 → H8 → H7** (H6 peut avancer en parallèle après H1).
 
+> **Note (décision BL-110, 2026-12-12).** Ce document garde le détail technique des lots H1 à H8.
+> Il **ne fait pas foi pour les statuts**. Les statuts vérifiés (déployé, ouvert, bloqué) sont
+> dans `docs/BACKLOG.md`. Contenu ci-dessous inchangé.
+
 | Lot | Objet | Statut |
 |---|---|---|
 | **H1** | Socle `activity_event` + corrélation + premiers événements (absences, génération, déploiement, suppression de brouillon, lot Modification, miroir des audits) | **Validé (2026-10-04)**, non commité, non déployé — D-126 |

@@ -36,11 +36,15 @@ jobs:
           node-version: '22'
       - name: Registre valide
         run: node deploy/work-inventory/inventory.mjs --check-registry
+      # BL-110 — docs/BACKLOG.md (référence des chantiers) et docs/work-registry.json (registre
+      # technique) cohérents sur leurs entrées communes. Lecture seule, sans réseau.
+      - name: Backlog cohérent avec le registre (BL-110)
+        run: node deploy/work-inventory/backlog-check.mjs
       - name: Tests de l'inventaire (dépôts jetables)
         run: |
           git config --global user.email ci@surgicalhub.test
           git config --global user.name ci
-          node --test deploy/work-inventory/tests/inventory.test.mjs
+          node --test deploy/work-inventory/tests/inventory.test.mjs deploy/work-inventory/tests/backlog-check.test.mjs
       - name: Instantané du dernier audit de main
         uses: actions/cache/restore@v4
         with:
