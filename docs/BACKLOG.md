@@ -5,7 +5,7 @@
 > Règles de tenue : `CLAUDE.md` § « Gouvernance du backlog ».
 >
 > - **Mise à jour du 2026-12-13 (clôture de l'audit, décisions de l'utilisateur)** : PR #120 et
->   #119 fusionnées ; PR docs #90 à #102 consolidées dans une seule PR (BL-026, clos) ; classement
+>   #119 fusionnées ; PR docs #90 à #102 consolidées dans la PR #121 (BL-026, clos) ; classement
 >   P2 de BL-002 validé ; branches locales non poussées sauvegardées sur `origin` après contrôle
 >   (BL-058, BL-075) ; D-170 maintenu en attente d'une décision fonctionnelle (BL-075) ; design
 >   SurgicalHub et MedClick séparés (BL-121) ; dépôt GitHub public signalé (proposition BL-122).
@@ -374,7 +374,7 @@ seulement.
 
 | ID | Chantier | Statut | Preuve |
 |---|---|---|---|
-| BL-026 | Historique des déploiements incomplet dans `docs/production.md` (v2026.11.10 → v2026.12.05) | DONE (2026-12-13) | Les contrôles de version et lignes d'historique des PR #90, #92, #94, #99 et #102 (en conflit, 57 à 70 commits de retard) sont reportés tels quels, une seule fois, dans `docs/production.md` par la PR de clôture de l'audit (branche `docs/cloture-audit-consolidation-production`) ; les cinq PR sont fermées en y renvoyant, leurs branches conservées ; leurs entrées de registre étaient déjà reprises par #120. #119 (incident DNS) fusionnée : `cd5fdc94` |
+| BL-026 | Historique des déploiements incomplet dans `docs/production.md` (v2026.11.10 → v2026.12.05) | DONE (2026-12-13) | Les contrôles de version et lignes d'historique des PR #90, #92, #94, #99 et #102 (en conflit, 57 à 70 commits de retard) sont reportés tels quels, une seule fois, dans `docs/production.md` par la PR #121 (clôture de l'audit) ; les cinq PR sont fermées en y renvoyant, leurs branches conservées ; leurs entrées de registre étaient déjà reprises par #120. #119 (incident DNS) fusionnée : `cd5fdc94` |
 | BL-090 | Planning V2, P0 : reprise d'une mission après sa remise dans le pool (D-117) | DEPLOYED | `e71fe2b9` ancêtre de `b075c029` ; contrainte unique `mission_claim.mission_id` supprimée (`Version20260212093000`) ; `MissionPostDeployService::claim()` ne lit plus `MissionClaim` ; tests `MissionLifecycleControllerTest::test_claim_after_release_*`, `OrdinaryMissionDispatchNonRegressionTest::test_pool_claim_release_and_new_claim` |
 | BL-091 | Planning V2, P1 : notifications du pool limitées aux éligibles (D-129, porte d'entrée unique) | DEPLOYED (cas résiduel : BL-002) | `OpenMissionPoolNotifier` → `findEligibleByMission()` ; tests `OpenMissionPoolNotifierIntegrationTest`, `OpenMissionPoolSingleEntryTest` |
 | BL-092 | CI backend : PHPUnit complet, MySQL 8.0, un processus par fichier (#110) | DONE (fusionné le 2026-12-11) | PR #112 `a7a30f9e`, #114 `af1a6d64`, #117 `5822ab6e` ; contrôles requis `backend`, `inventory` et `frontend` sur `main` protégée. **L'issue #110 reste ouverte** : à clore (décision humaine) |
@@ -492,4 +492,4 @@ l'est. Tout élément ouvert du registre doit avoir au moins un lien.
 | #98 | BL-047 (à clore) |
 | #97 | BL-020 |
 
-PR ouvertes : #104 → BL-074. Le 2026-12-13 : #120 et #119 fusionnées ; #90, #92, #94, #99 et #102 consolidées (BL-026) et fermées.
+PR ouvertes : #104 → BL-074. Le 2026-12-13 : #120 et #119 fusionnées ; #90, #92, #94, #99 et #102 consolidées dans #121 (BL-026) et fermées.

@@ -324,7 +324,7 @@ principal n'ont pas été touchés.
 - **PR #120** fusionnée après contrôle de la CI (`backend`, `frontend`, `inventory` verts sur
   `73ce6f67`) : `43774861`. Le backlog central et le contrôle `backlog-check.mjs` sont sur `main`.
 - **PR #119** (incident DNS) mise à jour avec `main`, CI verte, fusionnée : `cd5fdc94`.
-- **PR docs #90, #92, #94, #99 et #102** consolidées dans la PR de clôture (BL-026) : leurs
+- **PR docs #90, #92, #94, #99 et #102** consolidées dans la PR #121 (BL-026), puis fermées : leurs
   contrôles de version et lignes d'historique sont reportés dans `production.md` ; leurs entrées
   de registre étaient déjà sur `main` (D-189 à D-192 et UX-NOTIF-MOBILE, `deploye`).
 - **BL-002** : classement P2 validé.
