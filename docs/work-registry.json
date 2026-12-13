@@ -587,8 +587,8 @@
         ]
       },
       "validationNeeded": "Décision de nettoyage par l'utilisateur (ne rien modifier sans accord).",
-      "nextAction": "Décider de versionner les 17 fichiers de design (sinon ils n'existent que sur ce poste), puis proposer de remettre le dossier sur main une fois l'accord donné.",
-      "lastReviewed": "2026-10-24"
+      "nextAction": "Fichiers de design mis à l'abri le 2026-12-13 (BL-121 : SurgicalHub sous docs/design, MedClick dans son dépôt). Reste à proposer de remettre le dossier sur main une fois l'accord donné (BL-058).",
+      "lastReviewed": "2026-12-13"
     },
     {
       "id": "BR-OBSOLETE",
