@@ -1282,27 +1282,33 @@
     {
       "id": "UX-NOTIF-MOBILE",
       "title": "Centre de notifications sur téléphone : badge long et pied de ligne",
-      "description": "Recette visuelle D-188 en 390 px (environnement isolé, données synthétiques) : aucun débordement ni chevauchement, mais un badge long (« Ne vous concerne plus ») réduit le titre à ~100 px (4 lignes) et la ligne date + action se replie quand l'action est longue (« Voir la mission concernée »). Mineur : ABSENCE_OCCURRENCE_CANCELLED côté instrumentiste n'a pas de lien (comportement antérieur), un lien vers son planning serait utile.",
+      "description": "Recette visuelle D-188 en 390 px (environnement isolé, données synthétiques) : aucun débordement ni chevauchement, mais un badge long (« Ne vous concerne plus ») réduit le titre à ~100 px (4 lignes) et la ligne date + action se replie quand l'action est longue (« Voir la mission concernée »). Mineur : ABSENCE_OCCURRENCE_CANCELLED côté instrumentiste n'a pas de lien (comportement antérieur), un lien vers son planning serait utile. Déployé : f8c7f339 (PR #89) contenu dans v2026.11.10-prod et dans la release active b075c029. Audit global du 2026-12-12 : release active b075c029 lue en SSH (readlink current), commit ancêtre vérifié par git merge-base --is-ancestor.",
       "kind": "fix",
       "priority": "P3",
       "userImpact": "Lisibilité réduite sur téléphone, sans perte d'information.",
-      "status": "teste",
+      "status": "deploye",
       "statusSince": "2026-11-10",
       "refs": {
-        "decision": "D-188"
+        "decision": "D-188",
+        "prs": [
+          89
+        ],
+        "commits": [
+          "f8c7f339"
+        ]
       },
-      "nextAction": "Branche fix/notif-mobile : badge sous le titre et pied de ligne en colonne en xs ; ABSENCE_OCCURRENCE_CANCELLED → /app/i/planning?view=week&date=… (instrumentiste). À relire, fusionner et déployer.",
-      "lastReviewed": "2026-11-10"
+      "nextAction": "Aucune action technique. Recette visuelle utilisateur sur téléphone avec NOTIFICATION-CENTER (BL-084 du backlog).",
+      "lastReviewed": "2026-12-12"
     },
     {
       "id": "D-189",
       "title": "Heures instrumentistes : variations colorées, photos, synthèse PDF et décompte individuel",
-      "description": "Page Facturation › Heures instrumentistes (D-180) : indicateurs avec icônes, variations vert/rouge (page et tiroir ; Top 5 du Dashboard inchangé), photos de profil réelles (initiales sinon), bouton « Exporter PDF » (synthèse) et « Télécharger le décompte PDF » par instrumentiste (ligne du tableau et tiroir). Endpoints GET /api/manager/instrumentist-hours/export et GET /api/manager/instrumentists/{id}/hours/export (MANAGER / ADMIN). Décompte = une ligne par prestation validée, chronologique, total = Σ lignes = coût estimé validé. Aucune migration.",
+      "description": "Page Facturation › Heures instrumentistes (D-180) : indicateurs avec icônes, variations vert/rouge (page et tiroir ; Top 5 du Dashboard inchangé), photos de profil réelles (initiales sinon), bouton « Exporter PDF » (synthèse) et « Télécharger le décompte PDF » par instrumentiste (ligne du tableau et tiroir). Endpoints GET /api/manager/instrumentist-hours/export et GET /api/manager/instrumentists/{id}/hours/export (MANAGER / ADMIN). Décompte = une ligne par prestation validée, chronologique, total = Σ lignes = coût estimé validé. Aucune migration. Déployé : 691231d0 (PR #91) contenu dans v2026.11.15-prod et dans la release active b075c029. Audit global du 2026-12-12 : release active b075c029 lue en SSH (readlink current), commit ancêtre vérifié par git merge-base --is-ancestor.",
       "kind": "feature",
       "priority": "P2",
       "userImpact": "Le manager ne pouvait ni exporter la synthèse des heures ni remettre un décompte détaillé à une instrumentiste indépendante.",
-      "status": "teste",
-      "statusSince": "2026-11-10",
+      "status": "deploye",
+      "statusSince": "2026-11-15",
       "refs": {
         "branches": [
           "feat/heures-instrumentistes-decompte"
@@ -1310,10 +1316,16 @@
         "decision": "D-189",
         "worktrees": [
           "SurgicalHub-heures-decompte"
+        ],
+        "prs": [
+          91
+        ],
+        "commits": [
+          "691231d0"
         ]
       },
-      "nextAction": "Relecture utilisateur des PDF et de la page ; PR puis fusion et déploiement uniquement sur accord explicite.",
-      "lastReviewed": "2026-11-10"
+      "nextAction": "Aucune action technique. Réserve : relecture utilisateur des PDF en production (BL-084 du backlog).",
+      "lastReviewed": "2026-12-12"
     },
     {
       "id": "D-195",
@@ -1355,6 +1367,149 @@
           "status": "en-attente",
           "validation": "utilisateur",
           "description": "Génération et relecture du planning de janvier 2027 par le manager."
+        }
+      ]
+    },
+    {
+      "id": "D-190",
+      "title": "Annulation d'une mission déjà terminée : correction administrative, aucune notification",
+      "description": "Annuler une mission terminée est une correction administrative sans notification aux personnes. Déployé : 1ce2f01b (PR #93) = v2026.11.24-prod, ancêtre de la release active b075c029. Audit global du 2026-12-12 : release active b075c029 lue en SSH (readlink current), commit ancêtre vérifié par git merge-base --is-ancestor.",
+      "kind": "fix",
+      "priority": "P2",
+      "userImpact": "Une correction administrative sur une mission passée déclenchait des notifications d'annulation inutiles.",
+      "status": "deploye",
+      "statusSince": "2026-11-24",
+      "refs": {
+        "decision": "D-190",
+        "branches": [
+          "fix/past-mission-cancellation-notifications"
+        ],
+        "prs": [
+          93
+        ],
+        "commits": [
+          "1ce2f01b"
+        ]
+      },
+      "nextAction": "Aucune. Documentation du déploiement : PR #94 ouverte (BL-026 du backlog).",
+      "lastReviewed": "2026-12-12"
+    },
+    {
+      "id": "D-191",
+      "title": "Encodage : If-Match autorisé par la politique CORS (incident #1151)",
+      "description": "Le preflight CORS refusait l'en-tête If-Match (400) : modification et suppression d'une intervention ou d'une ligne de matériel en échec (« Network Error ») depuis D-154. Déployé : fb82cd47 (PR #95) = v2026.12.04-prod, ancêtre de la release active b075c029. Audit global du 2026-12-12 : release active b075c029 lue en SSH (readlink current), commit ancêtre vérifié par git merge-base --is-ancestor.",
+      "kind": "fix",
+      "priority": "P1",
+      "userImpact": "Modification et suppression d'interventions et de matériel impossibles depuis le navigateur (83 preflights refusés du 2026-10-20 au 2026-12-03).",
+      "status": "deploye",
+      "statusSince": "2026-12-04",
+      "refs": {
+        "decision": "D-191",
+        "branches": [
+          "fix/encodage-cors-delegue"
+        ],
+        "prs": [
+          95
+        ],
+        "commits": [
+          "fb82cd47"
+        ]
+      },
+      "nextAction": "Aucune. Documentation du déploiement : PR #99 ouverte (BL-026 du backlog).",
+      "lastReviewed": "2026-12-12"
+    },
+    {
+      "id": "D-192",
+      "title": "Encodage : supprimer une intervention avec son matériel sans toucher à l'historique financier",
+      "description": "Suppression d'une intervention et de son matériel avec If-Match relu sous verrou ; refus provisoire 409 ENCODING_DELETION_LINKED_REQUESTS si des demandes ou signalements y sont liés (suite : issue #101, BL-072). Déployé : 0e5f22f7 (PR #100) = v2026.12.05-prod, ancêtre de la release active b075c029. Audit global du 2026-12-12 : release active b075c029 lue en SSH (readlink current), commit ancêtre vérifié par git merge-base --is-ancestor.",
+      "kind": "fix",
+      "priority": "P1",
+      "userImpact": "Une intervention encodée par erreur ne pouvait pas être supprimée.",
+      "status": "deploye",
+      "statusSince": "2026-12-05",
+      "refs": {
+        "decision": "D-192",
+        "branches": [
+          "fix/encodage-suppression-intervention"
+        ],
+        "prs": [
+          100
+        ],
+        "commits": [
+          "0e5f22f7"
+        ]
+      },
+      "nextAction": "Suites dans le backlog : #101 (BL-072), #111 (BL-021), #97 (BL-020). Documentation du déploiement : PR #102 ouverte (BL-026).",
+      "lastReviewed": "2026-12-12"
+    },
+    {
+      "id": "D-193",
+      "title": "Encodage : présence du délégué visible dans l'en-tête des cartes d'intervention",
+      "description": "Deux champs servis par le backend (representativePresenceRecorded, representativePresenceRelevant) ; réponse historique sur une prestation devenue non pertinente affichée avec la mention « Sans incidence selon le paramétrage actuel ». Aucune migration. Fusionné le 2026-12-10 (PR #103, 1ecfdb1f) ; absent de la release active b075c029 (audit du 2026-12-12).",
+      "kind": "feature",
+      "priority": "P2",
+      "userImpact": "La présence du délégué n'était pas visible dans « Corriger l'encodage ».",
+      "status": "fusionne",
+      "statusSince": "2026-12-10",
+      "refs": {
+        "decision": "D-193",
+        "branches": [
+          "feat/encodage-presence-delegue"
+        ],
+        "prs": [
+          103
+        ],
+        "commits": [
+          "1ecfdb1f"
+        ],
+        "worktrees": [
+          "SurgicalHub-presence-delegue"
+        ]
+      },
+      "nextAction": "Déploiement groupé avec D-196 (tout déploiement de main livre les deux), sur accord explicite (BL-062 du backlog).",
+      "lastReviewed": "2026-12-12"
+    },
+    {
+      "id": "D-196",
+      "title": "Éligibilité et sécurisation des affectations (postes libres, Batch 01)",
+      "description": "Affiliation obligatoire pour tous, engagements globaux, conflit horaire futur bloquant partout, verrou par instrumentiste (portée indépendante du plan MySQL, PR #113), multi-salles D-156 encadré (Révision 3). Aucune migration. Fusionné : PR #106 (7b37b799, 2026-12-10) et PR #113 (900b88e1, 2026-12-11) ; absent de la release active b075c029 (audit du 2026-12-12).",
+      "kind": "feature",
+      "priority": "P1",
+      "userImpact": "Sans ce lot, une instrumentiste peut être affectée sur un site auquel elle n'est pas affiliée ou sur deux missions simultanées.",
+      "status": "fusionne",
+      "statusSince": "2026-12-11",
+      "refs": {
+        "decision": "D-196",
+        "branches": [
+          "feat/instrumentist-assignment-safety",
+          "fix/d196-lock-scope"
+        ],
+        "prs": [
+          106,
+          113
+        ],
+        "commits": [
+          "7b37b799",
+          "900b88e1"
+        ],
+        "worktrees": [
+          "SurgicalHub-b01-safety"
+        ]
+      },
+      "nextAction": "Préalable : affiliation des instrumentistes au site Basilique par les managers (mission #1195 du 18/12, BL-003). Puis plan de déploiement et accord explicite (BL-060 du backlog).",
+      "lastReviewed": "2026-12-12",
+      "pendingOps": [
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "utilisateur / managers",
+          "description": "Affiliation des instrumentistes au site Basilique (site 3, poste #23, salle #31) avant tout déploiement de D-196."
+        },
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "utilisateur",
+          "description": "Arbitrage des verrous résiduels (index composite instrumentist_id + start_at, verrou d'intervalle sur l'instrumentiste voisine) — aucune migration sans validation."
         }
       ]
     }
