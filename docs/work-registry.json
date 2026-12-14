@@ -593,7 +593,7 @@
     {
       "id": "BR-OBSOLETE",
       "title": "Branches dont le contenu est intégré autrement",
-      "description": "fix/manager-notification-test-accounts (D-149, intégré par la PR #19 en c2a6bd6, même sujet) ; backup/firm-billing-pre-rebase-c9c25e1 (4 commits D-133→D-137, rebasés dans main sous les mêmes sujets) ; backup/pre-push-history-fix (2 commits de juillet, mêmes sujets dans main).",
+      "description": "fix/manager-notification-test-accounts (D-149, intégré par la PR #19 en c2a6bd6, même sujet) ; backup/firm-billing-pre-rebase-c9c25e1 (4 commits D-133→D-137, rebasés dans main sous les mêmes sujets) ; backup/pre-push-history-fix (2 commits de juillet, mêmes sujets dans main). Audit du 2026-12-12 : par patch-id, 4 commits de backup/firm-billing-pre-rebase-c9c25e1 et 2 de backup/pre-push-history-fix n'ont pas d'équivalent exact dans main. Les trois branches sont sauvegardées sur origin depuis le 2026-12-13 (sans rebase ni fusion, aucun secret dans les lignes ajoutées).",
       "kind": "debt",
       "priority": "P3",
       "userImpact": "Aucun.",
@@ -607,7 +607,7 @@
       },
       "validationNeeded": "Archivage éventuel sur décision (comparer le contenu, pas seulement les sujets).",
       "nextAction": "Proposer l'archivage après comparaison des diffs.",
-      "lastReviewed": "2026-10-24"
+      "lastReviewed": "2026-12-13"
     },
     {
       "id": "WT-DETACHED",

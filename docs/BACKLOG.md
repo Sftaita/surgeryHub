@@ -4,6 +4,11 @@
 > Planning V2). Créé par l'audit global du 2026-12-12 (`docs/audits/2026-12-12-audit-global.md`).
 > Règles de tenue : `CLAUDE.md` § « Gouvernance du backlog ».
 >
+> - **Mise à jour du 2026-12-13 (clôture de l'audit, décisions de l'utilisateur)** : PR #120 et
+>   #119 fusionnées ; PR docs #90 à #102 consolidées dans la PR #121 (BL-026, clos) ; classement
+>   P2 de BL-002 validé ; branches locales non poussées sauvegardées sur `origin` après contrôle
+>   (BL-058, BL-075) ; D-170 maintenu en attente d'une décision fonctionnelle (BL-075) ; design
+>   SurgicalHub et MedClick séparés (BL-121) ; dépôt GitHub public signalé (proposition BL-122).
 > - **Mise à jour du 2026-12-12 (validation finale, PR #120)** : BL-002 reproduit en test isolé
 >   (passe en P2), BL-005 confirmé par lecture de Traefik, prérequis de BL-061 vérifiés,
 >   inventaire du dossier principal (BL-058, BL-121), D-170 analysé (BL-075), état des PR docs
@@ -206,25 +211,6 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
 - **Prochaine action.** Décider : construire l'écran (15H, `docs/planning-v2-roadmap.md`) ou
   déclarer 15H `OBSOLETE`.
 
-### BL-026 — Historique des déploiements incomplet dans `docs/production.md`
-- **Module** : documentation et production. **Statut** : `TODO`. **Priorité** : P2.
-- **Preuve.** Les PR docs #90, #92, #94, #99 et #102 (déploiements v2026.11.10 → v2026.12.05)
-  sont **ouvertes et jamais fusionnées**. `production.md` sur `main` n'a donc pas ces entrées,
-  alors que les tags existent.
-- **État vérifié le 2026-12-12** (`git merge-tree` contre `origin/main` `5822ab6e`).
-  - #90, #92, #94, #99 et #102 : un commit chacun, de 57 à 70 commits de retard. **Toutes en
-    conflit** sur `docs/production.md` (ligne « Dernier tag déployé » et table). #90, #92, #99
-    et #102 sont aussi en conflit sur `docs/work-registry.json`.
-  - Leurs entrées de registre (D-189 à D-192, UX-NOTIF-MOBILE) sont **reprises par la PR #120**.
-    Seul leur apport à `production.md` reste utile : lignes de table, « Dernier tag » et
-    contrôles de version.
-  - #119 (incident DNS) : à jour avec `main`, sans conflit.
-  - #104 (spec des postes libres, 3 documents absents de `main`) : sans conflit. Suivie par
-    BL-074.
-- **Prochaine action.** Après #120 : une seule PR docs qui reporte dans `production.md` les cinq
-  déploiements (contenu repris de #90 à #102) puis le 08/12. Ensuite, fermer les cinq PR en
-  renvoyant à cette PR (décision humaine). Fusionner #119.
-
 ### BL-027 — Scripts serveur de production non versionnés
 - **Module** : infrastructure. **Statut** : `TODO`. **Priorité** : P2.
 - **Réf.** Registre `OPS-SERVER-SCRIPTS` et `OPS-ROTATE-2026-10-23`.
@@ -285,8 +271,9 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
 
 ### BL-002 — Notifications de pool envoyées alors qu'une demande nominative réserve la mission
 - **Module** : Planning V2 / notifications. **Statut** : `TODO`. Anomalie **reproduite** le
-  2026-12-12 dans une base de test isolée. **Priorité** : P2 (P1 à l'audit initial). Elle est
-  descendue parce qu'aucun cas réel n'existe en production, voir « Exposition ». Même classe de
+  2026-12-12 dans une base de test isolée. **Priorité** : P2 (P1 à l'audit initial), **classement
+  validé par l'utilisateur le 2026-12-13**. Elle est descendue parce qu'aucun cas réel n'existe
+  en production, voir « Exposition ». Même classe de
   défaut que l'ancien P1 « non éligibles », corrigé : voir BL-091.
 - **Reproduction.** Test fonctionnel jetable, non versionné dans la suite. Son code figure dans
   `docs/audits/2026-12-12-audit-global.md`, annexe A. Il a tourné sur MySQL 8.3 local, port
@@ -339,7 +326,7 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
 | BL-055 | Déploiement | Tests `deploy/tests/*` (cache nginx, scripts) lancés par aucun workflow | TODO | `.github/workflows/` | Les ajouter à la CI |
 | BL-056 | CI | `frontend-checks.yml` ne tourne que sur les PR, pas après la fusion sur `main` | TODO | `.github/workflows/frontend-checks.yml:7-10` ; `docs/deployment-versioning.md:98` | Ajouter `push: main` ou corriger la doc |
 | BL-057 | Sécurité | `backend/.env` versionné avec une `JWT_PASSPHRASE` non vide. C'est une valeur de développement, différente de la production selon l'audit D-163 du 2026-10-22, non revérifié | TODO | `backend/.env` | Vider la valeur et ajouter un test de garde comme `NoRealVapidKeyCommittedTest` |
-| BL-058 | Poste de travail | **Dossier principal `SurgicalHub`.** `main` local a 426 commits de retard. Inventaire du 2026-12-12 : **364 entrées** non commitées (157 modifiées, 8 supprimées, 199 non suivies). Toutes sont dans `origin/main`, via l'instantané `05d5b39e` (H1–H8, fusionné par `f66d2fe5`) ou ses suites, **sauf 64 fichiers de design (BL-121)**. Aucune migration absente de `origin/main`, aucun changement de fins de ligne seulement. **75 worktrees** : 62 propres ; 11 n'ont qu'un `config/reference.php` régénéré (bruit). Branches locales jamais poussées : `backup/firm-billing-pre-rebase-c9c25e1` (4 commits sans équivalent), `backup/pre-push-history-fix` (2), `fix/manager-notification-test-accounts` (1 commit, D-149, version retouchée dans `c2a6bd62`). Registre : `WT-MAIN-H1H8`, `WT-DETACHED`, `BR-OBSOLETE` | TODO | `git --no-optional-locks status`, `hash-object` comparé à `origin/main` et à `05d5b39e` | Sécuriser BL-121, puis décider du nettoyage (remettre le dossier principal sur `origin/main`, supprimer les worktrees). Aucune suppression sans accord |
+| BL-058 | Poste de travail | **Dossier principal `SurgicalHub`.** `main` local a 426 commits de retard. Inventaire du 2026-12-12 : **364 entrées** non commitées (157 modifiées, 8 supprimées, 199 non suivies). Toutes sont dans `origin/main`, via l'instantané `05d5b39e` (H1–H8, fusionné par `f66d2fe5`) ou ses suites, **sauf 64 fichiers de design (BL-121)**. Aucune migration absente de `origin/main`, aucun changement de fins de ligne seulement. **75 worktrees** : 62 propres ; 11 n'ont qu'un `config/reference.php` régénéré (bruit). Branches locales qui n'étaient pas poussées : `backup/firm-billing-pre-rebase-c9c25e1` (4 commits sans équivalent), `backup/pre-push-history-fix` (2), `fix/manager-notification-test-accounts` (1 commit, D-149, version retouchée dans `c2a6bd62`), `feat/intervention-type-deactivation` (D-170, BL-075) et 2 commits de `feat/encodage-suggestions-recherche` (divergente de sa branche distante). **Sauvegardées sur `origin` le 2026-12-13**, sans rebase ni fusion, après contrôle des lignes ajoutées (aucun secret ; seuls des mots de passe de fixtures de test, comme sur `main`) ; la dernière sous le nom `backup/encodage-suggestions-recherche-local`. Aucun stash. Registre : `WT-MAIN-H1H8`, `WT-DETACHED`, `BR-OBSOLETE` | TODO | `git --no-optional-locks status`, `hash-object` comparé à `origin/main` et à `05d5b39e` | Décider du nettoyage (remettre le dossier principal sur `origin/main`, supprimer les worktrees). Aucune suppression sans accord |
 
 ---
 
@@ -352,7 +339,7 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
 | BL-072 | Encodage | Suppression d'une intervention liée à des demandes ou signalements (#101) : 409 `ENCODING_DELETION_LINKED_REQUESTS` provisoire | P2 | Décision métier, non tranchée (`decisions.md` ≈ l.17363) | `EncodingDeletionService.php:149-170` | Proposer le workflow (annulation tracée, historique conservé) |
 | BL-073 | Base de données | Audit des index Doctrine (#115) : 4 contraintes d'unicité et 1 index réellement absents (dont `uniq_site_user`, affiliations) ; `doctrine:schema` inutilisable (introspection de `SlotPeriod`) | P2 (`uniq_site_user` : P1 selon l'issue) | Migrations interdites sans validation | issue #115 | Décider des migrations une à une |
 | BL-074 | Planning V2 | Postes libres et préaffectation, Batches 02 à 05 : aucun code | P2 | Spec non fusionnée (PR #104) ; décisions D-2 à D-15 à valider avant chaque batch ; BL-060 déployé d'abord | branche `docs/planning-v2-free-posts-spec` | Fusionner la spec après validation, puis rédiger l'ADR D-197 |
-| BL-075 | Catalogue | **D-170, désactivation d'une intervention** : 2 commits **locaux, jamais poussés**, branche `feat/intervention-type-deactivation`, worktree `SurgicalHub-intervention-inactive` propre. `aec17625` : 22 fichiers, +780/−16, ADR D-170 compris. `6e0d984c` : tests des exceptions manager. Aucune migration : repose sur `InterventionType.active`, déjà sur `main`. Base `5784f00c` (25/10), **241 commits de retard**. Simulation de fusion : **9 conflits**, avec D-172, D-178, D-183, D-185 et D-192 (`InterventionService`, `InterventionRequirementsService`, `api.md`, `decisions.md`, 5 fichiers frontend). Le numéro D-170 est toujours libre sur `main` | P2 | Décision : reprendre (rebase avec résolution des 9 conflits, tests, PR) ou abandonner | `git log origin/main..feat/intervention-type-deactivation` ; `git merge-tree --write-tree` ; `branch -r --contains` vide | Décision humaine. Tant qu'elle manque, le travail n'existe que sur ce poste : un `git push` de la branche, sans PR, le mettrait à l'abri |
+| BL-075 | Catalogue | **D-170, désactivation d'une intervention** : 2 commits, branche `feat/intervention-type-deactivation`, **sauvegardée sur `origin` le 2026-12-13** (sans PR, ni rebase, ni fusion), worktree `SurgicalHub-intervention-inactive` propre. `aec17625` : 22 fichiers, +780/−16, ADR D-170 compris. `6e0d984c` : tests des exceptions manager. Aucune migration : repose sur `InterventionType.active`, déjà sur `main`. Base `5784f00c` (25/10), **241 commits de retard**. Simulation de fusion : **9 conflits**, avec D-172, D-178, D-183, D-185 et D-192 (`InterventionService`, `InterventionRequirementsService`, `api.md`, `decisions.md`, 5 fichiers frontend). Le numéro D-170 est toujours libre sur `main` | P2 | **En attente d'une décision fonctionnelle** (décision de l'utilisateur du 2026-12-13) : reprendre (rebase avec résolution des 9 conflits, tests, PR) ou abandonner | `git log origin/main..feat/intervention-type-deactivation` ; `git merge-tree --write-tree` ; `branch -r --contains` vide | Décision fonctionnelle. Rien d'autre à faire d'ici là : le travail est à l'abri sur `origin` |
 | BL-076 | Données absences | Salles libérées des absences #66/#67, postes #3–#7 (registre `D-159-ABSENCES-66-67`) | P2 | Validation métier | registre | Dry-run `--absence=66,67`, puis exécution réelle sur accord |
 | BL-077 | Données catalogue | Environ 40 éléments `UNSPECIFIED` sans décision de facturation (registre `D-142-DATA`, chiffre du 2026-10-11) | P2 | Décisions de facturation | registre | Recompter en lecture seule |
 | BL-078 | Données encodage | Missions 434, 435, 451, 1224 et 1225 sans horaires réels (registre `D-143-DATA`) | P2 | Régularisation par l'interface non autorisée | registre | Le manager renvoie ou rouvre les missions |
@@ -387,6 +374,7 @@ seulement.
 
 | ID | Chantier | Statut | Preuve |
 |---|---|---|---|
+| BL-026 | Historique des déploiements incomplet dans `docs/production.md` (v2026.11.10 → v2026.12.05) | DONE (2026-12-13) | Les contrôles de version et lignes d'historique des PR #90, #92, #94, #99 et #102 (en conflit, 57 à 70 commits de retard) sont reportés tels quels, une seule fois, dans `docs/production.md` par la PR #121 (clôture de l'audit) ; les cinq PR sont fermées en y renvoyant, leurs branches conservées ; leurs entrées de registre étaient déjà reprises par #120. #119 (incident DNS) fusionnée : `cd5fdc94` |
 | BL-090 | Planning V2, P0 : reprise d'une mission après sa remise dans le pool (D-117) | DEPLOYED | `e71fe2b9` ancêtre de `b075c029` ; contrainte unique `mission_claim.mission_id` supprimée (`Version20260212093000`) ; `MissionPostDeployService::claim()` ne lit plus `MissionClaim` ; tests `MissionLifecycleControllerTest::test_claim_after_release_*`, `OrdinaryMissionDispatchNonRegressionTest::test_pool_claim_release_and_new_claim` |
 | BL-091 | Planning V2, P1 : notifications du pool limitées aux éligibles (D-129, porte d'entrée unique) | DEPLOYED (cas résiduel : BL-002) | `OpenMissionPoolNotifier` → `findEligibleByMission()` ; tests `OpenMissionPoolNotifierIntegrationTest`, `OpenMissionPoolSingleEntryTest` |
 | BL-092 | CI backend : PHPUnit complet, MySQL 8.0, un processus par fichier (#110) | DONE (fusionné le 2026-12-11) | PR #112 `a7a30f9e`, #114 `af1a6d64`, #117 `5822ab6e` ; contrôles requis `backend`, `inventory` et `frontend` sur `main` protégée. **L'issue #110 reste ouverte** : à clore (décision humaine) |
@@ -397,7 +385,7 @@ seulement.
 | BL-097 | D-189 : heures instrumentistes, PDF et décompte | DEPLOYED (le registre disait « teste », corrigé) | `691231d0` dans `v2026.11.15-prod` |
 | BL-098 | UX-NOTIF-MOBILE : centre de notifications sur téléphone | DEPLOYED (le registre disait « teste », corrigé) | `f8c7f339` dans `v2026.11.10-prod` |
 | BL-099 | Planning V1 retiré | DEPLOYED | `570a5518` (code), `26d66efb` (routes) ; tests `PlanningLegacyDeployUnreachableTest`, `PlanningDeployAlwaysVersionedArchitectureTest` ; restes : BL-052 |
-| BL-100 | Incident P0 du 10–12/12 : DNS / CDN Hostinger | DONE (résolu, le code n'était pas en cause) | Zone corrigée le 2026-12-12 à 08:31 UTC ; documentation en PR #119 (ouverte, BL-026) ; suite BL-001 |
+| BL-100 | Incident P0 du 10–12/12 : DNS / CDN Hostinger | DONE (résolu, le code n'était pas en cause) | Zone corrigée le 2026-12-12 à 08:31 UTC ; documentation : PR #119, fusionnée le 2026-12-13 (`cd5fdc94`) ; suite BL-001 |
 | BL-101 | D-169 : registre des travaux et inventaire de release (outillage, rien à déployer sur le serveur) | DONE | PR #44 `adf4439` ; `deploy/work-inventory/inventory.mjs` ; job CI `inventory` (contrôle requis) ; registre `D-169` = `fusionne` |
 | BL-110 | Gouvernance : rôles de `docs/BACKLOG.md` et de `docs/work-registry.json` | DONE (décision de l'utilisateur, 2026-12-12) | `BACKLOG.md` est la référence fonctionnelle et opérationnelle ; le registre est le support technique structuré des contrôles automatisés ; les feuilles de route ne font pas foi pour les statuts. Contrôle `deploy/work-inventory/backlog-check.mjs` et ses tests `tests/backlog-check.test.mjs`, lancés par le job `inventory` ; règles dans `CLAUDE.md` |
 
@@ -432,6 +420,7 @@ explicite ni ADR.
 | BL-118 | PWA | Mode hors ligne : le service worker ne met en cache que les icônes et le manifeste | `frontend/public/sw.js:137` ; spec « Planning Instrumentiste v1.0 » §8 | Décision produit |
 | BL-119 | Administration | Écrans d'administration absents : révocation de sessions (ligne de commande seulement), file `failed` et relances, informations de release, anonymisation, renvoi des notifications sortantes | `AdminUserController.php`, `AdminOutboundNotificationController.php` (lecture seule) | Décision produit |
 | BL-120 | Tests | Tests de bout en bout (Playwright ou équivalent) : aucun n'existe | Audit 2026-12-12 | Valider le périmètre |
+| BL-122 | Confidentialité / dépôt | Le dépôt GitHub `surgeryHub` est **public** (vérifié le 2026-12-13). `main` contient déjà les noms réels de membres du personnel et de chirurgiens (fixtures de tests, documents, maquettes) et l'adresse e-mail personnelle de l'utilisateur (`docs/decisions.md`, `docs/production.md`, `docs/deployment-versioning.md`). Les secrets de production ne sont pas versionnés (BL-057 pour la valeur de développement) | Clôture de l'audit, 2026-12-13 | Décider : passer le dépôt en privé, ou pseudonymiser les fixtures et documents (l'historique Git garde les anciennes valeurs) |
 
 ---
 
@@ -503,4 +492,4 @@ l'est. Tout élément ouvert du registre doit avoir au moins un lien.
 | #98 | BL-047 (à clore) |
 | #97 | BL-020 |
 
-PR ouvertes : #90, #92, #94, #99, #102 et #119 → BL-026 ; #104 → BL-074.
+PR ouvertes : #104 → BL-074. Le 2026-12-13 : #120 et #119 fusionnées ; #90, #92, #94, #99 et #102 consolidées dans #121 (BL-026) et fermées.

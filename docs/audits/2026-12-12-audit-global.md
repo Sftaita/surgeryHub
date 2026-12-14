@@ -7,6 +7,8 @@
 >
 > **Validation finale (même jour, PR #120) : voir §12.** Elle complète ou corrige les §1, §4, §9,
 > §10 et §11. Le corps du rapport est conservé tel qu'écrit à l'audit initial.
+>
+> **Clôture (2026-12-13) : voir §13.**
 
 ## Périmètre et méthode
 
@@ -312,6 +314,36 @@ détail est dans le backlog. Restent trois décisions humaines :
   - Aucune suite de tests complète n'a été lancée localement ; la CI de la PR fait foi.
   - GitHub Projects n'a pas été consulté.
   - Les comptages de données BL-076 à BL-082 n'ont pas été recomptés.
+
+## 13. Clôture de l'audit (2026-12-13, décisions de l'utilisateur)
+
+Décisions validées par l'utilisateur et exécutées le 2026-12-13. Aucun code applicatif, aucune
+migration, aucun déploiement, aucune donnée de production modifiée ; les 364 fichiers du dossier
+principal n'ont pas été touchés.
+
+- **PR #120** fusionnée après contrôle de la CI (`backend`, `frontend`, `inventory` verts sur
+  `73ce6f67`) : `43774861`. Le backlog central et le contrôle `backlog-check.mjs` sont sur `main`.
+- **PR #119** (incident DNS) mise à jour avec `main`, CI verte, fusionnée : `cd5fdc94`.
+- **PR docs #90, #92, #94, #99 et #102** consolidées dans la PR #121 (BL-026), puis fermées : leurs
+  contrôles de version et lignes d'historique sont reportés dans `production.md` ; leurs entrées
+  de registre étaient déjà sur `main` (D-189 à D-192 et UX-NOTIF-MOBILE, `deploye`).
+- **BL-002** : classement P2 validé.
+- **Branches locales non poussées** sauvegardées sur `origin`, sans rebase ni fusion, après
+  contrôle des lignes ajoutées : `backup/firm-billing-pre-rebase-c9c25e1`,
+  `backup/pre-push-history-fix`, `fix/manager-notification-test-accounts`,
+  `feat/intervention-type-deactivation` (D-170) et `backup/encodage-suggestions-recherche-local`
+  (2 commits locaux de `feat/encodage-suggestions-recherche`). Aucun secret : seuls des mots de
+  passe de fixtures de test, comme sur `main`. L'adresse e-mail présente dans le commit D-149 est
+  déjà publiée sur `main` (`docs/decisions.md`, `docs/production.md`…). Aucun stash local.
+- **D-170** reste en attente d'une décision fonctionnelle (BL-075).
+- **Design** : les fichiers SurgicalHub et MedClick sont séparés (BL-121). La maquette
+  `medclick-inami` (21 fichiers) est rangée dans le dépôt privé MedClick (branche
+  `docs/design-handoff-recherche-inami`) ; les handoffs SurgicalHub font l'objet d'une PR
+  distincte de `docs/design/`.
+
+**Constat signalé, non traité** : le dépôt `surgeryHub` est **public**. Il contient déjà sur
+`main` les noms réels de membres du personnel et de chirurgiens (tests, documents) et l'adresse
+e-mail personnelle de l'utilisateur. Proposition BL-122.
 
 ## Annexe A — test de reproduction de BL-002 (non versionné dans la suite)
 
