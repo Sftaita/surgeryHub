@@ -4,6 +4,12 @@
 > Planning V2). Créé par l'audit global du 2026-12-12 (`docs/audits/2026-12-12-audit-global.md`).
 > Règles de tenue : `CLAUDE.md` § « Gouvernance du backlog ».
 >
+> - **Clôture définitive (2026-12-14), décision de l'utilisateur : aucun chantier n'est lancé.**
+>   Tout chantier ouvert de ce backlog (`TODO`, `PARTIAL`, `BLOCKED`, `UNKNOWN`,
+>   `IMPLEMENTED_NOT_DEPLOYED`, `PROPOSED`) reste documenté ici et **attend une décision explicite
+>   de l'utilisateur avant tout démarrage**, y compris BL-061 (D-164 : ni installation ni crontab)
+>   et BL-122 (visibilité du dépôt inchangée). `TODO` signifie « chantier reconnu », pas « lancé ».
+>   PR #121 (`a85c7515`) et #122 (`0cd2ae59`) fusionnées.
 > - **Mise à jour du 2026-12-13 (clôture de l'audit, décisions de l'utilisateur)** : PR #120 et
 >   #119 fusionnées ; PR docs #90 à #102 consolidées dans la PR #121 (BL-026, clos) ; classement
 >   P2 de BL-002 validé ; branches locales non poussées sauvegardées sur `origin` après contrôle
@@ -78,7 +84,7 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
 | Candidat | Verdict | Preuve |
 |---|---|---|
 | Planning V2 : reprise impossible d'une mission remise dans le pool (bug P0 historique) | Corrigé et déployé : voir BL-090 | `e71fe2b9` (D-117), ancêtre de `b075c029` ; tests `MissionLifecycleControllerTest::test_claim_after_release_*` |
-| Incident du 10–12/12 : CDN Hostinger sur `surgicalhub.be` | Résolu le 2026-12-12 à 08:31 UTC (zone DNS corrigée dans hPanel) | PR docs #119 (ouverte) ; la suite est suivie par BL-001 |
+| Incident du 10–12/12 : CDN Hostinger sur `surgicalhub.be` | Résolu le 2026-12-12 à 08:31 UTC (zone DNS corrigée dans hPanel) | PR docs #119, fusionnée le 2026-12-13 (`cd5fdc94`) ; la suite est suivie par BL-001 |
 
 ---
 
@@ -492,4 +498,4 @@ l'est. Tout élément ouvert du registre doit avoir au moins un lien.
 | #98 | BL-047 (à clore) |
 | #97 | BL-020 |
 
-PR ouvertes : #104 → BL-074. Le 2026-12-13 : #120 et #119 fusionnées ; #90, #92, #94, #99 et #102 consolidées dans #121 (BL-026) et fermées.
+PR ouvertes : #104 → BL-074. Le 2026-12-13 : #120 et #119 fusionnées ; le 2026-12-14 : #121 et #122 fusionnées ; #90, #92, #94, #99 et #102 consolidées dans #121 (BL-026) et fermées.
