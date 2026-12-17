@@ -1516,7 +1516,7 @@
     {
       "id": "D-197",
       "title": "Récurrences : alternance « une semaine sur deux » continue ; correction des rotations de janvier 2027 (BL-123)",
-      "description": "Annule B00-1/B00-2 de D-195 : plus aucune parité ISO, ISO_EVEN/ISO_ODD refusés à l’écriture et lus comme l’alternance du preset historique (ancres 2024-01-01 / 2024-01-08). Commandes app:recurrence:restore-alternation (postes) et app:planning:reconcile-rotation (12 missions de janvier, simulation par défaut, hash, journal, revert), un récapitulatif PLANNING_CHANGE_SUMMARY par personne. Aucune migration.",
+      "description": "Annule B00-1/B00-2 de D-195 : plus aucune parité ISO, ISO_EVEN/ISO_ODD refusés à l’écriture et lus comme l’alternance du preset historique (ancres 2024-01-01 / 2024-01-08). Commandes app:recurrence:restore-alternation (postes) et app:planning:reconcile-rotation (12 missions de janvier, simulation par défaut, hash, journal, revert), une seule communication PLANNING_CHANGE_SUMMARY par personne (planning corrigé, PDF du 14 décembre remplacés — BL-124, offre du pool retirée, récapitulatif manager), envoi refusé tant que les corrections ne sont pas en place. Aucune migration.",
       "kind": "fix",
       "priority": "P0",
       "userImpact": "Sans ce correctif, 12 missions de janvier 2027 restent à la mauvaise date ou avec l’instrumentiste inversé, et toute génération future reste décalée d’une semaine jusqu’à la prochaine année ISO de 53 semaines.",
@@ -1535,10 +1535,14 @@
         ],
         "commits": [
           "f67d5d83",
-          "76319f91"
+          "76319f91",
+          "0cb203b1",
+          "b3c60d58",
+          "8aa49bc0",
+          "64775af7"
         ]
       },
-      "nextAction": "Validation finale de l’utilisateur (rapport de simulation, aperçus des courriels), BL-003, puis fusion et déploiement officiel ; restauration des postes, réconciliation et envoi des récapitulatifs sur accord explicite.",
+      "nextAction": "Validé fonctionnellement le 2026-12-17 (D-197, BL-124). Fusion, déploiement, correction des données et envois soumis à la validation finale, après BL-003 et analyse des 67 commits non déployés.",
       "lastReviewed": "2026-12-17",
       "pendingOps": [
         {
@@ -1551,7 +1555,7 @@
           "type": "validation",
           "status": "en-attente",
           "validation": "utilisateur",
-          "description": "Envoi d’un récapitulatif par personne concernée (8 personnes) après relecture des aperçus."
+          "description": "Une communication par personne après relecture des aperçus (--replaces-deployment=11) : 8 plannings corrigés, 8 PDF remplacés, 4 offres retirées (dont 3 réunies), manager ; #62 à identifier (exclusion possible)."
         }
       ]
     }
