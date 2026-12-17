@@ -1520,7 +1520,7 @@
       "kind": "fix",
       "priority": "P0",
       "userImpact": "Sans ce correctif, 12 missions de janvier 2027 restent à la mauvaise date ou avec l’instrumentiste inversé, et toute génération future reste décalée d’une semaine jusqu’à la prochaine année ISO de 53 semaines.",
-      "status": "teste",
+      "status": "pr-ouverte",
       "statusSince": "2026-12-17",
       "refs": {
         "decision": "D-197",
@@ -1529,6 +1529,13 @@
         ],
         "worktrees": [
           "SurgicalHub-audit"
+        ],
+        "prs": [
+          124
+        ],
+        "commits": [
+          "f67d5d83",
+          "76319f91"
         ]
       },
       "nextAction": "Validation finale de l’utilisateur (rapport de simulation, aperçus des courriels), BL-003, puis fusion et déploiement officiel ; restauration des postes, réconciliation et envoi des récapitulatifs sur accord explicite.",
