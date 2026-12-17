@@ -279,11 +279,16 @@ class SurgeonSchedulePostService
             throw new BadRequestHttpException("recurrence.weekPattern ne s'applique qu'à une récurrence WEEKLY.");
         }
 
-        $anchorDate = $data['anchorDate'] ?? null;
-        if ($weekPattern?->isIsoParity() && !$anchorDate instanceof \DateTimeImmutable) {
-            // D-195 — the anchor is irrelevant to an ISO parity rule (stored canonically below).
-            $anchorDate = new \DateTimeImmutable(RecurrenceWeekPatternClassifier::COMPAT_ODD_ANCHOR);
+        if ($weekPattern?->isIsoParity()) {
+            // D-197 (BL-123) — cancels B00-1 of D-195: the ISO parity is never written again.
+            throw new BadRequestHttpException(
+                'Les semaines paires / impaires ISO ne sont plus proposées (D-197) : elles inversaient '
+                . 'les rotations après une année de 53 semaines. Choisissez « une semaine sur deux » '
+                . '(ALTERNATING) avec une date de référence.'
+            );
         }
+
+        $anchorDate = $data['anchorDate'] ?? null;
         if (!$anchorDate instanceof \DateTimeImmutable) {
             throw new BadRequestHttpException('recurrence.anchorDate est requis et doit être une date valide.');
         }
@@ -315,24 +320,20 @@ class SurgeonSchedulePostService
     }
 
     /**
-     * D-195 — every WEEKLY rule written from now on carries an explicit pattern.
+     * D-195 / D-197 — every WEEKLY rule written carries an explicit pattern: EVERY_WEEK or
+     * ALTERNATING (ISO parities are refused upstream).
      *
-     * Without one (a client predating D-195, e.g. a cached PWA), the historical presets are
-     * read with their validated business meaning (B00-1: anchor 2024-01-01 / 2024-01-08 with
-     * interval 2 = ISO odd / even weeks); otherwise interval 1 = every week, interval ≥ 2 =
-     * strict alternation from the given anchor. ISO rules are stored canonically
-     * (RecurrenceWeekPatternClassifier: interval 2 + rollback-compatible anchor).
+     * Without one (a client predating D-195, e.g. a cached PWA): interval 1 = every week,
+     * interval ≥ 2 = continuous alternation from the given anchor — exactly what the engine
+     * computes for it. D-197 cancels B00-1: the historical presets (anchor 2024-01-01 /
+     * 2024-01-08) are NEVER re-read as an ISO parity.
      */
     private function applyWeekPattern(RecurrenceRule $rule, ?RecurrenceWeekPattern $pattern): void
     {
-        $classifier = new RecurrenceWeekPatternClassifier();
-        $pattern ??= $classifier->legacyPresetPattern($rule)
-            ?? ($rule->getInterval() <= 1 ? RecurrenceWeekPattern::EVERY_WEEK : RecurrenceWeekPattern::ALTERNATING);
+        $pattern ??= $rule->getInterval() <= 1 ? RecurrenceWeekPattern::EVERY_WEEK : RecurrenceWeekPattern::ALTERNATING;
 
         if ($pattern->isIsoParity()) {
-            $classifier->applyIso($rule, $pattern);
-
-            return;
+            throw new \LogicException('ISO parities are refused before applyWeekPattern() (D-197).');
         }
         if ($pattern === RecurrenceWeekPattern::EVERY_WEEK && $rule->getInterval() !== 1) {
             throw new BadRequestHttpException('recurrence.interval doit valoir 1 pour une récurrence chaque semaine.');

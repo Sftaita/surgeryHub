@@ -14,6 +14,7 @@ use App\Entity\Hospital;
 use App\Entity\Mission;
 use App\Entity\MissionClaim;
 use App\Entity\PlanningVersion;
+use App\Entity\SurgeonSchedulePost;
 use App\Entity\User;
 use App\Enum\AuditEventType;
 use App\Enum\EligibilityEnforcementPolicy;
@@ -846,11 +847,12 @@ class MissionPostDeployService
         EligibilityEnforcementPolicy $policy = EligibilityEnforcementPolicy::STRICT_ASSIGNMENT,
         ?int $causedByAbsenceId = null,
         ?int $reassignedFromMissionId = null,
+        array $auditContext = [],
     ): void {
         // D-150 — under the mission row lock, re-checked against the committed state.
         $payload = $this->assignments->inLockedChange(
             $mission,
-            fn (): array => $this->applyAssign($mission, $actor, $newInstrumentistId, $policy, $causedByAbsenceId, $reassignedFromMissionId),
+            fn (): array => $this->applyAssign($mission, $actor, $newInstrumentistId, $policy, $causedByAbsenceId, $reassignedFromMissionId, $auditContext),
         );
 
         if (!$notify) {
@@ -874,6 +876,7 @@ class MissionPostDeployService
         EligibilityEnforcementPolicy $policy,
         ?int $causedByAbsenceId,
         ?int $reassignedFromMissionId,
+        array $auditContext = [],
     ): array {
         if (!in_array($mission->getStatus(), [MissionStatus::OPEN, MissionStatus::ASSIGNED], true)) {
             throw new ConflictHttpException('Mission must be OPEN or ASSIGNED to assign');
@@ -917,7 +920,7 @@ class MissionPostDeployService
             'actorName'                => $this->displayName($actor),
         ];
 
-        $this->audit->record($mission, $actor, AuditEventType::MISSION_REASSIGNED_POST_DEPLOY, $payload + $this->administrativeCorrectionTrace($mission, $newInstrumentist));
+        $this->audit->record($mission, $actor, AuditEventType::MISSION_REASSIGNED_POST_DEPLOY, $payload + $this->administrativeCorrectionTrace($mission, $newInstrumentist) + $auditContext);
         // D-177 — a pending room take-over priority is answered by this assignment (ACCEPTED
         // if it went to its recipient, SUPERSEDED otherwise).
         $this->priorities?->closeActiveRequests($mission, $actor);
@@ -957,11 +960,12 @@ class MissionPostDeployService
         ?string $encodingDataReason = null,
         ?int $expectedInstrumentistId = null,
         ?string $internalComment = null,
+        array $auditContext = [],
     ): array {
         // D-150 — under the mission row lock, re-checked against the committed state.
         $payload = $this->assignments->inLockedChange(
             $mission,
-            fn (): array => $this->applyReassign($mission, $actor, $newInstrumentistId, $policy, $confirmEncodingData, $encodingDataReason, $expectedInstrumentistId, $internalComment),
+            fn (): array => $this->applyReassign($mission, $actor, $newInstrumentistId, $policy, $confirmEncodingData, $encodingDataReason, $expectedInstrumentistId, $internalComment, $auditContext),
         );
 
         if ($notify) {
@@ -987,6 +991,7 @@ class MissionPostDeployService
         ?string $encodingDataReason,
         ?int $expectedInstrumentistId = null,
         ?string $internalComment = null,
+        array $auditContext = [],
     ): array
     {
         $this->guardReassignable($mission, $expectedInstrumentistId, $newInstrumentistId);
@@ -1034,7 +1039,7 @@ class MissionPostDeployService
         $this->audit->record($mission, $actor, AuditEventType::MISSION_REASSIGNED_POST_DEPLOY, $payload + array_filter([
             'missionStatus'   => $mission->getStatus()->value,
             'internalComment' => self::cleanComment($internalComment),
-        ], static fn ($v) => $v !== null) + $this->administrativeCorrectionTrace($mission, $newInstrumentist));
+        ], static fn ($v) => $v !== null) + $this->administrativeCorrectionTrace($mission, $newInstrumentist) + $auditContext);
         // D-177 — a pending room take-over priority is answered by this assignment (ACCEPTED
         // if it went to its recipient, SUPERSEDED otherwise).
         $this->priorities?->closeActiveRequests($mission, $actor);
@@ -1197,6 +1202,7 @@ class MissionPostDeployService
         ?MissionType $type,
         bool $notify = true,
         EligibilityEnforcementPolicy $policy = EligibilityEnforcementPolicy::STRICT_ASSIGNMENT,
+        array $auditContext = [],
     ): void {
         if (!in_array($mission->getStatus(), self::RESCHEDULABLE_STATUSES, true)) {
             throw new ConflictHttpException('Mission must be OPEN, ASSIGNED or IN_PROGRESS to change its schedule');
@@ -1227,7 +1233,7 @@ class MissionPostDeployService
         // Revision of D-091 (2026-12-08): a schedule conflict blocks under every policy; only an
         // administrative correction of a past mission, or a pre-existing conflict this change
         // does not aggravate, is tolerated — traced below and signalled (PlanningAlert).
-        $payload = $this->engagementGuard->transactional(function () use ($mission, $actor, $startAt, $endAt, $site, $type, $policy, $fromStartAt, $fromEndAt, $fromSite, $fromType): array {
+        $payload = $this->engagementGuard->transactional(function () use ($mission, $actor, $startAt, $endAt, $site, $type, $policy, $fromStartAt, $fromEndAt, $fromSite, $fromType, $auditContext): array {
             if ($startAt !== null) {
                 $mission->setStartAt($startAt);
             }
@@ -1279,7 +1285,7 @@ class MissionPostDeployService
                 $payload['toleratedConflict'] = $tolerated;
             }
 
-            $this->audit->record($mission, $actor, AuditEventType::MISSION_TIME_CHANGED_POST_DEPLOY, $payload);
+            $this->audit->record($mission, $actor, AuditEventType::MISSION_TIME_CHANGED_POST_DEPLOY, $payload + $auditContext);
 
             $this->em->flush();  // R-05: flush before dispatch
 
@@ -1302,6 +1308,76 @@ class MissionPostDeployService
             payload:    $payload,
             occurredAt: new \DateTimeImmutable(),
         ));
+    }
+
+    /**
+     * D-197 (BL-123) — corrects ONE published occurrence of a recurring post that the D-195 ISO
+     * parity placed on the wrong week. Exactly one of two corrections, never both at once:
+     *
+     *   - MOVE: same post, same instrumentist, same times — the mission goes to the right week of
+     *     its post (updateSchedule(): D-196 guard on the instrumentist's new slot, audited);
+     *   - RELINK: same date and times — the mission is the occurrence of the complementary post
+     *     of the same surgeon (e.g. the Monday pair "one week each"), so it takes that post's
+     *     instrumentist (reassign() / assign() of an OPEN mission, STRICT eligibility).
+     *
+     * The mission keeps its id and its whole history; its post occurrence link
+     * (schedulePost / scheduleOccurrenceDate, D-156) follows. Nothing is notified: the people
+     * concerned receive ONE recap of the whole correction (RotationCorrectionNotifier). Every
+     * audit record carries $auditContext (reference, before/after link). Must run inside the
+     * caller's transaction (all corrections commit together or not at all).
+     *
+     * @param array<string, mixed> $auditContext
+     */
+    public function correctRecurringOccurrence(
+        Mission $mission,
+        User $actor,
+        SurgeonSchedulePost $post,
+        \DateTimeImmutable $occurrenceDate,
+        \DateTimeImmutable $startAt,
+        \DateTimeImmutable $endAt,
+        ?int $instrumentistId,
+        array $auditContext,
+    ): void {
+        if (!$this->em->getConnection()->isTransactionActive()) {
+            throw new \LogicException('correctRecurringOccurrence() must run inside the caller\'s transaction (D-197).');
+        }
+        $now = Clock::get()->now();
+        if (!in_array($mission->getStatus(), [MissionStatus::OPEN, MissionStatus::ASSIGNED], true)) {
+            throw new ConflictHttpException(sprintf('Mission #%d : statut %s, seule une mission ouverte ou assignée à venir est corrigée.', $mission->getId(), $mission->getStatus()->value));
+        }
+        if ($mission->getStartAt() === null || $mission->getStartAt() <= $now || $startAt <= $now) {
+            throw new ConflictHttpException(sprintf('Mission #%d : une mission commencée ou passée n\'est jamais corrigée.', $mission->getId()));
+        }
+        if ($post->getSurgeon()?->getId() !== $mission->getSurgeon()?->getId() || $post->getSite()?->getId() !== $mission->getSite()?->getId()) {
+            throw new ConflictHttpException(sprintf('Mission #%d : le poste #%d n\'a ni le même chirurgien ni le même site.', $mission->getId(), $post->getId()));
+        }
+
+        $moves      = $startAt != $mission->getStartAt() || $endAt != $mission->getEndAt();
+        $current    = $mission->getInstrumentist()?->getId();
+        $reassigns  = $instrumentistId !== $current;
+        if ($moves && $reassigns) {
+            throw new ConflictHttpException(sprintf('Mission #%d : déplacement et changement d\'instrumentiste à la fois — situation à arbitrer par un manager.', $mission->getId()));
+        }
+        if ($reassigns && $instrumentistId === null) {
+            throw new ConflictHttpException(sprintf('Mission #%d : la correction ne retire jamais une instrumentiste.', $mission->getId()));
+        }
+
+        if ($reassigns) {
+            if ($mission->getStatus() === MissionStatus::OPEN && $current === null) {
+                $this->assign($mission, $actor, $instrumentistId, notify: false, policy: EligibilityEnforcementPolicy::STRICT_ASSIGNMENT, auditContext: $auditContext);
+            } else {
+                $this->reassign($mission, $actor, $instrumentistId, notify: false, policy: EligibilityEnforcementPolicy::STRICT_ASSIGNMENT,
+                    expectedInstrumentistId: $current, auditContext: $auditContext);
+            }
+        }
+
+        $mission->linkToScheduleOccurrence($post, $occurrenceDate);
+
+        if ($moves) {
+            $this->updateSchedule($mission, $actor, $startAt, $endAt, null, null, notify: false, policy: EligibilityEnforcementPolicy::STRICT_ASSIGNMENT, auditContext: $auditContext);
+        } else {
+            $this->em->flush();
+        }
     }
 
     /**

@@ -26,10 +26,11 @@ class RecurrenceRule
 
     /**
      * Reference date of an ALTERNATING (or legacy NULL-pattern, interval ≥ 2) WEEKLY rule: a week
-     * W is active iff (weeksBetween(monday(anchorDate), monday(W))) % interval === 0 — strict
-     * alternation, which does NOT follow ISO parity across a 53-week ISO year (D-195). Ignored by
-     * ISO_EVEN / ISO_ODD rules (kept, normalised, for rollback compatibility — see
-     * RecurrenceWeekPatternClassifier). MONTHLY: reference month of the month interval.
+     * W is active iff (weeksBetween(monday(anchorDate), monday(W))) % interval === 0 — continuous
+     * alternation, never re-aligned on the ISO week number nor by a 53-week ISO year (D-197).
+     * Ignored by a legacy ISO_EVEN / ISO_ODD row (D-195), whose effective anchor is the historical
+     * preset's (RecurrenceWeekPatternClassifier::continuousAnchor()). MONTHLY: reference month of
+     * the month interval.
      */
     #[ORM\Column(type: 'date_immutable')]
     #[Groups(['planning:read'])]
@@ -45,9 +46,9 @@ class RecurrenceRule
     private array $monthWeeks = [];
 
     /**
-     * D-195 — WEEKLY only: EVERY_WEEK, ISO_EVEN, ISO_ODD or ALTERNATING. NULL = rule created
-     * before D-195 and not classified yet: historical behaviour (effectiveWeekPattern()).
-     * Always NULL for MONTHLY.
+     * WEEKLY only: EVERY_WEEK or ALTERNATING (D-197). ISO_EVEN / ISO_ODD: legacy D-195 rows, read
+     * as the continuous alternation of the historical presets, never written again. NULL = legacy
+     * row: historical behaviour (effectiveWeekPattern()). Always NULL for MONTHLY.
      */
     #[ORM\Column(enumType: RecurrenceWeekPattern::class, length: 16, nullable: true)]
     #[Groups(['planning:read'])]
@@ -72,15 +73,19 @@ class RecurrenceRule
     public function setWeekPattern(?RecurrenceWeekPattern $weekPattern): static { $this->weekPattern = $weekPattern; return $this; }
 
     /**
-     * The behaviour actually applied to a WEEKLY rule (null for MONTHLY): the stored pattern,
-     * or — for a legacy unclassified rule — exactly what the engine always did: interval 1 →
-     * every week, otherwise alternation from the anchor. Never inferred from the anchor value
-     * (classification of the historical presets is an explicit, audited step — D-195).
+     * The behaviour actually applied to a WEEKLY rule (null for MONTHLY): EVERY_WEEK or
+     * ALTERNATING — never an ISO parity (D-197). A legacy NULL-pattern rule does exactly what the
+     * engine always did (interval 1 → every week, otherwise alternation from the anchor); a
+     * legacy ISO_EVEN / ISO_ODD row (D-195) is the continuous alternation of the historical
+     * preset it was classified from (anchor: RecurrenceWeekPatternClassifier::continuousAnchor()).
      */
     public function effectiveWeekPattern(): ?RecurrenceWeekPattern
     {
         if ($this->frequency !== RecurrenceFrequency::WEEKLY) {
             return null;
+        }
+        if ($this->weekPattern?->isIsoParity()) {
+            return RecurrenceWeekPattern::ALTERNATING;
         }
 
         return $this->weekPattern ?? ($this->interval <= 1 ? RecurrenceWeekPattern::EVERY_WEEK : RecurrenceWeekPattern::ALTERNATING);
