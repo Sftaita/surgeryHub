@@ -26,6 +26,8 @@ final class OpenMissionPoolSingleEntryTest extends TestCase
         'src/Service/ReleasedRoomSlotHistoryService.php',
         // D-188 — read-only: words the in-app item already produced by the notifier.
         'src/Notification/NotificationPresenter.php',
+        // D-197 — read-only: counts who was solicited for a mission the correction takes out of the pool.
+        'src/Service/RotationReconciliationService.php',
     ];
 
     public function test_only_the_notifier_builds_open_mission_available(): void
