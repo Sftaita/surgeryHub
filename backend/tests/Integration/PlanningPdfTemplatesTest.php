@@ -181,11 +181,22 @@ final class PlanningPdfTemplatesTest extends KernelTestCase
     }
 
     /**
-     * D-197 / BL-124 — the production PHP runs in UTC: a mission stored at 07:45 (Europe/Brussels,
-     * BusinessDateTimeImmutableType) was printed 06:45 in every planning PDF. The hours are now
-     * printed in the mission's own (business) time zone, whatever the PHP default.
+     * BL-124 — production PHP runs in UTC: every hour and date of the three planning PDFs is the
+     * business time (Europe/Brussels), winter (UTC+1) as well as summer (UTC+2), including the
+     * day of a mission starting just after midnight and the "Généré le" date.
+     *
+     * @return array<string, array{0: string, 1: string, 2: string}> date, wrong hour under UTC, wrong night day under UTC
      */
-    public function test_planning_pdfs_print_business_hours_when_php_runs_in_utc(): void
+    public static function businessSeasons(): array
+    {
+        return [
+            'janvier (heure d\'hiver, UTC+1)' => ['2027-01-15', '06:45', '14/01/2027'],
+            'juillet (heure d\'été, UTC+2)'   => ['2027-07-02', '05:45', '01/07/2027'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('businessSeasons')]
+    public function test_planning_pdfs_print_business_hours_when_php_runs_in_utc(string $date, string $utcHour, string $utcNightDay): void
     {
         $previous = date_default_timezone_get();
         date_default_timezone_set('UTC');
@@ -193,29 +204,39 @@ final class PlanningPdfTemplatesTest extends KernelTestCase
             $tz = new \DateTimeZone('Europe/Brussels');
             $instrumentist = $this->makeUser('instr@test.com', 'Ines');
             $surgeon = $this->makeUser('surgeon@test.com', 'Hugo');
-            $winter = $this->makeMission(new \DateTimeImmutable('2027-01-15 07:45', $tz), new \DateTimeImmutable('2027-01-15 18:00', $tz),
+            $day = $this->makeMission(new \DateTimeImmutable("$date 07:45", $tz), new \DateTimeImmutable("$date 18:00", $tz),
                 MissionType::BLOCK, MissionStatus::ASSIGNED, $instrumentist);
-            $winter->setSurgeon($surgeon);
-            $summer = $this->makeMission(new \DateTimeImmutable('2027-07-02 07:45', $tz), new \DateTimeImmutable('2027-07-02 13:00', $tz),
+            $day->setSurgeon($surgeon);
+            // Starts 00:30 business time: still the previous day in UTC.
+            $night = $this->makeMission(new \DateTimeImmutable("$date 00:30", $tz), new \DateTimeImmutable("$date 02:00", $tz),
                 MissionType::BLOCK, MissionStatus::ASSIGNED, $instrumentist);
-            $summer->setSurgeon($surgeon);
-            $vars = ['missions' => [$winter, $summer], 'periodFrom' => new \DateTimeImmutable('2027-01-01'), 'periodTo' => new \DateTimeImmutable('2027-07-31')];
+            $night->setSurgeon($surgeon);
+            $vars = ['missions' => [$night, $day], 'periodFrom' => new \DateTimeImmutable($date), 'periodTo' => new \DateTimeImmutable(substr($date, 0, 8) . '28')];
+            $dmy = (new \DateTimeImmutable($date))->format('d/m/Y');
+            $today = (new \DateTimeImmutable('now', $tz))->format('d/m/Y');
 
             $html = $this->twig()->render('pdf/planning_surgeon.html.twig', $vars + ['surgeon' => $surgeon]);
             $this->assertStringContainsString('07:45–18:00', $html);
-            $this->assertStringContainsString('07:45–13:00', $html);
-            $this->assertStringNotContainsString('06:45', $html);
-            $this->assertStringNotContainsString('05:45', $html);
+            $this->assertStringContainsString('00:30–02:00', $html);
+            $this->assertStringContainsString($dmy, $html);
+            $this->assertStringNotContainsString($utcHour, $html);
+            $this->assertStringNotContainsString($utcNightDay, $html, 'the night mission keeps its business day');
+            $this->assertStringContainsString('Généré le ' . $today, $html);
 
             $html = $this->twig()->render('pdf/planning_instrumentist.html.twig', $vars + ['instrumentist' => $instrumentist]);
-            $this->assertStringContainsString('07:45', $html);
-            $this->assertStringContainsString('18:00', $html);
-            $this->assertStringNotContainsString('06:45', $html);
-            $this->assertStringNotContainsString('05:45', $html);
+            $this->assertMatchesRegularExpression('/<td>07:45<\/td>\s*<td>18:00<\/td>/', $html);
+            $this->assertMatchesRegularExpression('/<td>00:30<\/td>\s*<td>02:00<\/td>/', $html);
+            $this->assertStringContainsString($dmy, $html);
+            $this->assertStringNotContainsString($utcHour, $html);
+            $this->assertStringNotContainsString($utcNightDay, $html);
+            $this->assertStringContainsString('Généré le ' . $today, $html);
 
             $html = $this->twig()->render('pdf/planning_global.html.twig', $vars);
             $this->assertMatchesRegularExpression('/07:45\s*–\s*18:00/u', $html);
-            $this->assertStringNotContainsString('06:45', $html);
+            $this->assertMatchesRegularExpression('/00:30\s*–\s*02:00/u', $html);
+            $this->assertStringContainsString($dmy, $html);
+            $this->assertStringNotContainsString($utcHour, $html);
+            $this->assertStringNotContainsString($utcNightDay, $html);
         } finally {
             date_default_timezone_set($previous);
         }
