@@ -6,6 +6,7 @@ use App\Entity\Absence;
 use App\Entity\AuditEvent;
 use App\Entity\Hospital;
 use App\Entity\Mission;
+use App\Entity\PlanningDeployment;
 use App\Entity\MissionClaim;
 use App\Entity\PlanningVersion;
 use App\Entity\RecurrenceRule;
@@ -15,12 +16,15 @@ use App\Entity\User;
 use App\Enum\AuditEventType;
 use App\Enum\MissionStatus;
 use App\Enum\MissionType;
+use App\Enum\PlanningDeploymentStatus;
 use App\Enum\PlanningVersionStatus;
 use App\Enum\RecurrenceFrequency;
 use App\Enum\RecurrenceWeekPattern;
 use App\Enum\SchedulePrecision;
 use App\Enum\ShiftPeriod;
 use App\Message\MissionLifecycleChangedMessage;
+use App\Message\PlanningDeployPdfsMessage;
+use App\MessageHandler\PlanningDeployPdfsMessageHandler;
 use App\Service\MissionAssignmentService;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\WithoutErrorHandler;
@@ -53,7 +57,7 @@ final class RotationReconciliationFunctionalTest extends KernelTestCase
     private PlanningVersion $version;
     private string $dir;
     /** @var array<string, list<int>> */
-    private array $created = ['missions' => [], 'posts' => [], 'users' => [], 'sites' => [], 'versions' => [], 'absences' => []];
+    private array $created = ['missions' => [], 'posts' => [], 'users' => [], 'sites' => [], 'versions' => [], 'absences' => [], 'deployments' => []];
 
     protected function setUp(): void
     {
@@ -82,6 +86,22 @@ final class RotationReconciliationFunctionalTest extends KernelTestCase
                     $conn->executeStatement(sprintf("DELETE FROM %s WHERE %s", $table, str_replace('%u', implode(',', array_map('intval', $this->created['users'] ?: [0])), $where)));
                 } catch (\Throwable) {
                 }
+            }
+            // Rows the deployment and the pool wrote (publications, episodes, communications…):
+            // every table referencing the fixture missions, users or deployments.
+            $fks = $conn->fetchAllAssociative("SELECT TABLE_NAME t, COLUMN_NAME c, REFERENCED_TABLE_NAME r FROM information_schema.KEY_COLUMN_USAGE
+                WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IN ('mission', 'user', 'planning_deployment') AND TABLE_NAME NOT IN ('mission', 'user', 'surgeon_schedule_post', 'site_membership', 'absence', 'planning_version', 'hospital')");
+            $keys = ['mission' => $in, 'user' => implode(',', array_map('intval', $this->created['users'] ?: [0])), 'planning_deployment' => implode(',', array_map('intval', $this->created['deployments'] ?: [0]))];
+            for ($pass = 0; $pass < 3; ++$pass) {
+                foreach ($fks as $fk) {
+                    try {
+                        $conn->executeStatement(sprintf('DELETE FROM `%s` WHERE `%s` IN (%s)', $fk['t'], $fk['c'], $keys[$fk['r']]));
+                    } catch (\Throwable) {
+                    }
+                }
+            }
+            foreach ($this->created['deployments'] as $id) {
+                $conn->executeStatement('DELETE FROM planning_deployment WHERE id = ?', [$id]);
             }
             foreach (["DELETE FROM planning_alert WHERE mission_id IN ($in)", "DELETE FROM audit_event WHERE mission_id IN ($in)",
                       "DELETE FROM mission_claim WHERE mission_id IN ($in)", "DELETE FROM mission_assignment WHERE mission_id IN ($in)",
@@ -494,5 +514,128 @@ final class RotationReconciliationFunctionalTest extends KernelTestCase
         self::assertStringContainsString('exclues : 2027-01-14 (exception CANCELLED', $plan['ambiguities'][0]['reason'] ?? json_encode($plan['ambiguities']));
         self::assertCount(10, $plan['actions']);
         self::assertSame($before, $this->state(), 'a dry run never writes');
+    }
+
+    /**
+     * BL-124 + D-197 — the deployment of 14 December really sent (deploy handler: personal PDFs,
+     * global PDF, pool offer of the OPEN mission). After the correction, ONE message per person:
+     * corrected planning (A), corrected PDF only (B), withdrawn offer (C), several groups merged
+     * into one message, manager summary with the global PDF; an explicit exclusion; nothing sent
+     * unless the corrections are in place; idempotent; traced.
+     */
+    #[WithoutErrorHandler]
+    public function test_one_message_per_person_replaces_the_deployment_pdfs_and_withdraws_the_pool_offer(): void
+    {
+        $this->site = $this->em->find(Hospital::class, $this->site->getId());
+        $this->manager = $this->em->find(User::class, $this->manager->getId());
+        $this->version = $this->em->find(PlanningVersion::class, $this->version->getId());
+        // Untouched by the rotation correction: they only received a PDF (group B).
+        $sL = $this->u['L'] = $this->user('ROLE_SURGEON', 'Luc', 'Chirurgien-L');
+        $iV = $this->u['V'] = $this->user('ROLE_INSTRUMENTIST', 'Vera', 'Instru-V');
+        $this->post('L', $sL, $iV, 3, ShiftPeriod::APRES_MIDI, null);
+        $this->mission('l-0113', 'L', '2027-01-13', '13:00', '18:00', $iV);
+
+        $deployment = (new PlanningDeployment())->setPeriodFrom(new \DateTimeImmutable('2027-01-01'))->setPeriodTo(new \DateTimeImmutable('2027-01-31'))
+            ->setSite($this->site)->setDeployedBy($this->manager)->setStatus(PlanningDeploymentStatus::PENDING);
+        $this->em->persist($deployment);
+        $this->em->flush();
+        $this->created['deployments'][] = $depId = (int) $deployment->getId();
+        static::getContainer()->get(PlanningDeployPdfsMessageHandler::class)(new PlanningDeployPdfsMessage(
+            '2027-01-01', '2027-01-31', (int) $this->site->getId(), (int) $this->manager->getId(), $depId, [$this->m['1284']]));
+        $this->em->clear();
+
+        $conn = $this->em->getConnection();
+        $users = implode(',', $this->created['users']);
+        $id = fn (string $k) => (int) $this->u[$k]->getId();
+        self::assertSame(11, (int) $conn->fetchOne("SELECT COUNT(*) FROM notification_dispatch WHERE episode_ref = ? AND notification_type LIKE 'PLANNING_DEPLOYED_%'", ['deployment:' . $depId]),
+            '10 personal planning PDFs (P, M, C, G, V; A, F, B, S, L) + the manager');
+        $solicited = array_map('intval', $conn->fetchFirstColumn("SELECT DISTINCT recipient_user_id FROM outbound_notification WHERE mission_id = ? AND notification_type = 'OPEN_MISSION_AVAILABLE' AND channel = 'IN_APP'", [$this->m['1284']]));
+        foreach (['X', 'V', 'C', 'G'] as $k) {
+            self::assertContains($id($k), $solicited, "$k was offered the OPEN mission 1284");
+        }
+        self::assertNotContains($id('M'), $solicited, 'M is absent that day');
+
+        [, $plan] = $this->dryRun();
+        $t = $this->apply($plan['hash']);
+        self::assertSame(0, $t->getStatusCode(), $t->getDisplay());
+        [$file, $journal] = $this->journal();
+        $j1284 = current(array_filter($journal['actions'], fn (array $a) => $a['missionId'] === $this->m['1284']));
+        self::assertSame($solicited, $j1284['poolSolicitedIds']);
+
+        // Dry run of the audience: who receives what, one line per person.
+        $t = $this->command(['--site' => [(string) $this->site->getId()], '--from' => '2027-01-01', '--to' => '2027-01-31',
+            '--replaces-deployment' => (string) $depId, '--exclude-user' => [(string) $id('X')]]);
+        self::assertSame(0, $t->getStatusCode(), 'nothing left to correct');
+
+        // Previews: one email per person, with her corrected PDF when she had received one.
+        $t = $this->command(['--journal' => $file, '--replaces-deployment' => (string) $depId, '--preview-emails' => $this->dir . '/preview']);
+        self::assertSame(0, $t->getStatusCode(), $t->getDisplay());
+        self::assertStringContainsString('12 message(s), un par personne ; 0 exclu(s).', $t->getDisplay());
+        self::assertCount(12, glob($this->dir . '/preview/*.html'));
+        self::assertCount(11, glob($this->dir . '/preview/*.pdf'), 'every recipient of a 14/12 PDF, not X');
+        self::assertSame(0, (int) $conn->fetchOne("SELECT COUNT(*) FROM notification_dispatch WHERE recipient_user_id IN ($users) AND notification_type = 'PLANNING_CHANGE_SUMMARY'"));
+        $html = fn (string $k) => (string) file_get_contents(current(glob($this->dir . '/preview/' . $id($k) . '-*.html')));
+        $managerHtml = (string) file_get_contents(current(glob($this->dir . '/preview/' . $this->manager->getId() . '-*.html')));
+
+        $luc = $html('L');
+        self::assertStringContainsString('Vos dates et vos affectations restent inchangées', $luc);
+        self::assertStringContainsString('une heure', $luc);
+        self::assertStringContainsString('Le PDF joint annule et remplace celui qui vous a été communiqué le 14 décembre 2026', $luc);
+        self::assertStringNotContainsString('53 semaines', $luc);
+        self::assertStringNotContainsString('plus disponible', $luc);
+
+        $vera = $html('V'); // B + C in one message
+        self::assertStringContainsString('Vos dates et vos affectations restent inchangées', $vera);
+        self::assertStringContainsString('Mission proposée qui n\'est plus disponible (1)', $vera);
+        self::assertStringContainsString('Lundi 18/01/2027, 07:45–18:00', $vera);
+
+        $xav = $html('X'); // C only: no PDF, nothing changes for her
+        self::assertStringContainsString('n\'est plus disponible : elle a été pourvue', $xav);
+        self::assertStringContainsString('Votre planning n\'est pas modifié', $xav);
+        self::assertStringNotContainsString('PDF joint', $xav);
+        self::assertSame([], glob($this->dir . '/preview/' . $id('X') . '-*.pdf'));
+
+        $claire = $html('C'); // A + offer withdrawn + hours of the PDF, in one message
+        self::assertStringContainsString('Missions retirées de votre planning (2)', $claire);
+        self::assertStringContainsString('Mission proposée qui n\'est plus disponible (1)', $claire);
+        self::assertStringContainsString('Horaires du PDF', $claire);
+        self::assertStringContainsString('annule et remplace celui qui vous a été communiqué le 14 décembre 2026', $claire);
+        self::assertStringNotContainsString('plus disponible', $html('P'), 'the mission is now hers');
+
+        self::assertStringContainsString('Missions corrigées (12)', $managerHtml);
+        self::assertStringContainsString('Le PDF global joint annule et remplace', $managerHtml);
+        self::assertStringContainsString('PDF corrigé, planning inchangé</span> (2)', $managerHtml);
+        self::assertStringContainsString('Mission proposée plus disponible</span> (4)', $managerHtml);
+        $index = (string) file_get_contents($this->dir . '/preview/index.txt');
+        self::assertStringContainsString('planning-global-2027-01-01-2027-01-31-corrige.pdf', $index);
+
+        // Send, X explicitly excluded: one message per other person, traced; a second run sends nothing.
+        $args = ['--journal' => $file, '--replaces-deployment' => (string) $depId, '--exclude-user' => [(string) $id('X')], '--send-emails' => true];
+        $t = $this->command($args);
+        self::assertSame(0, $t->getStatusCode(), $t->getDisplay());
+        $count = fn () => (int) $conn->fetchOne("SELECT COUNT(*) FROM notification_dispatch WHERE recipient_user_id IN ($users) AND notification_type = 'PLANNING_CHANGE_SUMMARY'");
+        self::assertSame(11, $count());
+        self::assertSame(0, (int) $conn->fetchOne("SELECT COUNT(*) FROM notification_dispatch WHERE recipient_user_id = ? AND notification_type = 'PLANNING_CHANGE_SUMMARY'", [$id('X')]));
+        self::assertSame(11, (int) $conn->fetchOne("SELECT COUNT(DISTINCT recipient_user_id) FROM notification_dispatch WHERE recipient_user_id IN ($users) AND notification_type = 'PLANNING_CHANGE_SUMMARY'"), 'one per person');
+        self::assertSame(11, (int) $conn->fetchOne("SELECT COUNT(*) FROM outbound_notification WHERE recipient_user_id IN ($users) AND notification_type = 'PLANNING_CHANGE_SUMMARY' AND channel = 'EMAIL'"), 'email mandatory for all');
+        $payload = json_decode((string) $conn->fetchOne("SELECT payload FROM notification_event WHERE user_id = ? AND event_type = 'PLANNING_CHANGE_SUMMARY'", [$id('V')]), true);
+        self::assertSame(['B', 'C'], $payload['groups'] ?? null);
+        self::assertSame('PDF de votre planning corrigé', $payload['correctionTitle'] ?? null);
+        $reports = glob(preg_replace('/\.json$/', '', $file) . '.send-*.json');
+        self::assertCount(1, $reports);
+        $report = json_decode((string) file_get_contents($reports[0]), true);
+        self::assertSame([$id('X')], $report['excludedUserIds']);
+        self::assertSame($depId, $report['replacedDeploymentId']);
+        $this->command($args);
+        self::assertSame(11, $count());
+
+        // Never sent once the corrections are no longer in place (revert).
+        $t = $this->command(['--journal' => $file, '--revert' => true, '--actor' => (string) $this->manager->getId()]);
+        self::assertSame(0, $t->getStatusCode(), $t->getDisplay());
+        $t = $this->command(['--journal' => $file, '--replaces-deployment' => (string) $depId, '--send-emails' => true]);
+        self::assertSame(1, $t->getStatusCode());
+        self::assertStringContainsString('ne sont pas toutes en place', $t->getDisplay());
+        self::assertSame(11, $count());
+        self::assertSame(0, (int) $conn->fetchOne("SELECT COUNT(*) FROM notification_dispatch WHERE recipient_user_id = ? AND notification_type = 'PLANNING_CHANGE_SUMMARY'", [$id('X')]));
     }
 }

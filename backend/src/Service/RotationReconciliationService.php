@@ -401,7 +401,46 @@ final class RotationReconciliationService
             'after'       => $after,
             'blocking'    => $this->blocking($m, $after, $now),
             'notes'       => $this->notes($m, $after),
+            // Who was offered this OPEN mission (pool): told it is no longer available once the
+            // correction assigns it (RotationCorrectionNotifier). Not part of the plan hash.
+            'poolSolicitedIds' => $this->poolSolicited($m),
         ];
+    }
+
+    /** @return list<int> the instrumentists to whom the mission was proposed in the pool */
+    private function poolSolicited(Mission $m): array
+    {
+        return array_map('intval', $this->em->getConnection()->fetchFirstColumn(
+            "SELECT DISTINCT recipient_user_id FROM outbound_notification WHERE mission_id = ? AND notification_type = 'OPEN_MISSION_AVAILABLE' AND channel = 'IN_APP' ORDER BY recipient_user_id",
+            [$m->getId()],
+        ));
+    }
+
+    /**
+     * The missions of a journal that are NOT (or no longer) exactly in their corrected state —
+     * the recaps are sent only once every correction is really in place (never before the
+     * apply, never after a revert or a later change).
+     *
+     * @param array<string, mixed> $journal
+     * @return list<string> one reason per mission out of its corrected state
+     */
+    public function notApplied(array $journal): array
+    {
+        $out = [];
+        foreach ($journal['actions'] ?? [] as $action) {
+            $mission = $this->em->find(Mission::class, $action['missionId']);
+            if ($mission === null) {
+                $out[] = sprintf('#%d introuvable', $action['missionId']);
+                continue;
+            }
+            $this->em->refresh($mission);
+            $now = $this->snapshot($mission);
+            if (self::fingerprint($now) !== self::fingerprint($action['after']) || $now['status'] !== $action['after']['status']) {
+                $out[] = sprintf('#%d n\'est pas dans son état corrigé (%s au lieu de %s)', $action['missionId'], self::fingerprint($now), self::fingerprint($action['after']));
+            }
+        }
+
+        return $out;
     }
 
     /** @return array<string, mixed> */
@@ -488,10 +527,7 @@ final class RotationReconciliationService
     private function notes(Mission $m, array $after): array
     {
         $out = [];
-        $pool = (int) $this->em->getConnection()->fetchOne(
-            "SELECT COUNT(DISTINCT recipient_user_id) FROM outbound_notification WHERE mission_id = ? AND notification_type = 'OPEN_MISSION_AVAILABLE' AND channel = 'IN_APP'",
-            [$m->getId()],
-        );
+        $pool = count($this->poolSolicited($m));
         if ($pool > 0) {
             $out[] = sprintf('proposée au pool à %d instrumentiste(s) : elle n\'y sera plus disponible', $pool);
         }
