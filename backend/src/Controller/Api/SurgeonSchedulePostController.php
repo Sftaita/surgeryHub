@@ -7,6 +7,7 @@ use App\Entity\User;
 use App\Enum\MissionType;
 use App\Enum\RecurrenceFrequency;
 use App\Enum\RecurrenceWeekPattern;
+use App\Service\RecurrenceWeekPatternClassifier;
 use App\Enum\ShiftPeriod;
 use App\Security\Voter\PlanningVoter;
 use App\Service\MissionEligibilityService;
@@ -197,11 +198,12 @@ class SurgeonSchedulePostController extends AbstractController
         if (isset($data['monthWeeks']) && is_array($data['monthWeeks'])) {
             $recurrence['monthWeeks'] = array_map('intval', $data['monthWeeks']);
         }
-        // D-195 — explicit weekly pattern (EVERY_WEEK, ISO_EVEN, ISO_ODD, ALTERNATING).
+        // D-195 / D-197 — explicit weekly pattern (EVERY_WEEK or ALTERNATING). ISO_EVEN / ISO_ODD
+        // are parsed so that SurgeonSchedulePostService refuses them with its explicit message.
         if (array_key_exists('weekPattern', $data) && $data['weekPattern'] !== null) {
             $pattern = RecurrenceWeekPattern::tryFrom((string) $data['weekPattern']);
             if ($pattern === null) {
-                throw new BadRequestHttpException('recurrence.weekPattern invalide (EVERY_WEEK, ISO_EVEN, ISO_ODD ou ALTERNATING).');
+                throw new BadRequestHttpException('recurrence.weekPattern invalide (EVERY_WEEK ou ALTERNATING).');
             }
             $recurrence['weekPattern'] = $pattern;
         }
@@ -251,10 +253,13 @@ class SurgeonSchedulePostController extends AbstractController
                 'weekdays'    => $recurrence->getWeekdays(),
                 'anchorDate'  => $recurrence->getAnchorDate()->format('Y-m-d'),
                 'monthWeeks'  => $recurrence->getMonthWeeks(),
-                // D-195 — stored pattern (null = legacy rule not classified yet) and the
-                // behaviour actually applied by the engine.
+                // D-195 — stored pattern (null = legacy rule) and the behaviour actually applied
+                // by the engine. D-197 — never an ISO parity: a legacy ISO_ODD / ISO_EVEN row is
+                // the continuous alternation of effectiveAnchorDate / effectiveInterval.
                 'weekPattern'          => $recurrence->getWeekPattern()?->value,
                 'effectiveWeekPattern' => $recurrence->effectiveWeekPattern()?->value,
+                'effectiveAnchorDate'  => RecurrenceWeekPatternClassifier::effectiveAnchor($recurrence)->format('Y-m-d'),
+                'effectiveInterval'    => RecurrenceWeekPatternClassifier::effectiveInterval($recurrence),
             ],
         ];
     }

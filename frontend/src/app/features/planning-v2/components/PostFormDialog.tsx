@@ -15,7 +15,7 @@ import { getShiftPeriods } from "../api/planningV2.api";
 import { fetchIncompatibilitiesOf } from "../../incompatibilities/api/incompatibilities.api";
 import { SearchableSelect, type SearchableOption } from "./SearchableSelect";
 import {
-  RECURRENCE_PRESET_OPTIONS, LAUNCH_RECURRENCE_PRESET_OPTIONS, presetIsMonthly, presetToRecurrence, recurrenceToPreset,
+  RECURRENCE_PRESET_OPTIONS, LAUNCH_RECURRENCE_PRESET_OPTIONS, presetIsMonthly, presetToRecurrence, recurrenceToPreset, alternationAnchorToKeep,
   type RecurrencePresetKey,
 } from "../api/recurrencePresets";
 import { planningV2Colors, planningV2Radii, planningV2Shadows } from "../theme/tokens";
@@ -156,21 +156,12 @@ export function PostFormDialog({
     : "Complétez le formulaire pour voir le résumé.";
 
   /**
-   * D-195 — the recurrence sent to the server.
-   * - An existing alternation keeps its own reference date (never silently re-phased).
-   * - A rule created before D-195 and not yet classified, saved without changing its
-   *   recurrence, is sent without a pattern: the server applies the validated reading of the
-   *   historical presets (B00-1) instead of the form guessing it.
+   * D-197 — the recurrence sent to the server: always an explicit pattern. An existing
+   * alternation (a legacy D-195 ISO row included) keeps the reference date the server applies
+   * (effectiveAnchorDate), so saving a post never re-phases its rotation.
    */
   function recurrencePayload() {
-    const original = editingPost?.recurrence;
-    const isAlternation = original?.frequency === "WEEKLY" && original.interval >= 2
-      && (original.weekPattern === "ALTERNATING" || original.weekPattern == null);
-    const payload = presetToRecurrence(preset, weekdays, startDate, monthWeeks, isAlternation ? original?.anchorDate : undefined);
-    if (original && original.frequency === "WEEKLY" && original.weekPattern == null && preset === recurrenceToPreset(original)) {
-      return { ...payload, weekPattern: null };
-    }
-    return payload;
+    return presetToRecurrence(preset, weekdays, startDate, monthWeeks, alternationAnchorToKeep(editingPost?.recurrence));
   }
 
   function handleSubmit() {

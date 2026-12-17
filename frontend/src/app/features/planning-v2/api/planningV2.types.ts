@@ -38,9 +38,10 @@ export interface SiteRefV2 {
 // ── Recurrence ───────────────────────────────────────────────────────────────
 
 /**
- * D-195 — which weeks a WEEKLY rule is active in: ISO 8601 even / odd weeks, strict
- * alternation from a reference date, or every week. Decided by the backend (never inferred
- * from the anchor on the client).
+ * Which weeks a WEEKLY rule is active in: every week, or a continuous alternation from a
+ * reference date (D-197). ISO_EVEN / ISO_ODD only appear on legacy rows stored by D-195: the
+ * server applies them as the alternation of effectiveAnchorDate and refuses to write them.
+ * Decided by the backend (never inferred from the anchor on the client).
  */
 export type RecurrenceWeekPattern = "EVERY_WEEK" | "ISO_EVEN" | "ISO_ODD" | "ALTERNATING";
 
@@ -52,8 +53,11 @@ export interface RecurrenceRuleV2 {
   monthWeeks: number[]; // MONTHLY only: occurrence numbers in the month (1-5), empty for WEEKLY
   /** D-195 — stored pattern; null = rule created before D-195 and not classified yet. */
   weekPattern?: RecurrenceWeekPattern | null;
-  /** D-195 — behaviour actually applied by the engine (null for MONTHLY). */
+  /** D-195 — behaviour actually applied by the engine (null for MONTHLY; never ISO since D-197). */
   effectiveWeekPattern?: RecurrenceWeekPattern | null;
+  /** D-197 — reference date / interval the engine actually applies (legacy ISO row: the historical preset's). */
+  effectiveAnchorDate?: string;
+  effectiveInterval?: number;
 }
 
 const WEEKDAY_LABELS = ["", "lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
@@ -89,15 +93,13 @@ export function summarizeRecurrence(rule: RecurrenceRuleV2): string {
   return days ? `${cadence} · ${days}` : cadence;
 }
 
-/** D-195 — wording of a WEEKLY rule; an unclassified every-other-week rule is flagged. */
+/** D-195 / D-197 — wording of a WEEKLY rule; an unclassified every-other-week rule is flagged. */
 function weeklyCadence(rule: RecurrenceRuleV2): string {
   switch (rule.weekPattern) {
     case "ISO_EVEN":
-      return "Semaines ISO paires";
     case "ISO_ODD":
-      return "Semaines ISO impaires";
     case "ALTERNATING":
-      return `Une semaine sur ${rule.interval} (depuis le ${formatShortDate(rule.anchorDate)})`;
+      return `Une semaine sur ${rule.effectiveInterval ?? rule.interval} (depuis le ${formatShortDate(rule.effectiveAnchorDate ?? rule.anchorDate)})`;
     case "EVERY_WEEK":
       return "Toutes les semaines";
     default:
