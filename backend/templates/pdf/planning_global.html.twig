@@ -41,7 +41,7 @@
     </div>
     <div class="header-right">
       <div class="doc-title">Planning Global</div>
-      <div class="doc-sub">Généré le {{ "now"|date("d/m/Y H:i") }}</div>
+      <div class="doc-sub">Généré le {{ "now"|date("d/m/Y H:i", "Europe/Brussels") }}</div>
     </div>
   </div>
 
@@ -59,8 +59,8 @@
      never affected — this is why only the week-grouped global PDF hit this. #}
   {% set byWeek = {} %}
   {% for mission in missions %}
-    {% set day = mission.startAt|date("Y-m-d") %}
-    {% set week = 'w' ~ mission.startAt|date("W") %}
+    {% set day = mission.startAt|date("Y-m-d", false) %}
+    {% set week = 'w' ~ mission.startAt|date("W", false) %}
     {% if byWeek[week] is not defined %}
       {% set byWeek = byWeek|merge({(week): {}}) %}
     {% endif %}
@@ -93,7 +93,7 @@
         <tbody>
           {% for mission in dayMissions %}
           <tr{% if not mission.instrumentist %} class="uncovered"{% endif %}>
-            <td>{{ mission.startAt|date("H:i") }} – {{ mission.endAt|date("H:i") }}</td>
+            <td>{{ mission.startAt|date("H:i", false) }} – {{ mission.endAt|date("H:i", false) }}</td>
             <td>
               {% if mission.type.value == 'BLOCK' %}
                 <span class="badge-block">Bloc</span>

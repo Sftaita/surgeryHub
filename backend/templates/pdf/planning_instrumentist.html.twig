@@ -57,7 +57,7 @@
 
   {% set missionsByDay = {} %}
   {% for mission in missions %}
-    {% set day = mission.startAt|date("Y-m-d") %}
+    {% set day = mission.startAt|date("Y-m-d", false) %}
     {% if missionsByDay[day] is not defined %}
       {% set missionsByDay = missionsByDay|merge({(day): []}) %}
     {% endif %}
@@ -80,8 +80,8 @@
       <tbody>
         {% for mission in dayMissions %}
         <tr>
-          <td>{{ mission.startAt|date("H:i") }}</td>
-          <td>{{ mission.endAt|date("H:i") }}</td>
+          <td>{{ mission.startAt|date("H:i", false) }}</td>
+          <td>{{ mission.endAt|date("H:i", false) }}</td>
           <td>
             {% if mission.type.value == 'BLOCK' %}
               <span class="badge-block">Bloc</span>

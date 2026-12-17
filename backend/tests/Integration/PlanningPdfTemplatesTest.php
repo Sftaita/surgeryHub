@@ -180,4 +180,44 @@ final class PlanningPdfTemplatesTest extends KernelTestCase
         $this->assertStringNotContainsString('>OPEN<', $html);
     }
 
+    /**
+     * D-197 / BL-124 — the production PHP runs in UTC: a mission stored at 07:45 (Europe/Brussels,
+     * BusinessDateTimeImmutableType) was printed 06:45 in every planning PDF. The hours are now
+     * printed in the mission's own (business) time zone, whatever the PHP default.
+     */
+    public function test_planning_pdfs_print_business_hours_when_php_runs_in_utc(): void
+    {
+        $previous = date_default_timezone_get();
+        date_default_timezone_set('UTC');
+        try {
+            $tz = new \DateTimeZone('Europe/Brussels');
+            $instrumentist = $this->makeUser('instr@test.com', 'Ines');
+            $surgeon = $this->makeUser('surgeon@test.com', 'Hugo');
+            $winter = $this->makeMission(new \DateTimeImmutable('2027-01-15 07:45', $tz), new \DateTimeImmutable('2027-01-15 18:00', $tz),
+                MissionType::BLOCK, MissionStatus::ASSIGNED, $instrumentist);
+            $winter->setSurgeon($surgeon);
+            $summer = $this->makeMission(new \DateTimeImmutable('2027-07-02 07:45', $tz), new \DateTimeImmutable('2027-07-02 13:00', $tz),
+                MissionType::BLOCK, MissionStatus::ASSIGNED, $instrumentist);
+            $summer->setSurgeon($surgeon);
+            $vars = ['missions' => [$winter, $summer], 'periodFrom' => new \DateTimeImmutable('2027-01-01'), 'periodTo' => new \DateTimeImmutable('2027-07-31')];
+
+            $html = $this->twig()->render('pdf/planning_surgeon.html.twig', $vars + ['surgeon' => $surgeon]);
+            $this->assertStringContainsString('07:45–18:00', $html);
+            $this->assertStringContainsString('07:45–13:00', $html);
+            $this->assertStringNotContainsString('06:45', $html);
+            $this->assertStringNotContainsString('05:45', $html);
+
+            $html = $this->twig()->render('pdf/planning_instrumentist.html.twig', $vars + ['instrumentist' => $instrumentist]);
+            $this->assertStringContainsString('07:45', $html);
+            $this->assertStringContainsString('18:00', $html);
+            $this->assertStringNotContainsString('06:45', $html);
+            $this->assertStringNotContainsString('05:45', $html);
+
+            $html = $this->twig()->render('pdf/planning_global.html.twig', $vars);
+            $this->assertMatchesRegularExpression('/07:45\s*–\s*18:00/u', $html);
+            $this->assertStringNotContainsString('06:45', $html);
+        } finally {
+            date_default_timezone_set($previous);
+        }
+    }
 }
