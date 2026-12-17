@@ -79,7 +79,8 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
 - **Cause.** Règle B00-1 de D-195 : les anciens presets « semaines paires / impaires » (alternance depuis 2024-01-01 / 2024-01-08) ont été reclassés en parité ISO le 2026-12-08 (`activity_event` 5566–5576). 2026 a 53 semaines ISO, donc W53 puis W01 sont deux semaines impaires consécutives. Janvier a été généré et publié le 2026-12-14 avec cette règle (version 24, site Delta).
 - **Impact.** 11 postes (7 actifs). 12 missions de janvier incorrectes : 8 à la mauvaise date (postes 12, 13, 19, 21) et 4 avec l'instrumentiste inversé (paire 24/25). 4 chirurgiens et 4 instrumentistes concernés. Aucun conflit aux dates attendues. Basilique (poste 23) et février pas encore générés.
 - **Preuve.** `docs/audits/2026-12-17-rotation-2027-semaine-53.md` (requêtes SELECT en production, code `origin/main` `0cd2ae59`).
-- **Prochaine action.** Validation de l'utilisateur : correctif D-197 (alternance continue, modes ISO retirés, commande de réconciliation en simulation par défaut, récapitulatifs par courriel). Prérequis du déploiement : BL-003.
+- **Correctif (2026-12-17).** D-197 implémenté sur `hotfix/bl-123-rotation-continue` (registre `D-197`) : alternance continue, écriture ISO refusée, commandes `app:recurrence:restore-alternation` et `app:planning:reconcile-rotation` (simulation par défaut, hash, journal, retour arrière), un récapitulatif par personne. Aucune migration. Répétition complète sur une copie locale de la production (lecture seule du 2026-12-17) : 11 postes restaurés, 12 missions corrigées en place (8 `MOVE`, 4 `RELINK`), 0 ambiguïté, 8 destinataires, envoi unique, retour arrière à l'identique.
+- **Prochaine action.** Validation finale de l'utilisateur (rapport de simulation, aperçus des 8 courriels) ; BL-003 ; puis fusion, déploiement officiel, restauration, réconciliation et envoi, chacun sur accord explicite.
 
 Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 
@@ -450,6 +451,7 @@ l'est. Tout élément ouvert du registre doit avoir au moins un lien.
 | `D-196` | BL-003 | suite |
 | `D-193` | BL-062 | livraison |
 | `D-195` | BL-093 | livraison |
+| `D-197` | BL-123 | livraison |
 | `D-195` | BL-004 | suite |
 | `D-159-ABSENCES-66-67` | BL-076 | livraison |
 | `D-142-DATA` | BL-077 | livraison |
