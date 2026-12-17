@@ -18071,6 +18071,32 @@ corrigé remplace celui du 14 décembre 2026 et invite à signaler toute incompa
 heures dans le fuseau métier de la mission (`|date(…, false)`) : la production tourne en UTC et
 les PDF du 14 décembre affichaient 06:45 pour 07:45 (BL-124).
 
+### Décision 5 — une seule communication par personne, PDF du 14 décembre remplacés (validée le 2026-12-17)
+
+Tous les PDF du déploiement du 14 décembre portent des heures fausses (BL-124) : ils sont tous
+remplacés, dans le même message que la correction des rotations. Option
+`--replaces-deployment=<id>` (déploiement terminé, couvrant la fenêtre et le site corrigés) ;
+`--exclude-user=<id>` (répétable) écarte une personne sur décision explicite, et le manager le
+voit. Chaque personne reçoit **un seul** message, qui réunit toutes les sections qui la concernent :
+
+| Groupe | Qui | Contenu |
+|---|---|---|
+| A | planning modifié par la correction (journal) | missions retirées / ajoutées ou corrigées, note sur les horaires du PDF, PDF corrigé |
+| B | destinataire d'un PDF personnel du déploiement remplacé, planning inchangé | erreur d'affichage des horaires, dates et affectations inchangées, PDF corrigé |
+| C | sollicitée dans le pool pour une mission OPEN que la correction attribue à une autre | la mission n'est plus disponible (identifiants des sollicitées notés dans le journal, `poolSolicitedIds`, hors hash) |
+| M | manager destinataire du déploiement | les corrections, qui est informé (par groupe, exclus compris), PDF global corrigé |
+
+Le PDF joint **annule et remplace** celui du 14 décembre (même source documentaire ; empreinte
+nouvelle grâce à la révision de rendu, voir BL-124). Exception métier assumée : ces messages
+sont des communications opérationnelles critiques — e-mail `MANDATORY` (comme le renvoi manuel
+du planning), in-app et push selon les préférences ; type existant `PLANNING_CHANGE_SUMMARY`,
+avec un titre et un texte propres (`correctionTitle`, `correctionBody` du payload, ignorés par
+l'ancien code : compatibles avec un retour arrière, D-187). Envoi **refusé** tant que chaque
+mission du journal n'est pas exactement dans son état corrigé (jamais avant l'application, jamais
+après un retour arrière). Idempotence : épisode `rotation_correction:<hash>` par personne.
+Traçabilité : `notification_dispatch` / `outbound_notification` / `activity_event`, et un rapport
+d'envoi JSON à côté du journal (groupes, dispatch, statut de l'e-mail, exclus).
+
 ### Frontend
 
 Presets « Toutes les semaines », « Une semaine sur deux (à partir de la date de début) »,
@@ -18092,7 +18118,8 @@ conserve `effectiveAnchorDate` (jamais de re-phasage). Le planning publié n'aff
 Prérequis : BL-003 (affiliation Basilique, décision métier, aucune affiliation automatique).
 Sauvegarde vérifiée ; déploiement officiel ; `restore-alternation` vérification puis `--apply` ;
 `reconcile-rotation` simulation, relecture, revérification immédiate, `--apply --expect-hash` ;
-aperçu des courriels, validation, `--send-emails` ; contrôle de l'interface.
+aperçu des courriels et des PDF (`--replaces-deployment`), validation, `--send-emails` ; contrôle
+de l'interface.
 
 ### Tests
 
@@ -18103,5 +18130,7 @@ hérité / preset chaque jour 2024–2034, continuité 14 jours 2024–2034, tra
 D-195 exposée, exception, poste inactif réactivé en 2033, missions publiées intactes, commande),
 `RotationReconciliationFunctionalTest` (simulation, application silencieuse, aperçu, envoi unique,
 idempotence, annulation, plan périmé, mission prise / modifiée / encodée jamais corrigée,
-ambiguïté), tests frontend (`recurrencePresets.test.ts`, `calendarWeek.test.ts`).
+ambiguïté ; déploiement réel puis un message par personne pour les groupes A, B, C et M, groupes
+réunis, exclusion, envoi refusé après retour arrière), `PlanningPdfTemplatesTest` (janvier et
+juillet sous PHP UTC, mission juste après minuit), `PlanningDocumentIdentityTest`, tests frontend (`recurrencePresets.test.ts`, `calendarWeek.test.ts`).
 
