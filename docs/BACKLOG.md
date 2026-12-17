@@ -73,7 +73,15 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
 
 ## 1. Chantiers critiques P0
 
-**Aucun P0 ouvert au 2026-12-12.** Candidats examinés et écartés, avec leurs preuves :
+### BL-123 — Rotations « une semaine sur deux » inversées à partir de janvier 2027 (semaine ISO 53)
+- **Module** : Planning V2 / récurrences. **Statut** : `IN_PROGRESS` (audit terminé le 2026-12-17 ; correctif D-197 à valider). **Priorité** : P0.
+- **Signalement.** Vendredis attendus en janvier 2027 : 15 et 29. Planning publié : 8 et 22.
+- **Cause.** Règle B00-1 de D-195 : les anciens presets « semaines paires / impaires » (alternance depuis 2024-01-01 / 2024-01-08) ont été reclassés en parité ISO le 2026-12-08 (`activity_event` 5566–5576). 2026 a 53 semaines ISO, donc W53 puis W01 sont deux semaines impaires consécutives. Janvier a été généré et publié le 2026-12-14 avec cette règle (version 24, site Delta).
+- **Impact.** 11 postes (7 actifs). 12 missions de janvier incorrectes : 8 à la mauvaise date (postes 12, 13, 19, 21) et 4 avec l'instrumentiste inversé (paire 24/25). 4 chirurgiens et 4 instrumentistes concernés. Aucun conflit aux dates attendues. Basilique (poste 23) et février pas encore générés.
+- **Preuve.** `docs/audits/2026-12-17-rotation-2027-semaine-53.md` (requêtes SELECT en production, code `origin/main` `0cd2ae59`).
+- **Prochaine action.** Validation de l'utilisateur : correctif D-197 (alternance continue, modes ISO retirés, commande de réconciliation en simulation par défaut, récapitulatifs par courriel). Prérequis du déploiement : BL-003.
+
+Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 
 | Candidat | Verdict | Preuve |
 |---|---|---|
@@ -104,16 +112,19 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
 - **Constat.** Le site 3 n'a aucune instrumentiste affiliée. Il a une seule mission future, #1195
   du **18/12/2026**, le poste #23 et la salle #31 (`docs/decisions.md` ≈ l.17775-17843, D-196).
   Une fois D-196 déployé, l'affiliation devient obligatoire pour tout le monde.
+- **Contrôle du 2026-12-17** : toujours aucune instrumentiste affiliée à la Basilique, #1195 (18/12) `OPEN`.
 - **Prochaine action.** Les managers configurent les affiliations, **avant** tout déploiement de
-  BL-060.
+  BL-060, donc avant celui du correctif BL-123 (déployé depuis `main`, qui contient D-196).
 
 ### BL-004 — Génération du planning de janvier 2027
-- **Module** : Planning V2. **Statut** : `TODO` (action manager, jamais automatique).
+- **Module** : Planning V2. **Statut** : `PARTIAL` (action manager, jamais automatique).
   **Priorité** : P1, à cause de l'échéance.
 - **Réf.** Registre `D-195`, opération en attente.
-- **Constat.** Les 11 postes historiques ont été classés en production le 08/12 (8 `ISO_ODD`,
-  3 `ISO_EVEN`). Leur effet n'apparaît qu'à la génération de janvier.
-- **Prochaine action.** Le manager génère le planning, puis le relit.
+- **Constat.** Les 11 postes historiques ont été classés en production le 08/12 (9 `ISO_ODD`,
+  2 `ISO_EVEN`). Janvier a été généré et publié pour le site Delta le 2026-12-14 (version 24)
+  avec des rotations inversées : voir **BL-123**. La Basilique n'est pas générée (BL-003).
+- **Prochaine action.** Corriger janvier par BL-123 ; générer la Basilique après BL-003 et le
+  correctif ; générer février seulement avec le correctif déployé.
 
 ### BL-005 — Aucune limitation de débit sur l'authentification
 - **Module** : authentification et sécurité. **Statut** : `TODO`. **Priorité** : P1.
