@@ -18067,7 +18067,9 @@ nouvelle date, horaires, site, instrumentiste), politique e-mail `MANDATORY`, PD
 corrigé joint, clé d'idempotence `rotation_correction:<hash>` (un second envoi ne renvoie rien).
 Le texte explique l'erreur de configuration au changement d'année, indique que le planning
 corrigé remplace celui du 14 décembre 2026 et invite à signaler toute incompatibilité.
-`MAIL_SAFE_MODE` (D-061) s'applique hors production.
+`MAIL_SAFE_MODE` (D-061) s'applique hors production. Les gabarits PDF de planning impriment les
+heures dans le fuseau métier de la mission (`|date(…, false)`) : la production tourne en UTC et
+les PDF du 14 décembre affichaient 06:45 pour 07:45 (BL-124).
 
 ### Frontend
 
