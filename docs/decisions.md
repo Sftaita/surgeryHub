@@ -17468,6 +17468,11 @@ l'intervention », aucun indicateur sans couple servi ni sur un draft, vues de c
 
 ## D-195 — Récurrences : semaines ISO 8601 paires / impaires distinctes de l'alternance stricte ; moteur de récurrence unique (Batch 00, 2026-12-07)
 
+> **Errata (D-197, 2026-12-17)** : la Décision 3 (B00-1, lecture des anciens presets comme parité
+> ISO) et la Décision 4 (forme canonique ISO) sont **annulées définitivement** par D-197 : elles ont
+> inversé les rotations de janvier 2027 (BL-123). Les modes `ISO_EVEN` / `ISO_ODD` ne sont plus
+> écrits ; le moteur unique (Décision 2) est conservé.
+
 **Statut : implémenté sur `feat/planning-iso-week-parity` ; non fusionné, non déployé.**
 Préparation et audit des données : `docs/planning-week-parity-iso.md` (PR documentaire #104).
 Numérotation : D-193 = PR #103, D-194 = postes libres (PR #104).
@@ -17962,3 +17967,139 @@ facturation). `InstrumentistScheduleConcurrencyTest` : déploiement d'un groupe 
 verrou pendant un engagement concurrent (attente 409, rien d'activé), refus d'un chevauchement
 avec un autre chirurgien, puis déploiement réussi. `PrestationMultiRoomFunctionalTest` et
 `MissionEligibilityServiceFindEligibleTest` adaptés (plus d'exemption implicite).
+
+## D-197 — Récurrences : alternance « une semaine sur deux » continue, indépendante de la parité ISO ; correction des rotations de janvier 2027 (BL-123, 2026-12-17)
+
+**Statut : implémenté sur `hotfix/bl-123-rotation-continue` ; non fusionné, non déployé, aucune
+écriture en production.** Audit : `docs/audits/2026-12-17-rotation-2027-semaine-53.md`.
+Annule définitivement B00-1 et B00-2 (Décisions 3 et 4 de D-195).
+
+### Contexte
+
+Le 2026-12-08, B00-1 a reclassé les 11 postes « une semaine sur deux » (alternance depuis
+2024-01-01 / 2024-01-08) en parité ISO (`activity_event` 5566–5576). 2026 compte 53 semaines ISO :
+W53 puis W01 sont deux semaines impaires consécutives. Le planning de janvier 2027 généré et
+publié le 2026-12-14 (version 24, site Delta) a donc inversé les rotations : vendredis 8 et 22
+au lieu de 15 et 29 ; 12 missions incorrectes (8 à la mauvaise date, 4 avec l'instrumentiste
+inversé sur la paire de postes du lundi). Le besoin métier est une alternance continue, sans
+rupture au changement d'année.
+
+### Décision 1 — une seule notion d'alternance, continue
+
+« Une semaine sur deux » = `ALTERNATING` : une semaine sur `interval` comptée depuis
+`anchorDate`, jamais recalée sur le numéro de semaine ISO ni sur l'année. Aucune parité ISO n'est
+plus calculée dans `src/` (`SingleRecurrenceEngineTest` interdit `format('W')`, moteur compris).
+
+- Écriture : `ISO_EVEN` / `ISO_ODD` refusés (`400`, message « D-197 »). Sans `weekPattern`,
+  `interval` 1 → `EVERY_WEEK`, `interval` ≥ 2 → `ALTERNATING` avec l'ancre envoyée (aucune
+  relecture B00-1 des ancres historiques).
+- Lecture (compatibilité D-187, aucune nouvelle valeur persistée) : une ligne encore stockée
+  `ISO_ODD` / `ISO_EVEN` est appliquée comme `ALTERNATING`, `interval` 2, depuis l'ancre
+  historique du preset (`2024-01-01` / `2024-01-08`), quelle que soit l'ancre canonique stockée
+  par D-195 (`2027-01-04` / `2027-01-11`). L'API expose `effectiveWeekPattern`,
+  `effectiveAnchorDate` et `effectiveInterval`.
+- `RecurrenceWeekPatternClassifier` porte seul ces correspondances ; `RecurrenceExpander`
+  reste le moteur unique.
+
+### Décision 2 — restaurer les ancres d'origine (2024-01-01 / 2024-01-08)
+
+État d'origine relu dans le journal (`activity_event` 5566–5576, « avant ») : `interval` 2,
+ancres 2024-01-01 (postes « impairs ») et 2024-01-08 (« pairs »). Ancres de décembre 2026
+envisagées : 2026-12-14 et 2026-12-21. **Équivalence prouvée** : 2024-01-01 → 2026-12-14 =
+1 078 jours = 154 semaines (nombre pair), de même 2024-01-08 → 2026-12-21 ; les deux lectures
+donnent les mêmes dates chaque jour de 2024 à 2034 (test). Les ancres d'origine sont retenues :
+aucune donnée nouvelle, et le code de production actuel (`b075c029`) les calcule correctement en
+`ALTERNATING` (repli sûr).
+
+Commande `app:recurrence:restore-alternation` :
+
+- sans option : vérification, aucune écriture ; pour chaque poste, la règle stockée, la règle
+  restaurée, les occurrences de la fenêtre (`--from` / `--to`), les brouillons concernés et ce qui
+  n'est plus aligné (exceptions, salles libérées, missions liées) ; code 1 s'il reste à restaurer ;
+- `--apply [--post=<id>…]` : une transaction, verrou de chaque poste, `ALTERNATING` + `interval`
+  2 + ancre effective ; idempotent (« déjà explicite ») ; postes inactifs restaurés **sans être
+  réactivés** (une réactivation ultérieure reprend l'alternance continue : test jusqu'en 2033) ;
+  journal JSON `var/reconciliation/restore-alternation-*.json` (avant → après) ;
+- `--revert=<journal>` : remet l'état antérieur exact, seulement si le poste n'a pas changé depuis.
+
+La restauration ne change **aucune date** (même calcul avant et après) : elle rend la donnée
+explicite et lisible par l'ancien code.
+
+### Décision 3 — corriger les missions publiées en place (R-01, R-04)
+
+Commande `app:planning:reconcile-rotation --site=<id>… --from --to` :
+
+- **simulation par défaut** (aucune écriture) : pour chaque poste en alternance, les missions liées
+  qui ne tombent pas sur une occurrence corrigée ; action `RELINK` (même date, poste jumeau du
+  même chirurgien / site / période / type : instrumentiste du bon poste) ou `MOVE` (même poste,
+  occurrence libre à ± 7 jours) ; tout cas non apparié un à un est une **ambiguïté** signalée au
+  manager, jamais corrigée ; avant / après de chaque mission, motifs **bloquants** et notes ;
+  empreinte (hash) du plan ;
+- une destination n'est jamais une occurrence annulée ou déplacée intentionnellement (exception
+  `CANCELLED` / `MOVED`, par exemple l'absence d'un chirurgien) ni une salle libérée, et reste dans
+  la période de la version publiée de la mission : le plan ne dépend pas de la fenêtre choisie
+  (même hash du 2026-12-17 au 2027-03-31 que sur janvier seul, vérifié sur copie de production) ;
+- motifs bloquants (aucune correction automatique) : statut autre que `OPEN` / `ASSIGNED`,
+  mission commencée ou passée, encodage présent, tout `audit_event` (modification depuis la
+  génération), mission prise depuis le pool, publication ciblée ouverte, exception ou salle
+  libérée sur l'occurrence source ou cible, instrumentiste non éligible à la nouvelle date
+  (absence, conflit, affiliation, incompatibilité, refus — `evaluateForReassignment`) ;
+- `--apply --expect-hash=<hash> --actor=<manager>` : une transaction ; missions verrouillées puis
+  plan **recalculé** ; refus si le hash diffère, si une action est bloquée ou s'il n'y a rien à
+  faire. Chaque correction passe par `MissionPostDeployService::correctRecurringOccurrence`
+  (R-04) : **même id de mission**, historique conservé, `assign` / `reassign` en mode strict puis
+  `updateSchedule`, sans notification individuelle ; événements d'audit existants
+  (`MISSION_TIME_CHANGED_POST_DEPLOY`, `MISSION_REASSIGNED_POST_DEPLOY`) avec le contexte
+  `D-197 / BL-123` dans leur payload (aucune valeur d'enum nouvelle, D-187) ; alertes de conflit
+  resynchronisées ; journal `reconcile-rotation-<hash>-*.json` ;
+- `--journal=<f> --revert --actor` : retour exact, dans l'ordre inverse, seulement si chaque
+  mission est encore dans l'état « après ».
+
+Jamais touchés : missions historiques correctes, missions comptabilisées / clôturées, congés,
+exceptions, annulations intentionnelles, postes (R-02).
+
+### Décision 4 — un seul récapitulatif par personne
+
+`--journal=<f> --preview-emails=<dir>` écrit le courriel de chaque personne (aucun envoi) ;
+`--journal=<f> --send-emails` envoie **un** `PLANNING_CHANGE_SUMMARY` par personne concernée
+(instrumentistes : missions retirées / ajoutées ; chirurgiens : missions corrigées, ancienne →
+nouvelle date, horaires, site, instrumentiste), politique e-mail `MANDATORY`, PDF personnel
+corrigé joint, clé d'idempotence `rotation_correction:<hash>` (un second envoi ne renvoie rien).
+Le texte explique l'erreur de configuration au changement d'année, indique que le planning
+corrigé remplace celui du 14 décembre 2026 et invite à signaler toute incompatibilité.
+`MAIL_SAFE_MODE` (D-061) s'applique hors production.
+
+### Frontend
+
+Presets « Toutes les semaines », « Une semaine sur deux (à partir de la date de début) »,
+« Certains jours du mois » : les presets ISO sont retirés. Une ligne ISO héritée s'affiche et
+s'édite comme l'alternance appliquée (« Une semaine sur 2 (depuis le 01/01/2024) ») ; l'édition
+conserve `effectiveAnchorDate` (jamais de re-phasage). Le planning publié n'affiche plus de
+« semaine paire / impaire » ; les semaines sont triées par leur lundi (2026-W53 avant 2027-W01).
+
+### Rollback
+
+1. Missions : `app:planning:reconcile-rotation --journal=<f> --revert --actor=<id>`.
+2. Postes : `app:recurrence:restore-alternation --revert=<journal>` (seulement si l'on revient
+   aussi au code D-195, sinon inutile).
+3. Code : retour à `b075c029` possible **après** restauration des postes (l'ancien code calcule
+   `ALTERNATING` + ancres 2024 à l'identique). Aucune migration ; aucune valeur d'enum nouvelle.
+
+### Mise en production (sur accord explicite uniquement)
+
+Prérequis : BL-003 (affiliation Basilique, décision métier, aucune affiliation automatique).
+Sauvegarde vérifiée ; déploiement officiel ; `restore-alternation` vérification puis `--apply` ;
+`reconcile-rotation` simulation, relecture, revérification immédiate, `--apply --expect-hash` ;
+aperçu des courriels, validation, `--send-emails` ; contrôle de l'interface.
+
+### Tests
+
+`RecurrenceExpanderTest` (dates de janvier 2027, continuité décembre → janvier, équivalence ISO
+hérité / preset chaque jour 2024–2034, continuité 14 jours 2024–2034, transitions 2026→2027 et
+2032→2033, ancres 2026-12-14 / 2026-12-21 équivalentes), `RecurrenceWeekPatternClassifierTest`,
+`SingleRecurrenceEngineTest`, `RecurrenceAlternationFunctionalTest` (API, ancien client, ligne
+D-195 exposée, exception, poste inactif réactivé en 2033, missions publiées intactes, commande),
+`RotationReconciliationFunctionalTest` (simulation, application silencieuse, aperçu, envoi unique,
+idempotence, annulation, plan périmé, mission prise / modifiée / encodée jamais corrigée,
+ambiguïté), tests frontend (`recurrencePresets.test.ts`, `calendarWeek.test.ts`).
+
