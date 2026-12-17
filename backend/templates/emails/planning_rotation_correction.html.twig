@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
-<title>SurgicalHub — Correction de votre planning</title>
+<title>SurgicalHub — Correction du planning</title>
 <!--[if mso]>
 <style>table{border-collapse:collapse;} div,td{font-family:Arial,sans-serif;}</style>
 <![endif]-->
@@ -16,7 +16,9 @@
 </style>
 </head>
 {#
-  D-197 (BL-123) — one recap per person of the rotation correction (RotationCorrectionNotifier).
+  D-197 (BL-123) and BL-124 — the one message per person about the correction of the planning
+  published on 14 December (RotationCorrectionNotifier): corrected planning (A), corrected PDF
+  hours (B), withdrawn pool offer (C), manager summary (MANAGER) — sections combine.
   Dates are ATOM strings in the business timezone: always formatted with timezone false
   (never converted).
 #}
@@ -39,7 +41,7 @@
 {% import _self as m %}
 
 <body style="margin:0;padding:0;background-color:#F5F7FA;">
-<div style="display:none;max-height:0;overflow:hidden;font-size:1px;line-height:1px;color:#F5F7FA;">Votre planning de {{ periodLabel }} a été corrigé : il remplace celui communiqué le {{ publishedOn }}.</div>
+<div style="display:none;max-height:0;overflow:hidden;font-size:1px;line-height:1px;color:#F5F7FA;">{{ inAppBody }}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#F5F7FA;">
 <tr><td align="center" style="padding:40px 16px;">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" class="sh-container" style="width:600px;max-width:600px;background-color:#FFFFFF;border-radius:12px;border:1px solid #E7EBEF;">
@@ -54,20 +56,46 @@
 
 <!-- Title -->
 <tr><td class="sh-pad" style="padding:28px 32px 6px 32px;">
-<div style="{{ font|raw }}font-size:23px;font-weight:800;color:#16202B;line-height:1.3;">Correction de votre planning de {{ periodLabel }}</div>
+<div style="{{ font|raw }}font-size:23px;font-weight:800;color:#16202B;line-height:1.3;">
+{%- if role == 'MANAGER' -%}Correction du planning de {{ periodLabel }}
+{%- elseif corrected -%}Correction de votre planning de {{ periodLabel }}
+{%- elseif pdfReplaced -%}Votre planning de {{ periodLabel }} : PDF corrigé
+{%- else -%}{{ withdrawn|length > 1 ? 'Missions proposées : plus disponibles' : 'Mission proposée : plus disponible' }}
+{%- endif -%}
+</div>
 </td></tr>
 
 <!-- Explanation -->
 <tr><td class="sh-pad" style="padding:12px 32px 4px 32px;{{ font|raw }}font-size:15px;line-height:1.65;color:#3A4754;">
 Bonjour {{ recipientName }},<br><br>
+{% if role == 'MANAGER' %}
+Le planning de {{ periodLabel }} publié le {{ publishedOn }} a été corrigé sur deux points.<br><br>
+<span style="font-weight:700;">1. Rotations « une semaine sur deux ».</span> Au changement d'année, ces rotations avaient été recalculées sur la
+numérotation des semaines du calendrier&nbsp;; comme l'année 2026 compte 53 semaines, les semaines de certaines rotations
+étaient inversées à partir du 1<sup>er</sup> janvier. L'alternance a été rétablie sans interruption et {{ corrections|length }} mission(s)
+ont été corrigées en place (mêmes missions, historique conservé).<br><br>
+<span style="font-weight:700;">2. Horaires des PDF.</span> Tous les PDF du {{ publishedOn }} affichaient les horaires avec une heure d'avance
+(par exemple 06:45 au lieu de 07:45), à cause du fuseau horaire utilisé pour créer les documents. Les horaires enregistrés
+sur SurgicalHub étaient corrects. Chaque personne qui avait reçu un PDF reçoit son PDF corrigé&nbsp;; le PDF global corrigé est joint.
+{% elseif corrected %}
 Le planning de {{ periodLabel }} publié le {{ publishedOn }} contenait une erreur de configuration des rotations
 « une semaine sur deux ». Au changement d'année, ces rotations ont été recalculées sur la numérotation des
 semaines du calendrier&nbsp;; comme l'année 2026 compte 53 semaines, les semaines de certaines rotations ont été
 inversées à partir du 1<sup>er</sup> janvier.<br><br>
 L'alternance a été rétablie sans interruption, dans la continuité de 2026. Voici ce qui change pour vous.
+{% elseif pdfReplaced %}
+Le PDF de votre planning de {{ periodLabel }}, envoyé le {{ publishedOn }}, affichait tous les horaires avec une heure
+d'avance (par exemple 06:45 au lieu de 07:45), à cause du fuseau horaire utilisé pour créer le document. Les horaires
+enregistrés sur SurgicalHub étaient, eux, corrects.<br><br>
+<span style="font-weight:700;">Vos dates et vos affectations restent inchangées.</span> Vous trouverez en pièce jointe votre PDF corrigé.
+{% else %}
+{{ withdrawn|length > 1 ? 'Les missions suivantes, qui vous avaient été proposées' : 'La mission suivante, qui vous avait été proposée' }}
+le {{ publishedOn }} parmi les missions disponibles, {{ withdrawn|length > 1 ? 'ne sont plus disponibles : elles ont été pourvues' : "n'est plus disponible : elle a été pourvue" }}
+lors de la correction du planning de {{ periodLabel }}.
+{% endif %}
 </td></tr>
 
-{% if role == 'INSTRUMENTIST' %}
+{% if corrected and role == 'INSTRUMENTIST' %}
   {% if removed is not empty %}
 <tr><td class="sh-pad" style="padding:22px 32px 8px 32px;{{ font|raw }}font-size:13px;font-weight:700;color:#B42318;">Missions retirées de votre planning ({{ removed|length }})</td></tr>
 <tr><td class="sh-pad" style="padding:0 32px 4px 32px;">
@@ -84,11 +112,15 @@ L'alternance a été rétablie sans interruption, dans la continuité de 2026. V
     {% endfor %}
 </td></tr>
   {% endif %}
-{% else %}
-<tr><td class="sh-pad" style="padding:22px 32px 8px 32px;{{ font|raw }}font-size:13px;font-weight:700;color:#B7791F;">Missions corrigées ({{ changed|length }})</td></tr>
+{% elseif (corrected and role == 'SURGEON') or role == 'MANAGER' %}
+  {% set rows = role == 'MANAGER' ? corrections : changed %}
+<tr><td class="sh-pad" style="padding:22px 32px 8px 32px;{{ font|raw }}font-size:13px;font-weight:700;color:#B7791F;">Missions corrigées ({{ rows|length }})</td></tr>
 <tr><td class="sh-pad" style="padding:0 32px 4px 32px;">
-  {% for c in changed %}
+  {% for c in rows %}
     {% set lines = [] %}
+    {% if role == 'MANAGER' %}
+      {% set lines = lines|merge(['Mission #' ~ c.missionId ~ ' · Dr ' ~ c.after.surgeonName|e]) %}
+    {% endif %}
     {% if c.type == 'MOVE' %}
       {% set lines = lines|merge(['Date : <span style="color:#98A2AE;text-decoration:line-through;">' ~ m.slot(c.before) ~ '</span> → <span style="font-weight:700;color:#144D38;">' ~ m.slot(c.after) ~ '</span>']) %}
     {% endif %}
@@ -103,12 +135,48 @@ L'alternance a été rétablie sans interruption, dans la continuité de 2026. V
 </td></tr>
 {% endif %}
 
+{% if withdrawn is not empty %}
+<tr><td class="sh-pad" style="padding:22px 32px 8px 32px;{{ font|raw }}font-size:13px;font-weight:700;color:#727E8C;">{{ withdrawn|length > 1 ? 'Missions proposées qui ne sont plus disponibles' : 'Mission proposée qui n\'est plus disponible' }} ({{ withdrawn|length }})</td></tr>
+<tr><td class="sh-pad" style="padding:0 32px 4px 32px;">
+  {% for e in withdrawn %}
+  {{ m.card('#98A2AE', m.slot(e), [e.siteName|e ~ ' · Dr ' ~ e.surgeonName|e, '<span style="color:#727E8C;font-weight:600;">Pourvue lors de la correction du planning : elle n\'est plus proposée.</span>']) }}
+  {% endfor %}
+</td></tr>
+{% endif %}
+
+{% if role == 'MANAGER' and audience %}
+<tr><td class="sh-pad" style="padding:22px 32px 8px 32px;{{ font|raw }}font-size:13px;font-weight:700;color:#16202B;">Personnes informées (un seul message chacune)</td></tr>
+<tr><td class="sh-pad" style="padding:0 32px 4px 32px;{{ font|raw }}font-size:14px;line-height:1.6;color:#3A4754;">
+  {% if audience.A is not empty %}<div style="margin-bottom:6px;"><span style="font-weight:700;">Planning corrigé</span> ({{ audience.A|length }}) : {{ audience.A|join(', ') }}</div>{% endif %}
+  {% if audience.B is not empty %}<div style="margin-bottom:6px;"><span style="font-weight:700;">PDF corrigé, planning inchangé</span> ({{ audience.B|length }}) : {{ audience.B|join(', ') }}</div>{% endif %}
+  {% if audience.C is not empty %}<div style="margin-bottom:6px;"><span style="font-weight:700;">Mission proposée plus disponible</span> ({{ audience.C|length }}) : {{ audience.C|join(', ') }}</div>{% endif %}
+  {% if audience.excluded is not empty %}<div style="margin-bottom:6px;color:#B42318;"><span style="font-weight:700;">Non informés (exclus à la demande)</span> : {{ audience.excluded|join(', ') }}</div>{% endif %}
+</td></tr>
+{% endif %}
+
+{% if corrected and pdfReplaced %}
+<tr><td class="sh-pad" style="padding:14px 32px 4px 32px;{{ font|raw }}font-size:14px;line-height:1.6;color:#3A4754;">
+<span style="font-weight:700;">Horaires du PDF.</span> Le PDF du {{ publishedOn }} affichait en outre les horaires avec une heure d'avance
+(par exemple 06:45 au lieu de 07:45), à cause du fuseau horaire utilisé pour créer le document. Les horaires du PDF joint sont justes.
+</td></tr>
+{% endif %}
+
 <!-- Replaces + report -->
 <tr><td class="sh-pad" style="padding:18px 32px 4px 32px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#EDF4FF;border-radius:10px;">
 <tr><td style="padding:16px 18px;{{ font|raw }}font-size:14px;line-height:1.6;color:#1B3A6B;">
-<span style="font-weight:700;">Le planning corrigé, disponible dès maintenant sur SurgicalHub et joint en PDF, remplace celui qui vous a été communiqué le {{ publishedOn }}.</span><br>
+{% if role == 'MANAGER' %}
+<span style="font-weight:700;">Le PDF global joint annule et remplace celui qui vous a été communiqué le {{ publishedOn }}.</span><br>
+Chaque personne reçoit un seul message, avec son PDF corrigé lorsqu'elle en avait reçu un.
+{% elseif corrected %}
+<span style="font-weight:700;">Le planning corrigé, disponible dès maintenant sur SurgicalHub et dans le PDF joint, annule et remplace celui qui vous a été communiqué le {{ publishedOn }}.</span><br>
 Si l'une de ces dates n'est pas compatible avec vos disponibilités, merci de le signaler au plus vite au gestionnaire du planning.
+{% elseif pdfReplaced %}
+<span style="font-weight:700;">Le PDF joint annule et remplace celui qui vous a été communiqué le {{ publishedOn }}.</span><br>
+Aucune action n'est nécessaire de votre part{{ withdrawn is not empty ? ' pour vos missions' : '' }}.
+{% else %}
+Aucune action n'est nécessaire de votre part. Votre planning n'est pas modifié.
+{% endif %}
 </td></tr>
 </table>
 </td></tr>

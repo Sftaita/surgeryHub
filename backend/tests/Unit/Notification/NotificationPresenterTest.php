@@ -379,4 +379,21 @@ final class NotificationPresenterTest extends TestCase
         self::assertSame('La mission à Delta est annulée.', $view['body'], 'only the snapshot: nothing read from the vanished mission');
         self::assertNull($view['targetUrl']);
     }
+
+    // ── D-197 — correction of a published planning: its own wording ──────────
+
+    public function test_planning_change_summary_of_the_correction_carries_its_own_wording_the_generic_one_otherwise(): void
+    {
+        $instrumentist = $this->user('ROLE_INSTRUMENTIST');
+        $corrected = $this->present($this->event($instrumentist, 'PLANNING_CHANGE_SUMMARY', [
+            'periodLabel' => 'janvier 2027', 'addedCount' => 0, 'removedCount' => 0, 'modifiedCount' => 0, 'correction' => 'D-197',
+            'correctionTitle' => 'PDF de votre planning corrigé', 'correctionBody' => 'Les horaires du PDF étaient décalés d\'une heure ; vos dates sont inchangées.',
+        ]), $instrumentist);
+        $this->assertSame('PDF de votre planning corrigé', $corrected['title']);
+        $this->assertSame('Les horaires du PDF étaient décalés d\'une heure ; vos dates sont inchangées.', $corrected['body']);
+
+        $generic = $this->present($this->event($instrumentist, 'PLANNING_CHANGE_SUMMARY', ['periodLabel' => 'janvier 2027', 'addedCount' => 2]), $instrumentist);
+        $this->assertSame('Votre planning a été modifié', $generic['title']);
+        $this->assertSame('Planning de janvier 2027 : 2 ajouts.', $generic['body']);
+    }
 }

@@ -30,7 +30,6 @@ final class InstrumentistCommitmentArchitectureTest extends TestCase
         'src/Service/InstrumentistServiceManager.php' => [1, "an instrumentist's mission list (profile display), not availability"],
         'src/Service/Prestation/PrestationGroupResolver.php' => [1, 'D-156 multi-room grouping, not availability'],
         'src/Service/PlanningScoreService.php' => [1, 'legacy scoring helper without any caller (dead code, never an eligibility decision)'],
-        'src/Notification/RotationCorrectionNotifier.php' => [1, "D-197 — the person's corrected planning of the window, for the recap PDF (display), not availability"],
     ];
 
     /** Files that decide eligibility / visibility of a mission for an instrumentist. */

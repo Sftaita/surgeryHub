@@ -2,7 +2,9 @@
 
 namespace App\Command;
 
+use App\Entity\PlanningDeployment;
 use App\Entity\User;
+use App\Enum\PlanningDeploymentStatus;
 use App\Notification\RotationCorrectionNotifier;
 use App\Service\RotationReconciliationService;
 use Doctrine\ORM\EntityManagerInterface;
@@ -23,10 +25,12 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  *   2. app:planning:reconcile-rotation --site=1 --from=… --to=… --apply --expect-hash=<hash> --actor=<managerId>
  *        one transaction; refused if the plan changed or a correction is blocked; NO notification;
  *        writes a JSON journal (var/reconciliation by default).
- *   3. app:planning:reconcile-rotation --journal=<file> --preview-emails=<dir>
- *        renders the recap of every person concerned to HTML files — nothing is sent.
- *   4. app:planning:reconcile-rotation --journal=<file> --send-emails
- *        one recap per person (idempotent: a second run sends nothing).
+ *   3. app:planning:reconcile-rotation --journal=<file> --replaces-deployment=<id> [--exclude-user=<id>…] --preview-emails=<dir>
+ *        renders the message of every person concerned (HTML + PDF) to files — nothing is sent.
+ *   4. app:planning:reconcile-rotation --journal=<file> --replaces-deployment=<id> [--exclude-user=<id>…] --send-emails
+ *        refused unless every correction is in place; one message per person (corrections, corrected
+ *        PDF of the replaced deployment, withdrawn pool offer, manager summary) — idempotent: a second
+ *        run sends nothing; writes a send report next to the journal.
  *   R. app:planning:reconcile-rotation --journal=<file> --revert --actor=<managerId>
  *
  * Exit codes: 0 = done / nothing pending; 1 = corrections pending (dry run), refused or failed;
@@ -62,6 +66,8 @@ final class ReconcileRotationCommand extends Command
         $this->addOption('send-emails', null, InputOption::VALUE_NONE, 'Envoie un récapitulatif par personne concernée (idempotent).');
         $this->addOption('revert', null, InputOption::VALUE_NONE, 'Rétablit l\'état antérieur des missions du journal.');
         $this->addOption('json', null, InputOption::VALUE_REQUIRED, 'Écrit aussi le plan de la simulation dans ce fichier JSON.');
+        $this->addOption('replaces-deployment', null, InputOption::VALUE_REQUIRED, 'Déploiement dont les PDF sont remplacés (ses destinataires reçoivent leur PDF corrigé).');
+        $this->addOption('exclude-user', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Utilisateur à ne pas informer (id, répétable) — décision explicite, listée au manager.');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -90,11 +96,19 @@ final class ReconcileRotationCommand extends Command
                 return Command::INVALID;
             }
 
-            return match ($mode) {
-                'preview' => $this->preview($io, $journal, (string) $input->getOption('preview-emails')),
-                'send'    => $this->send($io, $journal),
-                'revert'  => $this->revert($io, $journal, $input->getOption('actor')),
-            };
+            if ($mode === 'revert') {
+                return $this->revert($io, $journal, $input->getOption('actor'));
+            }
+            [$replaced, $excluded, $error] = $this->audienceOptions($input, $journal);
+            if ($error !== null) {
+                $io->error($error);
+
+                return Command::INVALID;
+            }
+
+            return $mode === 'preview'
+                ? $this->preview($io, $journal, (string) $input->getOption('preview-emails'), $replaced, $excluded)
+                : $this->send($io, $journal, (string) $journalFile, $replaced, $excluded);
         }
 
         $siteIds = [];
@@ -170,29 +184,99 @@ final class ReconcileRotationCommand extends Command
         }
         $recaps = $this->notifier->recaps(['actions' => $plan['actions']]);
         $io->text(sprintf('Personnes qui recevront un récapitulatif après application : %d (%s).', count($recaps), implode(', ', array_map(static fn (array $r) => '#' . $r['userId'], $recaps))));
+        if ($input->getOption('replaces-deployment') !== null || $input->getOption('exclude-user') !== []) {
+            [$replaced, $excluded, $error] = $this->audienceOptions($input, $plan);
+            if ($error !== null) {
+                $io->error($error);
+
+                return Command::INVALID;
+            }
+            $this->audience($io, $plan, $replaced, $excluded);
+        }
         $io->note(sprintf('Hash du plan : %s — appliquer : --apply --expect-hash=%s --actor=<id>.', $plan['hash'], $plan['hash']));
 
         return Command::FAILURE;
     }
 
-    private function preview(SymfonyStyle $io, array $journal, string $dir): int
+    /**
+     * @param int[] $excluded
+     */
+    private function preview(SymfonyStyle $io, array $journal, string $dir, ?PlanningDeployment $replaced, array $excluded): int
     {
-        $files = $this->notifier->preview($journal, $dir);
-        $io->success(sprintf("%d aperçu(s) écrit(s), aucun envoi :\n- %s", count($files), implode("\n- ", $files)));
+        $files = $this->notifier->preview($journal, $dir, $replaced, $excluded);
+        $this->audience($io, $journal, $replaced, $excluded);
+        $io->success(sprintf("%d fichier(s) écrit(s) dans %s (courriels HTML, PDF, index.txt), aucun envoi.", count($files), $dir));
 
         return Command::SUCCESS;
     }
 
-    private function send(SymfonyStyle $io, array $journal): int
+    /**
+     * @param int[] $excluded
+     */
+    private function send(SymfonyStyle $io, array $journal, string $journalFile, ?PlanningDeployment $replaced, array $excluded): int
     {
-        $io->title('Récapitulatifs de la correction (D-197) — envoi');
-        $outcome = $this->notifier->send($journal);
-        foreach ($outcome as $userId => $result) {
-            $io->text(sprintf('#%d : %s', $userId, $result));
+        $io->title('Communication de la correction (D-197, BL-124) — envoi');
+        try {
+            $outcome = $this->notifier->send($journal, $replaced, $excluded);
+        } catch (\Throwable $e) {
+            $io->error($e->getMessage());
+
+            return Command::FAILURE;
         }
-        $failed = array_filter($outcome, static fn (string $r) => !str_starts_with($r, 'dispatch #'));
+        foreach ($outcome as $userId => $result) {
+            $io->text(sprintf('#%d [%s] : %s', $userId, $result['groups'], $result['outcome']));
+        }
+        $report = sprintf('%s.send-%s.json', preg_replace('/\.json$/', '', $journalFile), (new \DateTimeImmutable())->format('Ymd-His'));
+        file_put_contents($report, json_encode([
+            'kind' => 'D-197/reconcile-rotation/send', 'planHash' => $journal['planHash'], 'sentAt' => (new \DateTimeImmutable())->format(\DateTimeInterface::ATOM),
+            'replacedDeploymentId' => $replaced?->getId(), 'excludedUserIds' => $excluded, 'outcome' => $outcome,
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        $io->note('Rapport d\'envoi : ' . $report);
+        $failed = array_filter($outcome, static fn (array $r) => !str_starts_with($r['outcome'], 'dispatch #'));
 
         return $failed === [] ? Command::SUCCESS : Command::FAILURE;
+    }
+
+    /**
+     * @return array{0: ?PlanningDeployment, 1: int[], 2: ?string}
+     */
+    private function audienceOptions(InputInterface $input, array $journal): array
+    {
+        $excluded = [];
+        foreach ((array) $input->getOption('exclude-user') as $id) {
+            if (!ctype_digit((string) $id)) {
+                return [null, [], sprintf('--exclude-user attend un identifiant entier, reçu « %s ».', $id)];
+            }
+            $excluded[] = (int) $id;
+        }
+        $id = $input->getOption('replaces-deployment');
+        if ($id === null) {
+            return [null, $excluded, null];
+        }
+        $deployment = ctype_digit((string) $id) ? $this->em->find(PlanningDeployment::class, (int) $id) : null;
+        if ($deployment === null || $deployment->getStatus() !== PlanningDeploymentStatus::DONE) {
+            return [null, [], sprintf('--replaces-deployment=%s : déploiement introuvable ou non terminé.', $id)];
+        }
+        $window = $journal['window'] ?? [];
+        if (!in_array($deployment->getSite()?->getId(), $journal['siteIds'] ?? [], true)
+            || $deployment->getPeriodFrom()->format('Y-m-d') > ($window['from'] ?? '') || $deployment->getPeriodTo()->format('Y-m-d') < ($window['to'] ?? '')) {
+            return [null, [], sprintf('--replaces-deployment=%s : son site ou sa période ne couvre pas la fenêtre corrigée.', $id)];
+        }
+
+        return [$deployment, $excluded, null];
+    }
+
+    /** @param int[] $excluded */
+    private function audience(SymfonyStyle $io, array $journal, ?PlanningDeployment $replaced, array $excluded): void
+    {
+        $plan = $this->notifier->plan($journal, $replaced, $excluded);
+        $rows = [];
+        foreach ($plan['recipients'] + $plan['excluded'] as $r) {
+            $rows[] = ['#' . $r['userId'], $r['role'], implode('+', $r['groups']), count($r['removed']), count($r['added']), count($r['changed']) + count($r['corrections']), count($r['withdrawn']),
+                isset($plan['excluded'][$r['userId']]) ? 'EXCLU' : 'oui'];
+        }
+        $io->table(['personne', 'rôle', 'groupes', 'retirées', 'ajoutées', 'corrigées', 'plus dispo.', 'envoi'], $rows);
+        $io->text(sprintf('%d message(s), un par personne ; %d exclu(s).', count($plan['recipients']), count($plan['excluded'])));
     }
 
     private function revert(SymfonyStyle $io, array $journal, mixed $actorId): int
