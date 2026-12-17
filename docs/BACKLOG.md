@@ -94,11 +94,15 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 ## 2. Chantiers prioritaires P1
 
 ### BL-124 — Horaires des PDF de planning décalés d'une heure (PHP en UTC en production)
-- **Module** : documents / planning. **Statut** : `PARTIAL` (gabarits de planning corrigés dans la PR #124, non déployés). **Priorité** : P1.
-- **Constat (2026-12-17, répétition D-197).** Les 17 PDF de planning envoyés le 2026-12-14 affichent 06:45–17:00 pour des missions de 07:45–18:00 : `date.timezone` = `UTC` dans le conteneur `surgicalhub-php` (lecture seule) et les gabarits formatent avec `|date("H:i")`, qui convertit dans le fuseau PHP par défaut (−1 h en hiver, −2 h en été). Les heures en base sont justes (`BusinessDateTimeImmutableType`, Europe/Brussels).
-- **Correctif.** `planning_surgeon`, `planning_instrumentist`, `planning_global` : `|date(…, false)` (fuseau métier de la mission) ; test `PlanningPdfTemplatesTest::test_planning_pdfs_print_business_hours_when_php_runs_in_utc` (échoue sans le correctif). Répétition sous PHP UTC : 8 PDF corrigés en 07:45 / 13:00 / 18:00.
-- **À vérifier (non modifié).** Autres gabarits formatant une heure sans fuseau : `emails/instrumentist_invitation` (html, txt), `emails/surgeon_mission_request_accepted` / `_rejected`, `pdf/firm_invoice`, `pdf/instrumentist_statement`.
-- **Prochaine action.** Décision de l'utilisateur sur le correctif inclus dans la PR #124 ; audit des gabarits listés.
+- **Module** : documents / planning. **Statut** : `PARTIAL` (gabarits de planning corrigés dans la PR #124, validés le 2026-12-17, non déployés). **Priorité** : P1.
+- **Constat (2026-12-17, répétition D-197).** Les 17 PDF de planning envoyés le 2026-12-14 affichent 06:45–17:00 pour des missions de 07:45–18:00 : `date.timezone` = `UTC` dans le conteneur `surgicalhub-php` (lecture seule) et les gabarits formatent avec `|date("H:i")`, qui convertit dans le fuseau PHP par défaut (−1 h en hiver, −2 h en été). Les heures en base sont justes (`BusinessDateTimeImmutableType`, Europe/Brussels). Aucun fuseau Twig ni PHP n'est configuré dans le dépôt.
+- **Correctif (PR #124).** `planning_surgeon`, `planning_instrumentist`, `planning_global` : heures et jours `|date(…, false)` (fuseau métier de la mission, été / hiver automatiques), « Généré le » en `Europe/Brussels`. Révision de rendu dans `PlanningDocumentIdentity` : un PDF stocké avant le correctif n'est plus jamais réutilisé (renvoi manuel, récapitulatif, reprise d'un déploiement). Tests : `PlanningPdfTemplatesTest` (janvier et juillet, mission juste après minuit, sous PHP UTC), `PlanningDocumentIdentityTest`. Remplacement des PDF du 14 décembre : ADR D-197, Décision 5.
+- **Audit en lecture seule (2026-12-17), non corrigé — décision à prendre.**
+  - Faux à coup sûr : `emails/surgeon_mission_request_accepted.html.twig:23` et `_rejected.html.twig:23` (heure de la mission −1 h / −2 h) ; `emails/instrumentist_invitation.html.twig:71` et `.txt.twig:10` (heure d'expiration de l'invitation) ; pied « généré à » de `pdf/firm_invoice.html.twig:174` et `pdf/instrumentist_statement.html.twig:192` ; valeur « Invalidée le » du journal d'activité (`GovernedEntityActivityListener.php:207`).
+  - Seulement entre minuit et 01:00 / 02:00 : dates d'émission de `firm_invoice` (63, 89, 92) et `instrumentist_statement` (67, 93) ; raisons de verrou de `MissionEncodingOverviewService` (103, 113) ; date d'une mission commençant avant 01:00 / 02:00 dans `firm_invoice` (113).
+  - Vérifiés justes : push et in-app (heures de mission en fuseau métier), exports d'heures et statistiques, relances d'encodage, autres e-mails de planning.
+  - Un fuseau global (`twig.date.timezone` ou `date.timezone`) n'est pas recommandé tel quel : il décalerait `FirmInvoice.periodEnd` (23:59:59 UTC) au lendemain et les horodatages techniques.
+- **Prochaine action.** Déploiement avec D-197 (accord explicite) ; décision sur les points de l'audit (correctif par gabarit, hors PR #124).
 
 ### BL-001 — Supervision externe indépendante du VPS (#118)
 - **Module** : infrastructure. **Statut** : `BLOCKED` (choix d'option attendu). **Priorité** : P1.
