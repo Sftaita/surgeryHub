@@ -93,6 +93,13 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 
 ## 2. Chantiers prioritaires P1
 
+### BL-124 — Horaires des PDF de planning décalés d'une heure (PHP en UTC en production)
+- **Module** : documents / planning. **Statut** : `PARTIAL` (gabarits de planning corrigés dans la PR #124, non déployés). **Priorité** : P1.
+- **Constat (2026-12-17, répétition D-197).** Les 17 PDF de planning envoyés le 2026-12-14 affichent 06:45–17:00 pour des missions de 07:45–18:00 : `date.timezone` = `UTC` dans le conteneur `surgicalhub-php` (lecture seule) et les gabarits formatent avec `|date("H:i")`, qui convertit dans le fuseau PHP par défaut (−1 h en hiver, −2 h en été). Les heures en base sont justes (`BusinessDateTimeImmutableType`, Europe/Brussels).
+- **Correctif.** `planning_surgeon`, `planning_instrumentist`, `planning_global` : `|date(…, false)` (fuseau métier de la mission) ; test `PlanningPdfTemplatesTest::test_planning_pdfs_print_business_hours_when_php_runs_in_utc` (échoue sans le correctif). Répétition sous PHP UTC : 8 PDF corrigés en 07:45 / 13:00 / 18:00.
+- **À vérifier (non modifié).** Autres gabarits formatant une heure sans fuseau : `emails/instrumentist_invitation` (html, txt), `emails/surgeon_mission_request_accepted` / `_rejected`, `pdf/firm_invoice`, `pdf/instrumentist_statement`.
+- **Prochaine action.** Décision de l'utilisateur sur le correctif inclus dans la PR #124 ; audit des gabarits listés.
+
 ### BL-001 — Supervision externe indépendante du VPS (#118)
 - **Module** : infrastructure. **Statut** : `BLOCKED` (choix d'option attendu). **Priorité** : P1.
 - **Constat.** Rien n'a détecté l'incident DNS/CDN pendant environ 37 h. Aucune surveillance
