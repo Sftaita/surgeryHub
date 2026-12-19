@@ -1,10 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PostFormDialog } from "./PostFormDialog";
 import type { Site } from "../../sites/api/sites.api";
 import type { SearchableOption } from "./SearchableSelect";
+import type { SurgeonSchedulePostV2 } from "../api/planningV2.types";
 
 const sites: Site[] = [
   { id: 1, name: "Alpha" },
@@ -32,8 +33,19 @@ const getShiftPeriodsMock = vi.fn((siteId: number) => {
   return Promise.resolve({ items: [] });
 });
 
+// D-197 — the preview is the server's (POST /api/planning/surgeon-posts/recurrence-preview).
+const PREVIEW_DATES = ["2027-01-15", "2027-01-29", "2027-02-12", "2027-02-26", "2027-03-12", "2027-03-26"];
+const previewMock = vi.fn((_input: unknown): Promise<unknown> => Promise.resolve({
+  occurrences: PREVIEW_DATES.map((date) => ({ date, exception: null, movedTo: null })),
+  referenceDate: null,
+  phaseChanged: null,
+}));
+
 vi.mock("../api/planningV2.api", () => ({
   getShiftPeriods: (siteId: number) => getShiftPeriodsMock(siteId),
+  previewSurgeonPostRecurrence: (input: unknown) => previewMock(input),
+  extractErrorV2: (err: { response?: { data?: { error?: { message?: string } } }; message?: string }) =>
+    err?.response?.data?.error?.message ?? err?.message ?? "Erreur",
 }));
 
 // D-152 — Dr Martin (#1) has blocked Diane (#11); the block of Paul (#12) was lifted.
@@ -46,7 +58,7 @@ vi.mock("../../incompatibilities/api/incompatibilities.api", () => ({
   fetchIncompatibilitiesOf: (mode: string, surgeonId: number) => fetchIncompatibilitiesOfMock(mode, surgeonId),
 }));
 
-function renderDialog(onSubmit = vi.fn(), instrumentistOptions: SearchableOption[] = instrumentists) {
+function renderDialog(onSubmit = vi.fn(), instrumentistOptions: SearchableOption[] = instrumentists, editingPost: SurgeonSchedulePostV2 | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -58,6 +70,7 @@ function renderDialog(onSubmit = vi.fn(), instrumentistOptions: SearchableOption
         sites={sites}
         surgeons={surgeons}
         instrumentists={instrumentistOptions}
+        editingPost={editingPost}
       />
     </QueryClientProvider>
   );
@@ -219,4 +232,88 @@ describe("PostFormDialog — périodes filtrées par site", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Enregistrer le poste/i })).toBeDisabled();
   });
+});
+
+describe("PostFormDialog — une semaine sur deux, date de référence et aperçu (D-197)", () => {
+  function setDate(label: string, value: string) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  }
+
+  it("demande une date de référence obligatoire, distincte de la date de début, et affiche l'aperçu calculé par le serveur", async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderDialog();
+    previewMock.mockClear();
+
+    await pickAutocomplete(user, "Chirurgien", "Dr Martin");
+    await pickAutocomplete(user, "Site", "Alpha");
+    await pickAutocomplete(user, "Récurrence", "Une semaine sur deux");
+    expect(screen.queryByText(/Semaines (ISO )?(paires|impaires)/)).not.toBeInTheDocument();
+
+    expect(screen.getByText("Date de référence de la rotation")).toBeInTheDocument();
+    expect(screen.getByText(/Sélectionnez une date à laquelle ce poste est effectivement prévu\. Le poste se répétera ensuite toutes les deux semaines, indépendamment du changement d'année\./)).toBeInTheDocument();
+    expect(screen.getByText("Choisissez la date de référence de la rotation pour voir les prochaines occurrences.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Enregistrer le poste/i })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Lun" }));
+    await user.click(screen.getByRole("button", { name: "Ven" }));
+    setDate("Date de référence de la rotation", "2027-01-15");
+
+    expect(await screen.findByText("Vendredi 15 janvier 2027")).toBeInTheDocument();
+    for (const label of ["Vendredi 29 janvier 2027", "Vendredi 12 février 2027", "Vendredi 26 février 2027", "Vendredi 12 mars 2027", "Vendredi 26 mars 2027"]) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+    await waitFor(() => expect(previewMock).toHaveBeenCalledWith(expect.objectContaining({ recurrence: expect.objectContaining({ anchorDate: "2027-01-15", weekdays: [5] }) })));
+    const sent = previewMock.mock.calls.map((c) => c[0] as { recurrence: { anchorDate: string; weekdays: number[]; weekPattern: string }; startDate: string })
+      .filter((c) => c.recurrence.anchorDate === "2027-01-15").at(-1)!;
+    expect(sent.recurrence).toMatchObject({ anchorDate: "2027-01-15", weekdays: [5], weekPattern: "ALTERNATING", interval: 2 });
+    expect(sent.startDate).not.toBe("2027-01-15"); // the start date stays its own field
+
+    const submit = screen.getByRole("button", { name: /Enregistrer le poste/i });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+    expect(onSubmit.mock.calls[0][0].recurrence).toEqual({ frequency: "WEEKLY", interval: 2, weekdays: [5], anchorDate: "2027-01-15", monthWeeks: [], weekPattern: "ALTERNATING" });
+    expect(onSubmit.mock.calls[0][0].startDate).toBe(sent.startDate);
+  }, 20000);
+
+  it("actualise l'aperçu à chaque modification et affiche le refus du serveur (date hors des jours du poste)", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await pickAutocomplete(user, "Chirurgien", "Dr Martin");
+    await pickAutocomplete(user, "Site", "Alpha");
+    await pickAutocomplete(user, "Récurrence", "Une semaine sur deux");
+    setDate("Date de référence de la rotation", "2027-01-15");
+    await screen.findByText("Vendredi 15 janvier 2027");
+
+    previewMock.mockImplementationOnce(() => Promise.reject({ response: { data: { error: { message: "La date de référence de la rotation (jeudi 14/01/2027) doit être un jour où le poste est prévu (lundi)." } } } }));
+    setDate("Date de référence de la rotation", "2027-01-14");
+    expect(await screen.findByText(/doit être un jour où le poste est prévu \(lundi\)/)).toBeInTheDocument();
+    await waitFor(() => expect(previewMock).toHaveBeenCalledWith(expect.objectContaining({ recurrence: expect.objectContaining({ anchorDate: "2027-01-14" }) })));
+    expect(screen.getByRole("button", { name: /Enregistrer le poste/i })).toBeDisabled();
+  }, 20000);
+
+  it("en modification, part de la date de référence donnée par le serveur et signale un changement de rotation", async () => {
+    previewMock.mockClear();
+    previewMock.mockImplementation((input: unknown) => Promise.resolve({
+      occurrences: PREVIEW_DATES.map((date, i) => ({ date, exception: i === 1 ? "CANCELLED" : null, movedTo: null })),
+      referenceDate: "2026-12-18",
+      phaseChanged: (input as { recurrence: { anchorDate: string } }).recurrence.anchorDate === "2027-01-08",
+    }));
+    const legacy = {
+      id: 42, surgeon: { id: 1, email: "s@x", name: "Dr Martin" }, site: { id: 1, name: "Alpha" }, type: "BLOCK", period: "MATIN",
+      instrumentist: null, startDate: "2026-06-01", endDate: null, active: true, nextOccurrence: "2026-12-18",
+      recurrence: { frequency: "WEEKLY", interval: 2, weekdays: [5], anchorDate: "2024-01-01", monthWeeks: [], weekPattern: "ALTERNATING",
+        effectiveWeekPattern: "ALTERNATING", effectiveAnchorDate: "2024-01-01", effectiveInterval: 2, referenceDate: "2026-12-18" },
+    } as SurgeonSchedulePostV2;
+    renderDialog(vi.fn(), instrumentists, legacy);
+
+    expect(screen.getByLabelText("Date de référence de la rotation")).toHaveValue("2026-12-18");
+    expect(await screen.findByText("Vendredi 15 janvier 2027")).toBeInTheDocument();
+    expect(screen.getByText(/annulée \(exception\)/)).toBeInTheDocument();
+    await waitFor(() => expect(previewMock).toHaveBeenCalledWith(expect.objectContaining({ postId: 42, recurrence: expect.objectContaining({ anchorDate: "2026-12-18" }) })));
+    expect(screen.queryByText(/change la rotation du poste/)).not.toBeInTheDocument();
+
+    setDate("Date de référence de la rotation", "2027-01-08");
+    expect(await screen.findByText(/Cette date de référence change la rotation du poste\. Les missions déjà publiées ne sont pas modifiées/)).toBeInTheDocument();
+    previewMock.mockReset();
+  }, 20000);
 });

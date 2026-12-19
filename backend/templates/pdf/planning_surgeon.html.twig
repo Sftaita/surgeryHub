@@ -36,7 +36,7 @@
     </div>
     <div class="header-right">
       <div class="doc-title">Planning Chirurgien</div>
-      <div class="doc-sub">Généré le {{ "now"|date("d/m/Y") }}</div>
+      <div class="doc-sub">Généré le {{ "now"|date("d/m/Y", "Europe/Brussels") }}</div>
     </div>
   </div>
 
@@ -70,8 +70,8 @@
     <tbody>
       {% for mission in sortedMissions %}
       <tr>
-        <td>{{ mission.startAt|date("d/m/Y") }}</td>
-        <td>{{ mission.startAt|date("H:i") }}–{{ mission.endAt|date("H:i") }}</td>
+        <td>{{ mission.startAt|date("d/m/Y", false) }}</td>
+        <td>{{ mission.startAt|date("H:i", false) }}–{{ mission.endAt|date("H:i", false) }}</td>
         <td>
           {% if mission.type.value == 'BLOCK' %}
             <span class="badge-block">Bloc</span>

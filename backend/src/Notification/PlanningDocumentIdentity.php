@@ -18,6 +18,13 @@ final class PlanningDocumentIdentity
     public const ROLE_SURGEON       = 'SURGEON';
 
     /**
+     * BL-124 — the revision of the rendering itself. The planning PDFs stored before it printed
+     * hours one hour early (PHP in UTC): with the same mission facts they must never be reused
+     * again (resend, recap, deploy retry) — a document rendered under this revision is a new one.
+     */
+    public const RENDERING = 'business-timezone-1';
+
+    /**
      * @param Mission[] $missions
      * @return array{sourceKey: string, fingerprint: string}
      */
@@ -37,6 +44,7 @@ final class PlanningDocumentIdentity
         usort($rows, static fn (array $a, array $b) => [$a['start'], $a['id']] <=> [$b['start'], $b['id']]);
 
         $input = [
+            'rendering' => self::RENDERING,
             'role'   => $role,
             'person' => [$person->getId(), $person->getFirstname(), $person->getLastname()],
             'from'   => $from->format('Y-m-d'),
@@ -64,7 +72,7 @@ final class PlanningDocumentIdentity
 
         return [
             'sourceKey'   => sprintf('planning_global:%s:%s:%s', $siteId ?? 'all', $from->format('Y-m-d'), $to->format('Y-m-d')),
-            'fingerprint' => hash('sha256', (string) json_encode($rows, JSON_UNESCAPED_UNICODE)),
+            'fingerprint' => hash('sha256', (string) json_encode([self::RENDERING, $rows], JSON_UNESCAPED_UNICODE)),
         ];
     }
 }

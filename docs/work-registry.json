@@ -1512,6 +1512,52 @@
           "description": "Arbitrage des verrous résiduels (index composite instrumentist_id + start_at, verrou d'intervalle sur l'instrumentiste voisine) — aucune migration sans validation."
         }
       ]
+    },
+    {
+      "id": "D-197",
+      "title": "Récurrences : alternance « une semaine sur deux » continue ; correction des rotations de janvier 2027 (BL-123)",
+      "description": "Annule B00-1/B00-2 de D-195 : plus aucune parité ISO, ISO_EVEN/ISO_ODD refusés à l’écriture et lus comme l’alternance du preset historique (ancres 2024-01-01 / 2024-01-08). Commandes app:recurrence:restore-alternation (postes) et app:planning:reconcile-rotation (12 missions de janvier, simulation par défaut, hash, journal, revert), une seule communication PLANNING_CHANGE_SUMMARY par personne (planning corrigé, PDF du 14 décembre remplacés — BL-124, offre du pool retirée, récapitulatif manager), envoi refusé tant que les corrections ne sont pas en place. Décision 6 (2026-12-18) : formulaire « Une semaine sur deux » avec date de référence de la rotation obligatoire (un jour du poste), aperçu des 6 prochaines occurrences calculé par le serveur (POST /api/planning/surgeon-posts/recurrence-preview), « Prochaine occurrence » effective, phase historique conservée à l’édition, changement de phase signalé sans toucher aux missions publiées. Aucune migration.",
+      "kind": "fix",
+      "priority": "P0",
+      "userImpact": "Sans ce correctif, 12 missions de janvier 2027 restent à la mauvaise date ou avec l’instrumentiste inversé, et toute génération future reste décalée d’une semaine jusqu’à la prochaine année ISO de 53 semaines.",
+      "status": "pr-ouverte",
+      "statusSince": "2026-12-17",
+      "refs": {
+        "decision": "D-197",
+        "branches": [
+          "hotfix/bl-123-rotation-continue"
+        ],
+        "worktrees": [
+          "SurgicalHub-audit"
+        ],
+        "prs": [
+          124
+        ],
+        "commits": [
+          "f67d5d83",
+          "76319f91",
+          "0cb203b1",
+          "b3c60d58",
+          "8aa49bc0",
+          "64775af7"
+        ]
+      },
+      "nextAction": "Validé fonctionnellement le 2026-12-17 (D-197, BL-124) ; interface de la Décision 6 livrée le 2026-12-18 dans la PR #124. Fusion, déploiement, correction des données et envois soumis à la validation finale, après BL-003 et analyse des 67 commits non déployés.",
+      "lastReviewed": "2026-12-18",
+      "pendingOps": [
+        {
+          "type": "reprise-donnees",
+          "status": "en-attente",
+          "validation": "utilisateur",
+          "description": "Restauration des 11 postes en alternance explicite (app:recurrence:restore-alternation --apply) et correction des 12 missions de janvier (app:planning:reconcile-rotation --apply --expect-hash)."
+        },
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "utilisateur",
+          "description": "Une communication par personne après relecture des aperçus (--replaces-deployment=11) : 8 plannings corrigés, 8 PDF remplacés, 4 offres retirées (dont 3 réunies), manager ; #62 à identifier (exclusion possible)."
+        }
+      ]
     }
   ]
 }

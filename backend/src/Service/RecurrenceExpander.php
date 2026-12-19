@@ -13,9 +13,13 @@ use App\Enum\RecurrenceWeekPattern;
  * never a second implementation of the week / month math elsewhere.
  *
  * Extracted from PlanningGeneratorServiceV2 (isOccurrenceActive / weekPhaseMatches) with the
- * exact same behaviour for MONTHLY rules and for WEEKLY rules without a pattern (legacy rows),
- * plus the ISO 8601 parity patterns (ISO_EVEN / ISO_ODD). `active` flags are not this class's
- * concern: callers filter inactive posts themselves, as before.
+ * exact same behaviour for MONTHLY rules and for WEEKLY rules without a pattern (legacy rows).
+ *
+ * D-197 (BL-123) — a WEEKLY rule is every week or a continuous alternation counted in weeks from
+ * its anchor; the ISO week number is never used (it inverted the rotations after the 53-week
+ * ISO year 2026). A legacy ISO_EVEN / ISO_ODD row (D-195) is the alternation of its historical
+ * preset (RecurrenceWeekPatternClassifier::effectiveAnchor()). `active` flags are not this
+ * class's concern: callers filter inactive posts themselves, as before.
  */
 final class RecurrenceExpander
 {
@@ -40,12 +44,13 @@ final class RecurrenceExpander
 
             return match ($rule->effectiveWeekPattern()) {
                 RecurrenceWeekPattern::EVERY_WEEK  => true,
-                // ISO week number within the ISO week-year ('W' pairs with 'o', never 'Y'):
-                // 2027-01-01 (Friday) belongs to 2026-W53.
-                RecurrenceWeekPattern::ISO_EVEN    => ((int) $date->format('W')) % 2 === 0,
-                RecurrenceWeekPattern::ISO_ODD     => ((int) $date->format('W')) % 2 === 1,
-                RecurrenceWeekPattern::ALTERNATING => self::weekPhaseMatches($date, $rule->getAnchorDate(), $rule->getInterval()),
-                null                               => false,
+                RecurrenceWeekPattern::ALTERNATING => self::weekPhaseMatches(
+                    $date,
+                    RecurrenceWeekPatternClassifier::effectiveAnchor($rule),
+                    RecurrenceWeekPatternClassifier::effectiveInterval($rule),
+                ),
+                // effectiveWeekPattern() never returns an ISO parity (D-197).
+                default                            => false,
             };
         }
 
@@ -95,7 +100,43 @@ final class RecurrenceExpander
         return $dates;
     }
 
-    /** Strict one-week-on-N alternation from the anchor's week (historical engine, unchanged). */
+    /**
+     * D-197 — the next $count occurrence dates on or after $from, inside the validity window,
+     * ascending, date-only. Searches at most $horizonDays days (a rule may have no occurrence
+     * left: ended validity, impossible combination).
+     *
+     * @return \DateTimeImmutable[]
+     */
+    public function nextOccurrences(RecurrenceRule $rule, \DateTimeImmutable $startDate, ?\DateTimeImmutable $endDate, \DateTimeImmutable $from, int $count, int $horizonDays = 1500): array
+    {
+        $current = $from > $startDate ? $from : $startDate;
+        $limit   = $current->modify('+' . $horizonDays . ' days');
+        if ($endDate !== null && $endDate < $limit) {
+            $limit = $endDate;
+        }
+
+        $dates = [];
+        while (count($dates) < $count && $current <= $limit) {
+            if ($this->occursOn($rule, $startDate, $endDate, $current)) {
+                $dates[] = $current;
+            }
+            $current = $current->modify('+1 day');
+        }
+
+        return $dates;
+    }
+
+    /**
+     * D-197 — do two reference dates give the same one-week-on-N rotation? (Any two dates of
+     * weeks a multiple of N apart: a Friday reference date and the Monday anchor of a historical
+     * preset in the same phase are the same rotation.)
+     */
+    public static function sameAlternationPhase(\DateTimeImmutable $a, \DateTimeImmutable $b, int $interval): bool
+    {
+        return self::weekPhaseMatches($a, $b, $interval);
+    }
+
+    /** Continuous one-week-on-N alternation from the anchor's week (historical engine, unchanged). */
     private static function weekPhaseMatches(\DateTimeImmutable $date, \DateTimeImmutable $anchor, int $interval): bool
     {
         if ($interval <= 1) {

@@ -2,7 +2,10 @@
 
 namespace App\Service;
 
+use App\Doctrine\Type\BusinessDateTimeImmutableType;
 use App\Entity\Hospital;
+use App\Entity\PlanningOccurrenceException;
+use App\Enum\OccurrenceExceptionType;
 use App\Entity\RecurrenceRule;
 use App\Enum\RecurrenceWeekPattern;
 use App\Entity\ShiftPeriodConfig;
@@ -12,6 +15,7 @@ use App\Enum\MissionType;
 use App\Enum\RecurrenceFrequency;
 use App\Enum\ShiftPeriod;
 use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Component\Clock\Clock;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
@@ -27,6 +31,11 @@ use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
  */
 class SurgeonSchedulePostService
 {
+    /** D-197 — occurrences shown by the post form's preview. */
+    public const PREVIEW_COUNT = 6;
+
+    private const WEEKDAY_NAMES = [1 => 'lundi', 2 => 'mardi', 3 => 'mercredi', 4 => 'jeudi', 5 => 'vendredi', 6 => 'samedi', 7 => 'dimanche'];
+
     public function __construct(
         private readonly EntityManagerInterface $em,
         // D-152 — optional only so plain unit tests can build the service; always autowired.
@@ -84,6 +93,9 @@ class SurgeonSchedulePostService
         $instrumentist = $this->resolveOptionalInstrumentist($input['instrumentistId'] ?? null, $site);
         $this->assertDateRange($input['startDate'], $input['endDate'] ?? null);
         $recurrence = $this->buildRecurrence($input['recurrence'] ?? []);
+        if (self::explicitPattern($input['recurrence'] ?? [])) {
+            $this->assertReferenceDate($recurrence);
+        }
 
         $post = new SurgeonSchedulePost();
         $post->setSurgeon($surgeon);
@@ -133,7 +145,7 @@ class SurgeonSchedulePostService
         $post->setEndDate($endDate);
 
         if (isset($input['recurrence'])) {
-            $post->setRecurrence($this->buildRecurrence($input['recurrence']));
+            $post->setRecurrence($this->keepPhase($this->buildRecurrence($input['recurrence']), $post->getRecurrence(), self::explicitPattern($input['recurrence'])));
         }
 
         if (array_key_exists('active', $input)) {
@@ -170,6 +182,255 @@ class SurgeonSchedulePostService
     {
         $post->setActive(true);
         $this->em->flush();
+    }
+
+    // ── D-197 — reference date, phase, preview ───────────────────────────────
+
+    /**
+     * D-197 — what the post form shows before saving: the next PREVIEW_COUNT occurrences of
+     * the configuration being edited (from today, inside its validity), computed by the single
+     * engine with the rule exactly as it would be saved (same validation, same phase
+     * preservation). For an existing post: whether the rotation would change phase, and the
+     * post's own exceptions on those dates (an exception never moves the rotation).
+     *
+     * @param array{recurrence: array, startDate: \DateTimeImmutable, endDate?: ?\DateTimeImmutable} $input
+     * @return array{occurrences: list<array{date: string, exception: ?string, movedTo: ?string}>, referenceDate: ?string, phaseChanged: ?bool}
+     */
+    public function preview(array $input, ?SurgeonSchedulePost $post): array
+    {
+        $startDate = $input['startDate'];
+        $endDate   = $input['endDate'] ?? null;
+        $this->assertDateRange($startDate, $endDate);
+        $rule = $this->buildRecurrence($input['recurrence'] ?? []);
+        $rule = $post !== null ? $this->keepPhase($rule, $post->getRecurrence(), true) : $rule;
+        if ($post === null) {
+            $this->assertReferenceDate($rule);
+        }
+
+        $dates = (new RecurrenceExpander())->nextOccurrences($rule, $startDate, $endDate, self::today(), self::PREVIEW_COUNT);
+        $exceptions = $post !== null ? $this->exceptionsOn($post, $dates) : [];
+
+        $phaseChanged = null;
+        if ($post !== null && $rule->effectiveWeekPattern() === RecurrenceWeekPattern::ALTERNATING) {
+            $old = $post->getRecurrence();
+            $phaseChanged = $old->effectiveWeekPattern() === RecurrenceWeekPattern::ALTERNATING
+                ? $rule->getAnchorDate()->format('Y-m-d') !== RecurrenceWeekPatternClassifier::effectiveAnchor($old)->format('Y-m-d')
+                    || $rule->getInterval() !== RecurrenceWeekPatternClassifier::effectiveInterval($old)
+                : null;
+        }
+
+        return [
+            'occurrences' => array_map(static fn (\DateTimeImmutable $d) => [
+                'date'      => $d->format('Y-m-d'),
+                'exception' => $exceptions[$d->format('Y-m-d')]['type'] ?? null,
+                'movedTo'   => $exceptions[$d->format('Y-m-d')]['movedTo'] ?? null,
+            ], $dates),
+            'referenceDate' => $this->referenceDateOf($rule, $startDate, $endDate),
+            'phaseChanged'  => $phaseChanged,
+        ];
+    }
+
+    /** D-197 — the next effective occurrence of the post (see nextOccurrences()), or null. */
+    public function nextOccurrence(SurgeonSchedulePost $post): ?\DateTimeImmutable
+    {
+        return $this->nextOccurrences([$post])[(int) $post->getId()] ?? null;
+    }
+
+    /**
+     * D-197 — the next EFFECTIVE occurrence of each post, from today (business time zone),
+     * inside its validity: an occurrence cancelled by an exception is skipped, a moved one counts
+     * on its new date (an exception never moves the rotation itself). One query for all posts.
+     *
+     * @param SurgeonSchedulePost[] $posts
+     * @return array<int, ?\DateTimeImmutable> by post id
+     */
+    public function nextOccurrences(array $posts): array
+    {
+        $today = self::today();
+        $expander = new RecurrenceExpander();
+        $candidates = [];
+        $min = $max = null;
+        foreach ($posts as $post) {
+            $dates = $expander->nextOccurrences($post->getRecurrence(), $post->getStartDate(), $post->getEndDate(), $today, self::PREVIEW_COUNT);
+            $candidates[(int) $post->getId()] = $dates;
+            if ($dates !== []) {
+                $min = $min === null || $dates[0] < $min ? $dates[0] : $min;
+                $max = $max === null || end($dates) > $max ? end($dates) : $max;
+            }
+        }
+        $exceptions = [];
+        if ($min !== null) {
+            /** @var PlanningOccurrenceException[] $rows */
+            $rows = $this->em->createQueryBuilder()
+                ->select('e')->from(PlanningOccurrenceException::class, 'e')
+                ->where('e.post IN (:posts)')->andWhere('e.occurrenceDate BETWEEN :from AND :to')
+                ->andWhere('e.type IN (:types)')
+                ->setParameter('posts', array_keys($candidates))
+                ->setParameter('from', $min, 'date_immutable')
+                ->setParameter('to', $max, 'date_immutable')
+                ->setParameter('types', [OccurrenceExceptionType::CANCELLED, OccurrenceExceptionType::MOVED])
+                ->getQuery()->getResult();
+            foreach ($rows as $row) {
+                $exceptions[(int) $row->getPost()?->getId()][$row->getOccurrenceDate()->format('Y-m-d')] = $row;
+            }
+        }
+
+        $next = [];
+        foreach ($candidates as $postId => $dates) {
+            $best = null;
+            foreach ($dates as $date) {
+                $exception = $exceptions[$postId][$date->format('Y-m-d')] ?? null;
+                $effective = match (true) {
+                    $exception === null => $date,
+                    $exception->getType() === OccurrenceExceptionType::MOVED => $exception->getOverrideDate(),
+                    default => null,
+                };
+                if ($effective !== null && $effective >= $today && ($best === null || $effective < $best)) {
+                    $best = $effective;
+                }
+            }
+            $next[$postId] = $best;
+        }
+
+        return $next;
+    }
+
+    /**
+     * D-197 — the rotation's reference date as the manager reads it: the stored anchor when it
+     * is a day of the post (a date chosen in the form), otherwise — a historical technical
+     * anchor such as the Monday 2024-01-01 of the old presets — the next occurrence, which is in
+     * the same phase. Saving that date back keeps the stored anchor (keepPhase()). Null for a
+     * rule that is not an alternation.
+     */
+    public function referenceDate(SurgeonSchedulePost $post): ?string
+    {
+        return $this->referenceDateOf($post->getRecurrence(), $post->getStartDate(), $post->getEndDate(), $post);
+    }
+
+    /**
+     * For a technical anchor, the next occurrence of the rotation that is actually planned: an
+     * occurrence cancelled or moved by an exception is skipped (a moved date may fall on another
+     * day, outside the rotation's phase).
+     */
+    private function referenceDateOf(RecurrenceRule $rule, \DateTimeImmutable $startDate, ?\DateTimeImmutable $endDate, ?SurgeonSchedulePost $post = null): ?string
+    {
+        if ($rule->effectiveWeekPattern() !== RecurrenceWeekPattern::ALTERNATING) {
+            return null;
+        }
+        $anchor = RecurrenceWeekPatternClassifier::effectiveAnchor($rule);
+        if (in_array((int) $anchor->format('N'), $rule->getWeekdays(), true)) {
+            return $anchor->format('Y-m-d');
+        }
+        $expander = new RecurrenceExpander();
+        $dates = $expander->nextOccurrences($rule, $startDate, $endDate, self::today(), self::PREVIEW_COUNT)
+            ?: $expander->nextOccurrences($rule, $startDate, $endDate, $startDate, self::PREVIEW_COUNT);
+        $exceptions = $post !== null ? $this->exceptionsOn($post, $dates) : [];
+        foreach ($dates as $date) {
+            if (!isset($exceptions[$date->format('Y-m-d')])) {
+                return $date->format('Y-m-d');
+            }
+        }
+
+        return isset($dates[0]) ? $dates[0]->format('Y-m-d') : null;
+    }
+
+    /**
+     * D-197 — editing a post never re-phases its rotation by accident: an alternation saved
+     * with a reference date in the SAME phase as the rule it replaces (the date shown by the
+     * form, a historical Monday anchor, any date of the same rotation) keeps the anchor the
+     * engine applies today — the historical technical anchor included. Only a date in another
+     * phase changes the rotation: an explicit decision of the manager, checked like a new one.
+     */
+    private function keepPhase(RecurrenceRule $rule, RecurrenceRule $current, bool $checkReferenceDate): RecurrenceRule
+    {
+        if ($rule->effectiveWeekPattern() !== RecurrenceWeekPattern::ALTERNATING) {
+            return $rule;
+        }
+        $interval = $rule->getInterval();
+        $anchor   = RecurrenceWeekPatternClassifier::effectiveAnchor($current);
+        if ($current->effectiveWeekPattern() === RecurrenceWeekPattern::ALTERNATING
+            && RecurrenceWeekPatternClassifier::effectiveInterval($current) === $interval
+            && RecurrenceExpander::sameAlternationPhase($rule->getAnchorDate(), $anchor, $interval)) {
+            $kept = clone $rule;
+            $kept->setAnchorDate($anchor);
+
+            return $kept;
+        }
+        if ($checkReferenceDate) {
+            $this->assertReferenceDate($rule);
+        }
+
+        return $rule;
+    }
+
+    /**
+     * The reference date is checked when the client asks explicitly for an alternation (the
+     * D-197 form always does). A payload without a pattern — a client older than D-195, whose
+     * historical presets carry the Monday anchor 2024-01-01 / 2024-01-08 — stays accepted as the
+     * continuous alternation it always was (D-197, compatibility).
+     */
+    private static function explicitPattern(array $recurrence): bool
+    {
+        return ($recurrence['weekPattern'] ?? null) !== null;
+    }
+
+    /**
+     * D-197 — the reference date of an alternation is a date on which the post is actually
+     * scheduled: one of its days (the rotation is counted from that date, independently of the
+     * validity start date, which may come before or after it). Checked for an explicit
+     * ALTERNATING request (explicitPattern()).
+     */
+    private function assertReferenceDate(RecurrenceRule $rule): void
+    {
+        if ($rule->effectiveWeekPattern() !== RecurrenceWeekPattern::ALTERNATING) {
+            return;
+        }
+        $anchor = $rule->getAnchorDate();
+        if (!in_array((int) $anchor->format('N'), $rule->getWeekdays(), true)) {
+            $days = array_map(static fn (int $d) => self::WEEKDAY_NAMES[$d] ?? (string) $d, $rule->getWeekdays());
+            throw new BadRequestHttpException(sprintf(
+                'La date de référence de la rotation (%s %s) doit être un jour où le poste est prévu (%s).',
+                self::WEEKDAY_NAMES[(int) $anchor->format('N')], $anchor->format('d/m/Y'), implode(', ', $days),
+            ));
+        }
+    }
+
+    /**
+     * @param \DateTimeImmutable[] $dates
+     * @return array<string, array{type: string, movedTo: ?string}>
+     */
+    private function exceptionsOn(SurgeonSchedulePost $post, array $dates): array
+    {
+        if ($dates === [] || $post->getId() === null) {
+            return [];
+        }
+        $wanted = array_fill_keys(array_map(static fn (\DateTimeImmutable $d) => $d->format('Y-m-d'), $dates), true);
+        /** @var PlanningOccurrenceException[] $rows */
+        $rows = $this->em->createQueryBuilder()
+            ->select('e')->from(PlanningOccurrenceException::class, 'e')
+            ->where('e.post = :post')->andWhere('e.occurrenceDate BETWEEN :from AND :to')
+            ->setParameter('post', $post)
+            ->setParameter('from', $dates[0], 'date_immutable')
+            ->setParameter('to', $dates[count($dates) - 1], 'date_immutable')
+            ->getQuery()->getResult();
+        $out = [];
+        foreach ($rows as $row) {
+            if (isset($wanted[$row->getOccurrenceDate()->format('Y-m-d')])
+                && in_array($row->getType(), [OccurrenceExceptionType::CANCELLED, OccurrenceExceptionType::MOVED], true)) {
+                $out[$row->getOccurrenceDate()->format('Y-m-d')] = [
+                    'type'    => $row->getType()->value,
+                    'movedTo' => $row->getOverrideDate()?->format('Y-m-d'),
+                ];
+            }
+        }
+
+        return $out;
+    }
+
+    /** Today in the business time zone, as a date-only value like the posts' dates. */
+    private static function today(): \DateTimeImmutable
+    {
+        return new \DateTimeImmutable(Clock::get()->now()->setTimezone(new \DateTimeZone(BusinessDateTimeImmutableType::BUSINESS_TIMEZONE))->format('Y-m-d'));
     }
 
     // ── Validation ────────────────────────────────────────────────────────────
@@ -279,11 +540,16 @@ class SurgeonSchedulePostService
             throw new BadRequestHttpException("recurrence.weekPattern ne s'applique qu'à une récurrence WEEKLY.");
         }
 
-        $anchorDate = $data['anchorDate'] ?? null;
-        if ($weekPattern?->isIsoParity() && !$anchorDate instanceof \DateTimeImmutable) {
-            // D-195 — the anchor is irrelevant to an ISO parity rule (stored canonically below).
-            $anchorDate = new \DateTimeImmutable(RecurrenceWeekPatternClassifier::COMPAT_ODD_ANCHOR);
+        if ($weekPattern?->isIsoParity()) {
+            // D-197 (BL-123) — cancels B00-1 of D-195: the ISO parity is never written again.
+            throw new BadRequestHttpException(
+                'Les semaines paires / impaires ISO ne sont plus proposées (D-197) : elles inversaient '
+                . 'les rotations après une année de 53 semaines. Choisissez « une semaine sur deux » '
+                . '(ALTERNATING) avec une date de référence.'
+            );
         }
+
+        $anchorDate = $data['anchorDate'] ?? null;
         if (!$anchorDate instanceof \DateTimeImmutable) {
             throw new BadRequestHttpException('recurrence.anchorDate est requis et doit être une date valide.');
         }
@@ -315,24 +581,20 @@ class SurgeonSchedulePostService
     }
 
     /**
-     * D-195 — every WEEKLY rule written from now on carries an explicit pattern.
+     * D-195 / D-197 — every WEEKLY rule written carries an explicit pattern: EVERY_WEEK or
+     * ALTERNATING (ISO parities are refused upstream).
      *
-     * Without one (a client predating D-195, e.g. a cached PWA), the historical presets are
-     * read with their validated business meaning (B00-1: anchor 2024-01-01 / 2024-01-08 with
-     * interval 2 = ISO odd / even weeks); otherwise interval 1 = every week, interval ≥ 2 =
-     * strict alternation from the given anchor. ISO rules are stored canonically
-     * (RecurrenceWeekPatternClassifier: interval 2 + rollback-compatible anchor).
+     * Without one (a client predating D-195, e.g. a cached PWA): interval 1 = every week,
+     * interval ≥ 2 = continuous alternation from the given anchor — exactly what the engine
+     * computes for it. D-197 cancels B00-1: the historical presets (anchor 2024-01-01 /
+     * 2024-01-08) are NEVER re-read as an ISO parity.
      */
     private function applyWeekPattern(RecurrenceRule $rule, ?RecurrenceWeekPattern $pattern): void
     {
-        $classifier = new RecurrenceWeekPatternClassifier();
-        $pattern ??= $classifier->legacyPresetPattern($rule)
-            ?? ($rule->getInterval() <= 1 ? RecurrenceWeekPattern::EVERY_WEEK : RecurrenceWeekPattern::ALTERNATING);
+        $pattern ??= $rule->getInterval() <= 1 ? RecurrenceWeekPattern::EVERY_WEEK : RecurrenceWeekPattern::ALTERNATING;
 
         if ($pattern->isIsoParity()) {
-            $classifier->applyIso($rule, $pattern);
-
-            return;
+            throw new \LogicException('ISO parities are refused before applyWeekPattern() (D-197).');
         }
         if ($pattern === RecurrenceWeekPattern::EVERY_WEEK && $rule->getInterval() !== 1) {
             throw new BadRequestHttpException('recurrence.interval doit valoir 1 pour une récurrence chaque semaine.');

@@ -5,9 +5,10 @@ namespace App\Tests\Architecture;
 use PHPUnit\Framework\TestCase;
 
 /**
- * D-195 — one recurrence engine. The week-phase alternation and the ISO week parity of a
- * recurrence are computed only by RecurrenceExpander; the historical presets and the canonical
- * ISO storage are known only by RecurrenceWeekPatternClassifier.
+ * D-195 — one recurrence engine: the week-phase alternation of a recurrence is computed only by
+ * RecurrenceExpander; the historical presets are known only by RecurrenceWeekPatternClassifier.
+ * D-197 (BL-123) — the ISO week number is never used to compute a recurrence, anywhere (it
+ * inverted the rotations after the 53-week ISO year 2026).
  */
 final class SingleRecurrenceEngineTest extends TestCase
 {
@@ -23,19 +24,19 @@ final class SingleRecurrenceEngineTest extends TestCase
         }
     }
 
-    public function test_week_phase_and_iso_parity_live_only_in_the_expander(): void
+    public function test_week_phase_lives_only_in_the_expander_and_iso_week_numbers_nowhere(): void
     {
         $offenders = [];
         foreach ($this->sources() as $file => $code) {
+            // D-197 — no ISO week number (parity) anywhere, the expander included.
+            if (preg_match("/->format\(\s*['\"]W['\"]\s*\)/", $code)) {
+                $offenders[] = $file . ' (ISO week number)';
+            }
             if ($file === 'src/Service/RecurrenceExpander.php') {
                 continue;
             }
             if (preg_match('/function\s+(weekPhaseMatches|isOccurrenceActive)\s*\(/', $code) && $file !== 'src/Service/PlanningGeneratorServiceV2.php') {
                 $offenders[] = $file . ' (recurrence helper)';
-            }
-            // ISO week number of a date (parity) — the expander's job.
-            if (preg_match("/->format\(\s*['\"]W['\"]\s*\)/", $code)) {
-                $offenders[] = $file . ' (ISO week number)';
             }
         }
         self::assertSame([], $offenders, 'Recurrence math belongs to RecurrenceExpander only.');
