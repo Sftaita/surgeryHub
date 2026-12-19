@@ -288,4 +288,43 @@ final class RecurrenceExpanderTest extends TestCase
     {
         self::assertFalse($this->x->occursOn(self::even([2]), new \DateTimeImmutable('2020-01-01'), null, new \DateTimeImmutable('2027-01-04')));
     }
+
+    // ── D-197 — aperçu des prochaines occurrences (formulaire des postes) ──
+
+    /** @return string[] */
+    private function next(RecurrenceRule $rule, string $from, int $count = 6, string $start = '2000-01-01', ?string $end = null): array
+    {
+        return array_map(static fn (\DateTimeImmutable $d) => $d->format('Y-m-d'), $this->x->nextOccurrences(
+            $rule, new \DateTimeImmutable($start), $end !== null ? new \DateTimeImmutable($end) : null, new \DateTimeImmutable($from), $count,
+        ));
+    }
+
+    public function test_next_six_occurrences_of_the_specification_example(): void
+    {
+        // Friday, every other week, reference date Friday 15 January 2027 (spec D-197 §3).
+        $rule = self::weekly([5], RecurrenceWeekPattern::ALTERNATING, 2, '2027-01-15');
+        self::assertSame(['2027-01-15', '2027-01-29', '2027-02-12', '2027-02-26', '2027-03-12', '2027-03-26'], $this->next($rule, '2027-01-15'));
+        // Same rotation seen from 18 December 2026: no reset at the year change.
+        self::assertSame(['2026-12-18', '2027-01-01', '2027-01-15', '2027-01-29', '2027-02-12', '2027-02-26'], $this->next($rule, '2026-12-18'));
+        // Reference date in the past, validity starting later: the phase of the reference date, from the start date.
+        self::assertSame(['2027-01-15', '2027-01-29'], $this->next(self::weekly([5], RecurrenceWeekPattern::ALTERNATING, 2, '2026-01-02'), '2026-12-01', 2, '2027-01-04'));
+    }
+
+    public function test_next_occurrences_across_december_2032_january_2033_and_bounded_by_the_end_date(): void
+    {
+        $rule = self::weekly([3], RecurrenceWeekPattern::ALTERNATING, 2, '2032-12-15');
+        self::assertSame(['2032-12-15', '2032-12-29', '2033-01-12', '2033-01-26'], $this->next($rule, '2032-12-14', 4));
+        self::assertSame(['2032-12-15', '2032-12-29'], $this->next($rule, '2032-12-14', 6, '2000-01-01', '2033-01-11'));
+        self::assertSame([], $this->next($rule, '2033-02-01', 6, '2000-01-01', '2033-01-11'), 'ended validity: nothing left');
+        self::assertSame(['2032-12-15', '2032-12-22', '2032-12-29'], $this->next(self::weekly([3], RecurrenceWeekPattern::EVERY_WEEK), '2032-12-15', 3));
+    }
+
+    public function test_same_alternation_phase_ignores_the_weekday_and_the_iso_week_number(): void
+    {
+        // The historical Monday anchor 2024-01-01 and Friday 15 January 2027 are the same rotation.
+        self::assertTrue(RecurrenceExpander::sameAlternationPhase(new \DateTimeImmutable('2024-01-01'), new \DateTimeImmutable('2027-01-15'), 2));
+        self::assertTrue(RecurrenceExpander::sameAlternationPhase(new \DateTimeImmutable('2026-12-18'), new \DateTimeImmutable('2027-01-15'), 2));
+        self::assertFalse(RecurrenceExpander::sameAlternationPhase(new \DateTimeImmutable('2024-01-08'), new \DateTimeImmutable('2027-01-15'), 2));
+        self::assertFalse(RecurrenceExpander::sameAlternationPhase(new \DateTimeImmutable('2027-01-08'), new \DateTimeImmutable('2027-01-15'), 2));
+    }
 }

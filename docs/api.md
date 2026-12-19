@@ -5101,7 +5101,7 @@ Retourne la liste de tous les sites (hôpitaux).
 |---|---|
 | Groupes de sites | `GET/POST /api/planning/site-groups`, `GET/PATCH/DELETE /api/planning/site-groups/{id}`, `POST /api/planning/site-groups/{id}/sites`, `DELETE /api/planning/site-groups/{id}/sites/{siteId}` |
 | Périodes horaires par site | `GET/POST /api/planning/shift-periods`, `PATCH/DELETE /api/planning/shift-periods/{id}` — `DELETE` désactive (`active=false`), ne supprime jamais |
-| Postes chirurgien | `GET/POST /api/planning/surgeon-posts`, `GET/PATCH/DELETE /api/planning/surgeon-posts/{id}` — `DELETE` désactive, ne supprime jamais |
+| Postes chirurgien | `GET/POST /api/planning/surgeon-posts`, `GET/PATCH/DELETE /api/planning/surgeon-posts/{id}` — `DELETE` désactive, ne supprime jamais ; `POST /api/planning/surgeon-posts/recurrence-preview` — aperçu des six prochaines occurrences (D-197) |
 | Exceptions d'occurrence | `GET/POST /api/planning/surgeon-posts/{postId}/exceptions`, `PATCH/DELETE /api/planning/exceptions/{id}` — `DELETE` ici est une vraie suppression (métadonnée de planification pure, pas de donnée historique/auditée) |
 
 **D-103 (Lot 3) — `source`/`sourceAbsenceId` sur chaque exception.** `source` :
@@ -5116,8 +5116,13 @@ créer/modifier une exception avec `source = SURGEON_ABSENCE`.
 ```json
 { "frequency": "WEEKLY", "interval": 2, "weekdays": [4], "anchorDate": "2024-01-01", "monthWeeks": [],
   "weekPattern": "ALTERNATING", "effectiveWeekPattern": "ALTERNATING",
-  "effectiveAnchorDate": "2024-01-01", "effectiveInterval": 2 }
+  "effectiveAnchorDate": "2024-01-01", "effectiveInterval": 2, "referenceDate": "2026-12-24" }
 ```
+
+Le poste porte aussi `nextOccurrence` (`YYYY-MM-DD` ou `null`) : prochaine occurrence **effective**
+à partir d'aujourd'hui (heure de Bruxelles), dans la validité, calculée par `RecurrenceExpander`,
+exceptions appliquées (une date annulée est sautée, une date déplacée compte à sa nouvelle date) ;
+la liste lit les exceptions de tous les postes en une requête (D-197, Décision 6).
 
 > *Errata (D-195, 2026-12-07)* : le champ `monthlyNthWeekday` n'existe plus depuis
 > `Version20260623120000` ; le mensuel utilise `weekdays` + `monthWeeks` (1-5).
@@ -5138,12 +5143,37 @@ créer/modifier une exception avec `source = SURGEON_ABSENCE`.
 - Lecture : `weekPattern` = valeur stockée (`null` = poste non classé, alternance depuis
   l'ancre) ; `effectiveWeekPattern` = comportement appliqué (`null` pour `MONTHLY`, jamais ISO) ;
   `effectiveAnchorDate` / `effectiveInterval` = ancre et intervalle réellement appliqués (pour une
-  ligne ISO héritée : ceux du preset historique). Un client qui modifie une alternance renvoie
-  `effectiveAnchorDate` pour ne jamais la re-phaser.
+  ligne ISO héritée : ceux du preset historique). `referenceDate` (D-197, Décision 6) = date de
+  référence de la rotation telle que le manager la lit : l'ancre si elle tombe un jour du poste,
+  sinon la prochaine occurrence prévue (même phase, hors date annulée ou déplacée par une
+  exception) ; `null` si ce n'est pas une alternance.
+- **D-197, Décision 6 — date de référence.** `ALTERNATING` explicite : `anchorDate` est la « Date
+  de référence de la rotation », indépendante de `startDate` (antérieure ou postérieure) ; elle
+  doit tomber un des `weekdays` (sinon `400` : « La date de référence de la rotation (jeudi
+  14/01/2027) doit être un jour où le poste est prévu (vendredi). »). En `PATCH`, une date dans
+  la **même phase** que la règle actuelle conserve l'ancre appliquée (l'ancre historique d'un
+  poste restauré comprise) : renvoyer `referenceDate` ne re-phase jamais. Une autre phase change
+  la rotation du poste seulement ; aucune mission publiée n'est lue ni modifiée.
 - Restauration explicite des lignes héritées : commande `app:recurrence:restore-alternation`
   (D-197), jamais automatique ; `app:recurrence:classify-week-pattern` (D-195) est supprimée.
 
 `weekdays` est requis et non vide pour `WEEKLY` comme pour `MONTHLY`.
+
+**`POST /api/planning/surgeon-posts/recurrence-preview`** (D-197, Décision 6 — `PLANNING_MANAGE`,
+n'écrit rien) : aperçu du formulaire des postes.
+
+```json
+{ "recurrence": { "frequency": "WEEKLY", "interval": 2, "weekdays": [5], "anchorDate": "2027-01-15",
+                  "monthWeeks": [], "weekPattern": "ALTERNATING" },
+  "startDate": "2027-01-15", "endDate": null, "postId": 12 }
+```
+
+`200` : `occurrences` (six au plus : `date`, `exception` `CANCELLED` / `MOVED` / `null`, `movedTo`)
+à partir d'aujourd'hui (heure de Bruxelles) dans la validité ; `referenceDate` ; `phaseChanged`
+(`postId` donné et alternance : `true` si la date de référence change la phase de la rotation,
+`false` sinon ; `null` autrement). La règle est construite et contrôlée exactement comme à
+l'enregistrement (mêmes `400`, même conservation de phase). `postId` (facultatif) : poste
+modifié (`404` s'il n'existe pas).
 
 #### Alertes (Batch 3–5)
 

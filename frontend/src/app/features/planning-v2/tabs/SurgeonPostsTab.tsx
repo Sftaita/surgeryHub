@@ -18,6 +18,7 @@ import {
   deactivateSurgeonPost, reactivateSurgeonPost, extractErrorV2,
 } from "../api/planningV2.api";
 import type { SurgeonSchedulePostV2, SurgeonPostInput } from "../api/planningV2.types";
+import { formatLongDate, summarizeRecurrence } from "../api/planningV2.types";
 import { useToast } from "../../../ui/toast/useToast";
 import { PostCard } from "../components/PostCard";
 import { PostFormDialog } from "../components/PostFormDialog";
@@ -397,8 +398,14 @@ function PostRow({
       <Box sx={{ width: 150, flex: "none", fontSize: 12.5, color: planningV2Colors.textStrong }}>
         <Typography component="span" sx={{ fontWeight: 600, fontSize: 12.5 }}>{PERIOD_LABELS[post.period]}</Typography>
       </Box>
+      {/* D-197 — explicit rotation wording and the next occurrence computed by the server. */}
       <Typography sx={{ flex: 1, fontSize: 12.5, color: planningV2Colors.textBody, minWidth: 0 }} noWrap>
-        {post.recurrence.weekdays.length > 0 ? post.recurrence.weekdays.length + " j/sem" : "—"}
+        {summarizeRecurrence(post.recurrence)}
+        {post.active && post.nextOccurrence && (
+          <Typography component="span" sx={{ fontSize: 12, color: planningV2Colors.textSecondary }}>
+            {` · prochaine : ${formatLongDate(post.nextOccurrence)}`}
+          </Typography>
+        )}
       </Typography>
       <Stack direction="row" alignItems="center" spacing={0.75} sx={{ width: 150, flex: "none" }}>
         {post.instrumentist ? (
