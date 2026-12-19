@@ -1,21 +1,24 @@
 import * as React from "react";
 import {
-  Alert, Box, Button, Dialog, IconButton, Stack, ToggleButton, ToggleButtonGroup, Typography,
+  Alert, Box, Button, CircularProgress, Dialog, IconButton, Stack, ToggleButton, ToggleButtonGroup, Typography,
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
 import CalendarTodayOutlinedIcon from "@mui/icons-material/CalendarTodayOutlined";
 import RepeatOutlinedIcon from "@mui/icons-material/RepeatOutlined";
+import EventRepeatOutlinedIcon from "@mui/icons-material/EventRepeatOutlined";
 import PersonOutlineOutlinedIcon from "@mui/icons-material/PersonOutlineOutlined";
 import PlaceOutlinedIcon from "@mui/icons-material/PlaceOutlined";
 import { useQuery } from "@tanstack/react-query";
 
-import type { SurgeonSchedulePostV2, SurgeonPostInput, MissionType, ShiftPeriod } from "../api/planningV2.types";
+import type { SurgeonSchedulePostV2, SurgeonPostInput, MissionType, ShiftPeriod, RecurrencePreviewInput, RecurrencePreviewV2 } from "../api/planningV2.types";
 import type { Site } from "../../sites/api/sites.api";
-import { getShiftPeriods } from "../api/planningV2.api";
+import { extractErrorV2, getShiftPeriods, previewSurgeonPostRecurrence } from "../api/planningV2.api";
+import { formatLongDate, formatLongDateWithDay } from "../api/planningV2.types";
+import { useDebouncedValue } from "../../../ui/hooks/useDebouncedValue";
 import { fetchIncompatibilitiesOf } from "../../incompatibilities/api/incompatibilities.api";
 import { SearchableSelect, type SearchableOption } from "./SearchableSelect";
 import {
-  RECURRENCE_PRESET_OPTIONS, LAUNCH_RECURRENCE_PRESET_OPTIONS, presetIsMonthly, presetToRecurrence, recurrenceToPreset, alternationAnchorToKeep,
+  RECURRENCE_PRESET_OPTIONS, LAUNCH_RECURRENCE_PRESET_OPTIONS, presetIsMonthly, presetToRecurrence, recurrenceToPreset, referenceDateForEdit,
   type RecurrencePresetKey,
 } from "../api/recurrencePresets";
 import { planningV2Colors, planningV2Radii, planningV2Shadows } from "../theme/tokens";
@@ -75,6 +78,8 @@ export function PostFormDialog({
   const [preset, setPreset] = React.useState<RecurrencePresetKey>("WEEKLY");
   const [weekdays, setWeekdays] = React.useState<number[]>([1]);
   const [monthWeeks, setMonthWeeks] = React.useState<number[]>([1]);
+  /** D-197 — « Date de référence de la rotation » (une semaine sur deux), distinct from the start date. */
+  const [referenceDate, setReferenceDate] = React.useState("");
 
   React.useEffect(() => {
     if (!open) return;
@@ -89,6 +94,7 @@ export function PostFormDialog({
       setPreset(recurrenceToPreset(editingPost.recurrence));
       setWeekdays(editingPost.recurrence.weekdays.length ? editingPost.recurrence.weekdays : [1]);
       setMonthWeeks(editingPost.recurrence.monthWeeks.length ? editingPost.recurrence.monthWeeks : [1]);
+      setReferenceDate(referenceDateForEdit(editingPost.recurrence));
     } else {
       setSurgeonId(preselectedSurgeonId ?? null);
       setSiteId(null);
@@ -100,6 +106,7 @@ export function PostFormDialog({
       setPreset("WEEKLY");
       setWeekdays([1]);
       setMonthWeeks([1]);
+      setReferenceDate("");
     }
   }, [open, editingPost, preselectedSurgeonId]);
 
@@ -143,8 +150,40 @@ export function PostFormDialog({
   }, [instrumentists, surgeonId, incompatibilitiesQuery.data]);
 
   const monthly = presetIsMonthly(preset);
-  const canSubmit = surgeonId !== null && siteId !== null && startDate !== ""
-    && weekdays.length > 0 && (!monthly || monthWeeks.length > 0) && availablePeriods.length > 0;
+  const alternating = preset === "EVERY_OTHER_WEEK";
+  const recurrenceComplete = startDate !== "" && weekdays.length > 0 && (!monthly || monthWeeks.length > 0)
+    && (!alternating || referenceDate !== "");
+
+  /**
+   * D-197 — the recurrence sent to the server: always an explicit pattern; an alternation is
+   * counted from its reference date. Editing a post, the server keeps the stored (historical)
+   * anchor as long as the reference date stays in the same phase, so saving never re-phases it.
+   */
+  const recurrence = presetToRecurrence(preset, weekdays, startDate, monthWeeks, alternating ? referenceDate : undefined);
+
+  // D-197 — preview of the next six occurrences, computed by the server engine (never on the
+  // client), refreshed on every change of the configuration.
+  // Debounced by value (a JSON key), never by object identity: a new object each render would
+  // re-arm the debounce on every render.
+  const previewKey = useDebouncedValue(
+    recurrenceComplete ? JSON.stringify({ recurrence, startDate, endDate: endDate || null, postId: editingPost?.id }) : null,
+    250,
+  );
+  const previewInput = React.useMemo(
+    () => (previewKey !== null ? (JSON.parse(previewKey) as RecurrencePreviewInput) : null),
+    [previewKey],
+  );
+  const previewQuery = useQuery({
+    queryKey: ["planning-v2", "recurrence-preview", previewInput],
+    queryFn: () => previewSurgeonPostRecurrence(previewInput!),
+    enabled: open && previewInput !== null,
+    retry: false,
+    staleTime: 0,
+  });
+  const previewBlocked = recurrenceComplete && previewQuery.isError;
+
+  const canSubmit = surgeonId !== null && siteId !== null && recurrenceComplete && !previewBlocked
+    && availablePeriods.length > 0;
 
   const surgeonName = surgeons.find((s) => s.id === surgeonId)?.label ?? "";
   const siteName = sites.find((s) => s.id === siteId)?.name ?? "";
@@ -154,15 +193,6 @@ export function PostFormDialog({
   const formSummary = surgeonId && siteId
     ? `${surgeonName} · ${siteName} · ${periodLabel} · ${presetLabel.toLowerCase()}`
     : "Complétez le formulaire pour voir le résumé.";
-
-  /**
-   * D-197 — the recurrence sent to the server: always an explicit pattern. An existing
-   * alternation (a legacy D-195 ISO row included) keeps the reference date the server applies
-   * (effectiveAnchorDate), so saving a post never re-phases its rotation.
-   */
-  function recurrencePayload() {
-    return presetToRecurrence(preset, weekdays, startDate, monthWeeks, alternationAnchorToKeep(editingPost?.recurrence));
-  }
 
   function handleSubmit() {
     if (!canSubmit) return;
@@ -174,7 +204,7 @@ export function PostFormDialog({
       instrumentistId: instrumentistId ?? null,
       startDate,
       endDate: endDate || null,
-      recurrence: recurrencePayload(),
+      recurrence,
     });
   }
 
@@ -292,6 +322,25 @@ export function PostFormDialog({
           </Box>
         )}
 
+        {alternating && (
+          <Box>
+            <Typography sx={{ fontSize: 12, fontWeight: 700, color: planningV2Colors.textBody, mb: 1 }}>
+              Date de référence de la rotation <Typography component="span" sx={{ color: "#C0392B", fontWeight: 700 }}>*</Typography>
+            </Typography>
+            <Box sx={{ maxWidth: 260 }}>
+              <DateField
+                icon={<EventRepeatOutlinedIcon sx={{ fontSize: 15, color: planningV2Colors.textSecondary }} />}
+                value={referenceDate}
+                onChange={setReferenceDate}
+                ariaLabel="Date de référence de la rotation"
+              />
+            </Box>
+            <Typography sx={{ fontSize: 12, color: planningV2Colors.textSecondary, mt: 0.75, lineHeight: 1.45 }}>
+              Sélectionnez une date à laquelle ce poste est effectivement prévu. Le poste se répétera ensuite toutes les deux semaines, indépendamment du changement d'année.
+            </Typography>
+          </Box>
+        )}
+
         <Stack direction="row" spacing={2}>
           <Box sx={{ flex: 1 }}>
             <Typography sx={{ fontSize: 12, fontWeight: 700, color: planningV2Colors.textBody, mb: 1 }}>Date de début</Typography>
@@ -304,6 +353,14 @@ export function PostFormDialog({
             <DateField icon={<CalendarTodayOutlinedIcon sx={{ fontSize: 15, color: planningV2Colors.textSecondary }} />} value={endDate} onChange={setEndDate} placeholder="Sans fin" />
           </Box>
         </Stack>
+
+        <OccurrencePreview
+          complete={recurrenceComplete}
+          alternating={alternating}
+          loading={previewQuery.isFetching}
+          error={previewQuery.isError ? extractErrorV2(previewQuery.error) : null}
+          data={previewQuery.isError ? undefined : previewQuery.data}
+        />
 
         <SearchableSelect
           label="Instrumentiste"
@@ -341,7 +398,52 @@ export function PostFormDialog({
   );
 }
 
-function DateField({ icon, value, onChange }: { icon: React.ReactNode; value: string; onChange: (v: string) => void; placeholder?: string }) {
+/**
+ * D-197 — « Prochaines occurrences »: what the server engine computes for the configuration being
+ * edited (six dates from today, inside the validity), exceptions of an existing post marked.
+ */
+function OccurrencePreview({ complete, alternating, loading, error, data }: {
+  complete: boolean;
+  alternating: boolean;
+  loading: boolean;
+  error: string | null;
+  data: RecurrencePreviewV2 | undefined;
+}) {
+  return (
+    <Box sx={{ border: `1px solid ${planningV2Colors.cardBorder}`, borderRadius: planningV2Radii.button, bgcolor: "#F8FAFC", px: 1.75, py: 1.5 }}>
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+        <Typography sx={{ fontSize: 12, fontWeight: 700, color: planningV2Colors.textBody }}>Prochaines occurrences</Typography>
+        {loading && <CircularProgress size={12} thickness={5} />}
+      </Stack>
+      {!complete ? (
+        <Typography sx={{ fontSize: 12.5, color: planningV2Colors.textSecondary }}>
+          {alternating ? "Choisissez la date de référence de la rotation pour voir les prochaines occurrences." : "Complétez la récurrence pour voir les prochaines occurrences."}
+        </Typography>
+      ) : error ? (
+        <Alert severity="warning" sx={{ fontSize: 12.5, py: 0 }}>{error}</Alert>
+      ) : data && data.occurrences.length === 0 ? (
+        <Typography sx={{ fontSize: 12.5, color: planningV2Colors.textSecondary }}>Aucune occurrence à venir dans la période de validité du poste.</Typography>
+      ) : data ? (
+        <Stack spacing={0.5} component="ol" sx={{ m: 0, pl: 2.25 }}>
+          {data.occurrences.map((o) => (
+            <Typography key={o.date} component="li" sx={{ fontSize: 13, fontWeight: 600, color: o.exception ? planningV2Colors.textSecondary : planningV2Colors.textTitle, fontVariantNumeric: "tabular-nums" }}>
+              <Box component="span" sx={{ textDecoration: o.exception === "CANCELLED" ? "line-through" : "none" }}>{formatLongDateWithDay(o.date)}</Box>
+              {o.exception === "CANCELLED" && <Box component="span" sx={{ fontWeight: 500 }}> — annulée (exception)</Box>}
+              {o.exception === "MOVED" && <Box component="span" sx={{ fontWeight: 500 }}> — déplacée{o.movedTo ? ` au ${formatLongDate(o.movedTo)}` : ""} (exception)</Box>}
+            </Typography>
+          ))}
+        </Stack>
+      ) : null}
+      {data?.phaseChanged && !error && (
+        <Alert severity="info" sx={{ fontSize: 12.5, mt: 1.25 }}>
+          Cette date de référence change la rotation du poste. Les missions déjà publiées ne sont pas modifiées : la nouvelle rotation s'appliquera aux prochains plannings générés.
+        </Alert>
+      )}
+    </Box>
+  );
+}
+
+function DateField({ icon, value, onChange, ariaLabel }: { icon: React.ReactNode; value: string; onChange: (v: string) => void; placeholder?: string; ariaLabel?: string }) {
   return (
     <Box
       sx={{
@@ -353,6 +455,7 @@ function DateField({ icon, value, onChange }: { icon: React.ReactNode; value: st
       <Box
         component="input"
         type="date"
+        aria-label={ariaLabel}
         value={value}
         onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
         sx={{

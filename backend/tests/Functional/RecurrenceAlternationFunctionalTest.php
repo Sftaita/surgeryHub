@@ -2,6 +2,7 @@
 
 namespace App\Tests\Functional;
 
+use App\Entity\Absence;
 use App\Entity\Hospital;
 use App\Entity\Mission;
 use App\Entity\MissionAssignment;
@@ -25,6 +26,7 @@ use PHPUnit\Framework\Attributes\WithoutErrorHandler;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
@@ -38,6 +40,8 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
  */
 final class RecurrenceAlternationFunctionalTest extends WebTestCase
 {
+    use ClockSensitiveTrait;
+
     private const PASSWORD = 'D197Alternation!2026';
 
     private EntityManagerInterface $em;
@@ -45,7 +49,7 @@ final class RecurrenceAlternationFunctionalTest extends WebTestCase
     private string $token;
     private User $manager;
     /** @var array<string, list<int>> */
-    private array $created = ['missions' => [], 'versions' => [], 'exceptions' => [], 'posts' => [], 'shift' => [], 'users' => [], 'sites' => []];
+    private array $created = ['missions' => [], 'versions' => [], 'exceptions' => [], 'posts' => [], 'shift' => [], 'users' => [], 'sites' => [], 'absences' => []];
 
     protected function setUp(): void
     {
@@ -87,6 +91,9 @@ final class RecurrenceAlternationFunctionalTest extends WebTestCase
             }
             foreach ($this->created['shift'] as $id) {
                 $conn->executeStatement('DELETE FROM shift_period_config WHERE id = ?', [$id]);
+            }
+            foreach ($this->created['absences'] as $id) {
+                $conn->executeStatement('DELETE FROM absence WHERE id = ?', [$id]);
             }
             foreach ($this->created['users'] as $id) {
                 $conn->executeStatement('DELETE FROM planning_version WHERE generated_by_id = ?', [$id]);
@@ -363,6 +370,203 @@ final class RecurrenceAlternationFunctionalTest extends WebTestCase
 
         $after = $this->em->getConnection()->fetchAssociative('SELECT * FROM mission WHERE id = ?', [$m->getId()]);
         self::assertSame($before, $after, 'A published mission is never regenerated nor moved by generation (R-01).');
+    }
+
+    // ── D-197 — date de référence, aperçu, phase conservée (formulaire des postes) ──
+
+    /** @return array<string, mixed> */
+    private function previewOf(array $recurrence, string $startDate, ?int $postId = null, ?string $endDate = null): Response
+    {
+        return $this->request('POST', '/api/planning/surgeon-posts/recurrence-preview', array_filter([
+            'recurrence' => $recurrence, 'startDate' => $startDate, 'endDate' => $endDate, 'postId' => $postId,
+        ], static fn ($v) => $v !== null));
+    }
+
+    private static function fridays(string $reference): array
+    {
+        return ['frequency' => 'WEEKLY', 'interval' => 2, 'weekdays' => [5], 'anchorDate' => $reference, 'weekPattern' => 'ALTERNATING', 'monthWeeks' => []];
+    }
+
+    /** @return array<string, ?string> date => preview status of this post's lines for one month */
+    private function monthLines(Hospital $site, int $postId, int $year, int $month): array
+    {
+        $r = $this->request('POST', '/api/planning/v2/preview', ['siteId' => $site->getId(), 'siteGroupId' => null, 'year' => $year, 'month' => $month]);
+        self::assertSame(200, $r->getStatusCode(), (string) $r->getContent());
+        $out = [];
+        foreach ($this->body($r)['lines'] as $line) {
+            if ($line['postId'] === $postId) {
+                $out[$line['date']] = ($line['status'] ?? null) . ' ' . ($line['startTime'] ?? '') . '-' . ($line['endTime'] ?? '');
+            }
+        }
+        ksort($out);
+
+        return $out;
+    }
+
+    #[WithoutErrorHandler]
+    public function test_post_form_reference_date_and_six_occurrence_preview(): void
+    {
+        self::mockTime('2026-12-18 09:00:00');
+        $surgeon = $this->user('ROLE_SURGEON');
+        $site = $this->site();
+
+        // Specification example: Friday, every other week, reference date 15 January 2027.
+        $r = $this->previewOf(self::fridays('2027-01-15'), '2027-01-15');
+        self::assertSame(200, $r->getStatusCode(), (string) $r->getContent());
+        self::assertSame(['2027-01-15', '2027-01-29', '2027-02-12', '2027-02-26', '2027-03-12', '2027-03-26'], array_column($this->body($r)['occurrences'], 'date'));
+        self::assertSame('2027-01-15', $this->body($r)['referenceDate']);
+        self::assertNull($this->body($r)['phaseChanged']);
+
+        // The reference date must be a day of the post (a Thursday for a Friday post is refused).
+        $r = $this->previewOf(self::fridays('2027-01-14'), '2027-01-01');
+        self::assertSame(400, $r->getStatusCode());
+        self::assertStringContainsString('doit être un jour où le poste est prévu (vendredi)', $this->body($r)['error']['message']);
+        $r = $this->request('POST', '/api/planning/surgeon-posts', ['surgeonId' => $surgeon->getId(), 'siteId' => $site->getId(), 'type' => 'BLOCK', 'period' => 'MATIN', 'startDate' => '2027-01-01', 'recurrence' => self::fridays('2027-01-14')]);
+        self::assertSame(400, $r->getStatusCode());
+
+        // Reference date BEFORE the validity start date: independent parameters, same rotation.
+        $r = $this->request('POST', '/api/planning/surgeon-posts', ['surgeonId' => $surgeon->getId(), 'siteId' => $site->getId(), 'type' => 'BLOCK', 'period' => 'MATIN', 'startDate' => '2027-01-04', 'recurrence' => self::fridays('2026-01-02')]);
+        self::assertSame(201, $r->getStatusCode(), (string) $r->getContent());
+        $post = $this->body($r);
+        $this->created['posts'][] = $post['id'];
+        self::assertSame('2026-01-02', $post['recurrence']['anchorDate']);
+        self::assertSame('2026-01-02', $post['recurrence']['referenceDate']);
+        self::assertSame('2027-01-04', $post['startDate']);
+        self::assertSame('2027-01-15', $post['nextOccurrence'], 'first occurrence of the rotation from the start date');
+        self::assertSame(['2027-01-15', '2027-01-29'], $this->januaryPreviewDates($site, $post['id']));
+        // Several months generated independently, across the summer-time change of 28 March 2027:
+        // same phase, same local hours.
+        self::assertSame(['2027-03-12' => 'COVERED 08:00-13:00', '2027-03-26' => 'COVERED 08:00-13:00'], array_map(static fn ($v) => str_replace(['UNCOVERED', 'OPEN'], 'COVERED', $v), $this->monthLines($site, $post['id'], 2027, 3)));
+        self::assertSame(['2027-04-09', '2027-04-23'], array_keys($this->monthLines($site, $post['id'], 2027, 4)));
+        foreach ($this->monthLines($site, $post['id'], 2027, 4) as $line) {
+            self::assertStringEndsWith('08:00-13:00', $line);
+        }
+    }
+
+    #[WithoutErrorHandler]
+    public function test_editing_keeps_the_historical_anchor_and_a_new_phase_is_explicit_and_never_touches_published_missions(): void
+    {
+        self::mockTime('2026-12-18 09:00:00');
+        $surgeon = $this->user('ROLE_SURGEON');
+        $instr = $this->user('ROLE_INSTRUMENTIST');
+        $site = $this->site();
+        // A post restored by D-197: historical Monday anchor 2024-01-01, Friday.
+        $post = $this->legacyPost($surgeon, $site, 5, 2, '2024-01-01');
+        $this->em->getConnection()->executeStatement("UPDATE surgeon_schedule_post SET recurrence_week_pattern = 'ALTERNATING' WHERE id = ?", [$post->getId()]);
+
+        $shown = $this->body($this->request('GET', '/api/planning/surgeon-posts/' . $post->getId()));
+        self::assertSame('2024-01-01', $shown['recurrence']['anchorDate'], 'technical anchor kept');
+        self::assertSame('2026-12-18', $shown['recurrence']['referenceDate'], 'shown as a real occurrence, same phase');
+        self::assertSame('2026-12-18', $shown['nextOccurrence']);
+        // A cancelled date (exception) is never offered as the reference date: the next planned one is.
+        $e = (new PlanningOccurrenceException())->setPost($this->em->find(SurgeonSchedulePost::class, $post->getId()))->setOccurrenceDate(new \DateTimeImmutable('2026-12-18'))
+            ->setType(OccurrenceExceptionType::CANCELLED)->setCreatedBy($this->em->find(User::class, $this->manager->getId()));
+        $this->em->persist($e);
+        $this->em->flush();
+        $shown = $this->body($this->request('GET', '/api/planning/surgeon-posts/' . $post->getId()));
+        self::assertSame('2027-01-01', $shown['recurrence']['referenceDate']);
+        self::assertSame('2027-01-01', $shown['nextOccurrence']);
+        $this->em->remove($e);
+        $this->em->flush();
+
+        // A published mission of this post (1 January 2027).
+        $v = (new PlanningVersion())->setSite($this->em->find(Hospital::class, $site->getId()))->setPeriodStart(new \DateTimeImmutable('2027-01-01'))
+            ->setPeriodEnd(new \DateTimeImmutable('2027-01-31'))->setVersionNumber(random_int(1000, 999999))
+            ->setStatus(PlanningVersionStatus::ACTIVE)->setGeneratedBy($this->em->find(User::class, $this->manager->getId()));
+        $this->em->persist($v);
+        $m = (new Mission())->setStatus(MissionStatus::ASSIGNED)->setType(MissionType::BLOCK)->setSurgeon($this->em->find(User::class, $surgeon->getId()))
+            ->setInstrumentist($this->em->find(User::class, $instr->getId()))->setSite($this->em->find(Hospital::class, $site->getId()))
+            ->setStartAt(new \DateTimeImmutable('2027-01-01 08:00:00'))->setEndAt(new \DateTimeImmutable('2027-01-01 13:00:00'))
+            ->setCreatedBy($this->em->find(User::class, $this->manager->getId()))->setSchedulePrecision(SchedulePrecision::EXACT)->setPlanningVersion($v);
+        $m->linkToScheduleOccurrence($this->em->find(SurgeonSchedulePost::class, $post->getId()), new \DateTimeImmutable('2027-01-01'));
+        $this->em->persist($m);
+        $this->em->flush();
+        $this->created['versions'][] = $v->getId();
+        $this->created['missions'][] = $m->getId();
+        $before = $this->em->getConnection()->fetchAssociative('SELECT * FROM mission WHERE id = ?', [$m->getId()]);
+
+        // Saving the date shown (same phase): the anchor 2024-01-01 is kept, nothing changes.
+        $r = $this->previewOf(self::fridays('2026-12-18'), '2026-06-01', $post->getId());
+        self::assertFalse($this->body($r)['phaseChanged']);
+        $r = $this->request('PATCH', '/api/planning/surgeon-posts/' . $post->getId(), ['recurrence' => self::fridays('2026-12-18')]);
+        self::assertSame(200, $r->getStatusCode(), (string) $r->getContent());
+        self::assertSame('2024-01-01', $this->body($r)['recurrence']['anchorDate']);
+        self::assertSame(['2027-01-01', '2027-01-15', '2027-01-29'], $this->januaryPreviewDates($site, $post->getId()));
+        // Any other date of the same rotation too (Friday 29 January 2027).
+        $r = $this->request('PATCH', '/api/planning/surgeon-posts/' . $post->getId(), ['recurrence' => self::fridays('2027-01-29')]);
+        self::assertSame('2024-01-01', $this->body($r)['recurrence']['anchorDate']);
+
+        // Another phase: an explicit decision, announced by the preview, applied to the post only.
+        $r = $this->previewOf(self::fridays('2027-01-08'), '2026-06-01', $post->getId());
+        self::assertTrue($this->body($r)['phaseChanged']);
+        self::assertSame(['2026-12-25', '2027-01-08', '2027-01-22'], array_slice(array_column($this->body($r)['occurrences'], 'date'), 0, 3));
+        $r = $this->request('PATCH', '/api/planning/surgeon-posts/' . $post->getId(), ['recurrence' => self::fridays('2027-01-08')]);
+        self::assertSame(200, $r->getStatusCode(), (string) $r->getContent());
+        self::assertSame('2027-01-08', $this->body($r)['recurrence']['anchorDate']);
+        self::assertSame($before, $this->em->getConnection()->fetchAssociative('SELECT * FROM mission WHERE id = ?', [$m->getId()]),
+            'a published mission is never altered by a post edit');
+    }
+
+    #[WithoutErrorHandler]
+    public function test_exceptions_absences_and_deactivation_never_move_the_rotation(): void
+    {
+        self::mockTime('2026-12-18 09:00:00');
+        $surgeon = $this->user('ROLE_SURGEON');
+        $site = $this->site();
+        $r = $this->request('POST', '/api/planning/surgeon-posts', ['surgeonId' => $surgeon->getId(), 'siteId' => $site->getId(), 'type' => 'BLOCK', 'period' => 'MATIN', 'startDate' => '2027-01-15', 'recurrence' => self::fridays('2027-01-15')]);
+        self::assertSame(201, $r->getStatusCode(), (string) $r->getContent());
+        $id = $this->body($r)['id'];
+        $this->created['posts'][] = $id;
+        $expected = ['2027-01-15', '2027-01-29', '2027-02-12', '2027-02-26', '2027-03-12', '2027-03-26'];
+
+        // A cancelled occurrence (exception): shown as such, the following dates do not move.
+        $r = $this->request('POST', "/api/planning/surgeon-posts/{$id}/exceptions", ['occurrenceDate' => '2027-01-29', 'type' => 'CANCELLED']);
+        self::assertContains($r->getStatusCode(), [200, 201], (string) $r->getContent());
+        $preview = $this->body($this->previewOf(self::fridays('2027-01-15'), '2027-01-15', $id));
+        self::assertSame($expected, array_column($preview['occurrences'], 'date'));
+        self::assertSame([null, 'CANCELLED', null, null, null, null], array_column($preview['occurrences'], 'exception'));
+        self::assertFalse($preview['phaseChanged']);
+        // The next EFFECTIVE occurrence skips a cancelled date (list and single post).
+        self::mockTime('2027-01-20 09:00:00');
+        self::assertSame('2027-02-12', $this->body($this->request('GET', "/api/planning/surgeon-posts/{$id}"))['nextOccurrence']);
+        $listed = array_values(array_filter($this->body($this->request('GET', '/api/planning/surgeon-posts?siteId=' . $site->getId()))['items'], static fn (array $p) => $p['id'] === $id));
+        self::assertSame('2027-02-12', $listed[0]['nextOccurrence']);
+        self::mockTime('2026-12-18 09:00:00');
+
+        // A surgeon absence on 12 February: that line is neutralised, the rotation continues.
+        $a = (new Absence())->setUser($this->em->find(User::class, $surgeon->getId()))->setDateStart(new \DateTimeImmutable('2027-02-08'))
+            ->setDateEnd(new \DateTimeImmutable('2027-02-14'))->setCreatedBy($this->em->find(User::class, $this->manager->getId()));
+        $this->em->persist($a);
+        $this->em->flush();
+        $this->created['absences'][] = $a->getId();
+        $feb = $this->monthLines($site, $id, 2027, 2);
+        self::assertSame(['2027-02-12', '2027-02-26'], array_keys($feb));
+        self::assertStringStartsWith('SKIPPED', $feb['2027-02-12']);
+        self::assertStringStartsNotWith('SKIPPED', $feb['2027-02-26']);
+        self::assertSame(['2027-03-12', '2027-03-26'], array_keys($this->monthLines($site, $id, 2027, 3)));
+
+        // Deactivation then reactivation: same anchor, same dates.
+        self::assertSame(204, $this->request('DELETE', "/api/planning/surgeon-posts/{$id}")->getStatusCode());
+        self::assertSame([], $this->monthLines($site, $id, 2027, 3), 'inactive: never generated');
+        $r = $this->request('PATCH', "/api/planning/surgeon-posts/{$id}", ['active' => true]);
+        self::assertSame('2027-01-15', $this->body($r)['recurrence']['anchorDate']);
+        self::assertSame($expected, array_column($this->body($this->previewOf(self::fridays('2027-01-15'), '2027-01-15', $id))['occurrences'], 'date'));
+        self::assertSame(['2027-03-12', '2027-03-26'], array_keys($this->monthLines($site, $id, 2027, 3)));
+    }
+
+    #[WithoutErrorHandler]
+    public function test_other_recurrence_modes_are_unchanged_in_the_preview(): void
+    {
+        self::mockTime('2026-12-18 09:00:00');
+        $r = $this->previewOf(['frequency' => 'WEEKLY', 'interval' => 1, 'weekdays' => [1, 4], 'anchorDate' => '2026-12-21', 'weekPattern' => 'EVERY_WEEK', 'monthWeeks' => []], '2026-12-21');
+        self::assertSame(['2026-12-21', '2026-12-24', '2026-12-28', '2026-12-31', '2027-01-04', '2027-01-07'], array_column($this->body($r)['occurrences'], 'date'));
+        self::assertNull($this->body($r)['referenceDate']);
+        // Second and fourth Tuesdays of the month.
+        $r = $this->previewOf(['frequency' => 'MONTHLY', 'interval' => 1, 'weekdays' => [2], 'anchorDate' => '2026-12-01', 'monthWeeks' => [2, 4]], '2026-12-01');
+        self::assertSame(['2026-12-22', '2027-01-12', '2027-01-26', '2027-02-09', '2027-02-23', '2027-03-09'], array_column($this->body($r)['occurrences'], 'date'));
+        // Ended validity: nothing left to show.
+        $r = $this->previewOf(self::fridays('2026-01-02'), '2026-01-01', null, '2026-06-30');
+        self::assertSame([], $this->body($r)['occurrences']);
     }
 
     // ── Commande de restauration ──────────────────────────────────────────────

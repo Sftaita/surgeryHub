@@ -18097,13 +18097,58 @@ après un retour arrière). Idempotence : épisode `rotation_correction:<hash>` 
 Traçabilité : `notification_dispatch` / `outbound_notification` / `activity_event`, et un rapport
 d'envoi JSON à côté du journal (groupes, dispatch, statut de l'e-mail, exclus).
 
+### Décision 6 — date de référence de la rotation, aperçu des occurrences (validée le 2026-12-18)
+
+Décision métier définitive : la parité ISO est abandonnée. « Une semaine sur deux » est une
+alternance stricte tous les 14 jours calendaires comptée depuis une **date de référence** ; ni le
+changement de mois ou d'année, ni une absence, une annulation, un jour férié ou une exception, ni
+une désactivation suivie d'une réactivation ne modifient la phase ; les heures restent locales
+(heure d'été / d'hiver) ; changer la date de référence ne modifie jamais une mission publiée.
+
+1. **Date de référence distincte de la date de début.** Le formulaire Construire → Postes ne
+   propose plus que « Toutes les semaines », « Une semaine sur deux » et « Certains jours du
+   mois ». « Une semaine sur deux » affiche le champ obligatoire « Date de référence de la
+   rotation » et le texte « Sélectionnez une date à laquelle ce poste est effectivement prévu. Le
+   poste se répétera ensuite toutes les deux semaines, indépendamment du changement d'année. »
+   Elle est envoyée comme `recurrence.anchorDate` ; la date de début de validité reste
+   `startDate`, indépendante (antérieure ou postérieure).
+2. **Jour compatible, contrôlé par le serveur.** Une demande explicite `weekPattern: ALTERNATING`
+   dont la date de référence ne tombe pas un jour du poste est refusée (400, « La date de
+   référence de la rotation (jeudi 14/01/2027) doit être un jour où le poste est prévu
+   (vendredi). »). Un client antérieur à D-195, sans `weekPattern`, reste accepté (presets
+   historiques 2024-01-01 / 2024-01-08, compatibilité de la Décision 1).
+3. **Phase conservée à l'édition.** Une date de référence dans la **même phase** que la règle
+   remplacée (la date affichée, une autre date de la même rotation, l'ancre technique) conserve
+   l'ancre réellement appliquée — l'ancre historique des 11 postes restaurés comprise : le
+   manager n'a rien à corriger. Une date d'une autre phase est un changement explicite de
+   rotation : contrôlé comme une nouvelle date, signalé par l'aperçu (`phaseChanged`), appliqué
+   au poste seulement (`SurgeonSchedulePostService` ne lit ni n'écrit aucune mission ; les
+   missions publiées restent telles quelles, R-01).
+4. **Date compréhensible.** L'API expose `recurrence.referenceDate` : l'ancre si elle tombe un
+   jour du poste, sinon (ancre technique, p. ex. le lundi 2024-01-01 d'un poste du vendredi) la
+   prochaine occurrence réellement prévue (dans la même phase, une date annulée ou déplacée par
+   une exception étant sautée). Le formulaire d'édition part de cette date.
+5. **Aperçu calculé par le serveur.** `POST /api/planning/surgeon-posts/recurrence-preview`
+   renvoie les six prochaines occurrences (depuis aujourd'hui, heure de Bruxelles, dans la
+   validité) de la configuration en cours d'édition, calculées par `RecurrenceExpander`
+   (`nextOccurrences()`) avec la règle exactement telle qu'elle serait enregistrée (mêmes
+   contrôles, même conservation de phase) ; pour un poste existant, les exceptions
+   `CANCELLED` / `MOVED` de ces dates. Le frontend n'a aucun moteur de récurrence : il affiche,
+   actualisé à chaque modification (250 ms), et bloque l'enregistrement si le serveur refuse.
+6. **Libellés.** Liste, liste compacte et fiches : « Vendredi — Une semaine sur deux » et
+   « Prochaine occurrence : 15 janvier 2027 » (`nextOccurrence`, occurrence effective calculée par
+   le serveur : une date annulée par une exception est sautée, une date déplacée compte à sa
+   nouvelle date ; une requête pour toute la liste). Plus
+   aucune mention « semaines paires / impaires » ni de l'ancre technique. Journal d'activité :
+   « Date de référence de la rotation », « Rythme (toutes les semaines, une semaine sur deux) ».
+
+Aucune migration, aucune valeur d'enum nouvelle (D-187) ; la réconciliation, la correction des
+PDF et la communication (Décisions 2 à 5) sont inchangées.
+
 ### Frontend
 
-Presets « Toutes les semaines », « Une semaine sur deux (à partir de la date de début) »,
-« Certains jours du mois » : les presets ISO sont retirés. Une ligne ISO héritée s'affiche et
-s'édite comme l'alternance appliquée (« Une semaine sur 2 (depuis le 01/01/2024) ») ; l'édition
-conserve `effectiveAnchorDate` (jamais de re-phasage). Le planning publié n'affiche plus de
-« semaine paire / impaire » ; les semaines sont triées par leur lundi (2026-W53 avant 2027-W01).
+Le planning publié n'affiche plus de « semaine paire / impaire » ; les semaines sont triées par
+leur lundi (2026-W53 avant 2027-W01). Formulaire et libellés des postes : Décision 6.
 
 ### Rollback
 
@@ -18133,4 +18178,11 @@ idempotence, annulation, plan périmé, mission prise / modifiée / encodée jam
 ambiguïté ; déploiement réel puis un message par personne pour les groupes A, B, C et M, groupes
 réunis, exclusion, envoi refusé après retour arrière), `PlanningPdfTemplatesTest` (janvier et
 juillet sous PHP UTC, mission juste après minuit), `PlanningDocumentIdentityTest`, tests frontend (`recurrencePresets.test.ts`, `calendarWeek.test.ts`).
+Décision 6 : `RecurrenceExpanderTest` (exemple de la spécification, décembre 2026 → janvier 2027
+et décembre 2032 → janvier 2033, fin de validité, équivalence de phase),
+`RecurrenceAlternationFunctionalTest` (aperçu des six occurrences, jour incompatible refusé,
+référence antérieure à la date de début, plusieurs mois générés indépendamment et passage à
+l'heure d'été, ancre historique conservée à l'édition, nouvelle phase signalée sans toucher la
+mission publiée, exception, absence, désactivation / réactivation, autres modes inchangés),
+`PostFormDialog.test.tsx`, `PostCard.test.tsx`, `planningV2.test.ts`, `recurrencePresets.test.ts`.
 

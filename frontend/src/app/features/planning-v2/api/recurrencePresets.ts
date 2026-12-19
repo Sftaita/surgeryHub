@@ -6,8 +6,9 @@ import type { RecurrenceFrequency, RecurrenceRuleV2, RecurrenceWeekPattern } fro
  * continuous alternation from a reference date (weekPattern ALTERNATING), whatever the year or
  * the ISO week number: the D-195 ISO parity presets ("Semaines ISO paires / impaires") are
  * removed (they inverted the rotations after the 53-week ISO year 2026) and refused by the
- * server. A legacy ISO_ODD / ISO_EVEN row is shown and edited as the alternation the server
- * applies (effectiveAnchorDate).
+ * server. Its reference date ("Date de référence de la rotation") is its own field, a day of the
+ * post, independent of the validity start date; editing a post shows the date the server gives
+ * (recurrence.referenceDate) and the server keeps the stored anchor while the phase is unchanged.
  *
  * MONTHLY_NTH_WEEKDAY ("Certains jours du mois") generalizes the old fixed MONTHLY_1ST..4TH
  * presets: the backend (Batch 14A/14B) now stores explicit weekdays[] + monthWeeks[] (1-5)
@@ -22,14 +23,14 @@ export type RecurrencePresetKey =
 
 export const RECURRENCE_PRESET_OPTIONS: Array<{ key: RecurrencePresetKey; label: string }> = [
   { key: "WEEKLY", label: "Toutes les semaines" },
-  { key: "EVERY_OTHER_WEEK", label: "Une semaine sur deux (à partir de la date de début)" },
+  { key: "EVERY_OTHER_WEEK", label: "Une semaine sur deux" },
   { key: "MONTHLY_NTH_WEEKDAY", label: "Certains jours du mois" },
 ];
 
 /** What the create/edit post form offers. Identical to the full catalogue — nothing is hidden. */
 export const LAUNCH_RECURRENCE_PRESET_OPTIONS = RECURRENCE_PRESET_OPTIONS;
 
-/** Placeholder anchor when no start date is set yet (the form requires a start date before submitting). */
+/** Placeholder anchor when no date is set yet (the form requires the dates before submitting). */
 const FALLBACK_ANCHOR = "2024-01-01";
 
 export function presetIsMonthly(key: RecurrencePresetKey): boolean {
@@ -55,15 +56,15 @@ export function presetToRecurrence(
   weekdays: number[],
   startDate: string,
   monthWeeks: number[] = [],
-  /** Editing an existing alternation: keep its reference date (never silently re-phase it). */
-  keepAlternationAnchor?: string,
+  /** D-197 — "Une semaine sur deux": the rotation's reference date (form field), sent as the anchor. */
+  referenceDate?: string,
 ): RecurrenceRuleInput {
   const anchor = startDate || FALLBACK_ANCHOR;
   switch (key) {
     case "WEEKLY":
       return { frequency: "WEEKLY", interval: 1, weekdays, anchorDate: anchor, monthWeeks: [], weekPattern: "EVERY_WEEK" };
     case "EVERY_OTHER_WEEK":
-      return { frequency: "WEEKLY", interval: 2, weekdays, anchorDate: keepAlternationAnchor || anchor, monthWeeks: [], weekPattern: "ALTERNATING" };
+      return { frequency: "WEEKLY", interval: 2, weekdays, anchorDate: referenceDate || anchor, monthWeeks: [], weekPattern: "ALTERNATING" };
     case "MONTHLY_NTH_WEEKDAY":
       return { frequency: "MONTHLY", interval: 1, weekdays, anchorDate: anchor, monthWeeks, weekPattern: null };
   }
@@ -89,13 +90,10 @@ export function recurrenceToPreset(rule: RecurrenceRuleV2): RecurrencePresetKey 
 }
 
 /**
- * D-197 — reference date to keep when editing an existing alternation, so that saving never
- * re-phases it: the anchor the server actually applies (effectiveAnchorDate: the historical
- * preset's for a legacy ISO row), else the stored one. Undefined for any other rule.
+ * D-197 — the reference date the edit form starts from: the one the server shows for this
+ * rotation (a day of the post, same phase as the stored anchor, which the server keeps when the
+ * phase does not change). Empty for any other rule: the manager picks one.
  */
-export function alternationAnchorToKeep(rule: RecurrenceRuleV2 | undefined | null): string | undefined {
-  if (!rule || rule.frequency !== "WEEKLY") return undefined;
-  const pattern = rule.effectiveWeekPattern ?? rule.weekPattern ?? (rule.interval >= 2 ? "ALTERNATING" : "EVERY_WEEK");
-  if (pattern !== "ALTERNATING" && pattern !== "ISO_EVEN" && pattern !== "ISO_ODD") return undefined;
-  return rule.effectiveAnchorDate ?? rule.anchorDate;
+export function referenceDateForEdit(rule: RecurrenceRuleV2 | undefined | null): string {
+  return rule?.referenceDate ?? "";
 }

@@ -58,9 +58,29 @@ export interface RecurrenceRuleV2 {
   /** D-197 — reference date / interval the engine actually applies (legacy ISO row: the historical preset's). */
   effectiveAnchorDate?: string;
   effectiveInterval?: number;
+  /**
+   * D-197 — reference date of the rotation as the manager reads it (a day of the post, same
+   * phase as the technical anchor, which the server keeps on save). null if not an alternation.
+   */
+  referenceDate?: string | null;
 }
 
-const WEEKDAY_LABELS = ["", "lun", "mar", "mer", "jeu", "ven", "sam", "dim"];
+/** D-197 — POST /api/planning/surgeon-posts/recurrence-preview (computed by the server engine). */
+export interface RecurrencePreviewV2 {
+  occurrences: Array<{ date: string; exception: "CANCELLED" | "MOVED" | null; movedTo: string | null }>;
+  referenceDate: string | null;
+  /** Existing post only: true when the reference date given changes the rotation's phase. */
+  phaseChanged: boolean | null;
+}
+
+export interface RecurrencePreviewInput {
+  recurrence: SurgeonPostInput["recurrence"];
+  startDate: string;
+  endDate?: string | null;
+  postId?: number;
+}
+
+const WEEKDAY_FULL_LABELS = ["", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
 const WEEKDAY_PLURAL_LABELS = ["", "lundis", "mardis", "mercredis", "jeudis", "vendredis", "samedis", "dimanches"];
 const WEEKDAY_NTH_PLURAL_LABELS: Record<number, string> = { 1: "1ers", 2: "2es", 3: "3es", 4: "4es", 5: "5es" };
 
@@ -71,12 +91,14 @@ function joinFr(items: string[]): string {
 }
 
 /**
- * Short human summary, e.g. "Toutes les semaines · lun" or "Tous les 2es et 3es jeudis du mois".
+ * Short human summary, e.g. "Vendredi — Une semaine sur deux", "Lundi et jeudi — Toutes les
+ * semaines" or "Tous les 2es et 3es jeudis du mois". D-197: never an ISO week parity, never the
+ * technical anchor (the next occurrence is shown next to it, computed by the server).
  * MONTHLY's weekday/occurrence are both explicit on the rule itself (weekdays + monthWeeks) —
  * no longer derived from the post's startDate (see PlanningGeneratorServiceV2::isOccurrenceActive).
  */
 export function summarizeRecurrence(rule: RecurrenceRuleV2): string {
-  const days = rule.weekdays.map((d) => WEEKDAY_LABELS[d]).filter(Boolean).join(", ");
+  const days = capitalize(joinFr([...rule.weekdays].sort((a, b) => a - b).map((d) => WEEKDAY_FULL_LABELS[d]).filter(Boolean)));
   if (rule.frequency === "MONTHLY") {
     if (rule.weekdays.length > 0 && rule.monthWeeks.length > 0) {
       const weeksLabel = joinFr(
@@ -90,7 +112,11 @@ export function summarizeRecurrence(rule: RecurrenceRuleV2): string {
     return rule.interval === 1 ? "Tous les mois" : `Tous les ${rule.interval} mois`;
   }
   const cadence = weeklyCadence(rule);
-  return days ? `${cadence} · ${days}` : cadence;
+  return days ? `${days} — ${cadence}` : cadence;
+}
+
+function capitalize(text: string): string {
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
 }
 
 /** D-195 / D-197 — wording of a WEEKLY rule; an unclassified every-other-week rule is flagged. */
@@ -99,17 +125,33 @@ function weeklyCadence(rule: RecurrenceRuleV2): string {
     case "ISO_EVEN":
     case "ISO_ODD":
     case "ALTERNATING":
-      return `Une semaine sur ${rule.effectiveInterval ?? rule.interval} (depuis le ${formatShortDate(rule.effectiveAnchorDate ?? rule.anchorDate)})`;
+      return everyNWeeks(rule.effectiveInterval ?? rule.interval);
     case "EVERY_WEEK":
       return "Toutes les semaines";
     default:
-      return rule.interval === 1 ? "Toutes les semaines" : `Une semaine sur ${rule.interval} (à confirmer)`;
+      return rule.interval === 1 ? "Toutes les semaines" : `${everyNWeeks(rule.interval)} (à confirmer)`;
   }
 }
 
-function formatShortDate(iso: string): string {
-  const [y, m, d] = iso.split("-");
-  return d && m && y ? `${d}/${m}/${y}` : iso;
+function everyNWeeks(interval: number): string {
+  return interval === 2 ? "Une semaine sur deux" : `Une semaine sur ${interval}`;
+}
+
+const LONG_DATE = new Intl.DateTimeFormat("fr-BE", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+const LONG_DATE_WITH_DAY = new Intl.DateTimeFormat("fr-BE", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+
+function utcDate(iso: string): Date {
+  return new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)));
+}
+
+/** "15 janvier 2027" — a calendar date (YYYY-MM-DD) as written to the manager. */
+export function formatLongDate(iso: string): string {
+  return LONG_DATE.format(utcDate(iso));
+}
+
+/** "Vendredi 15 janvier 2027". */
+export function formatLongDateWithDay(iso: string): string {
+  return capitalize(LONG_DATE_WITH_DAY.format(utcDate(iso)));
 }
 
 // ── Surgeon posts ────────────────────────────────────────────────────────────
@@ -126,6 +168,8 @@ export interface SurgeonSchedulePostV2 {
   startDate: string;
   endDate: string | null;
   active: boolean;
+  /** D-197 — next occurrence from today, computed by the server (null: none left in the validity). */
+  nextOccurrence?: string | null;
   recurrence: RecurrenceRuleV2;
 }
 

@@ -100,6 +100,42 @@ final class RecurrenceExpander
         return $dates;
     }
 
+    /**
+     * D-197 — the next $count occurrence dates on or after $from, inside the validity window,
+     * ascending, date-only. Searches at most $horizonDays days (a rule may have no occurrence
+     * left: ended validity, impossible combination).
+     *
+     * @return \DateTimeImmutable[]
+     */
+    public function nextOccurrences(RecurrenceRule $rule, \DateTimeImmutable $startDate, ?\DateTimeImmutable $endDate, \DateTimeImmutable $from, int $count, int $horizonDays = 1500): array
+    {
+        $current = $from > $startDate ? $from : $startDate;
+        $limit   = $current->modify('+' . $horizonDays . ' days');
+        if ($endDate !== null && $endDate < $limit) {
+            $limit = $endDate;
+        }
+
+        $dates = [];
+        while (count($dates) < $count && $current <= $limit) {
+            if ($this->occursOn($rule, $startDate, $endDate, $current)) {
+                $dates[] = $current;
+            }
+            $current = $current->modify('+1 day');
+        }
+
+        return $dates;
+    }
+
+    /**
+     * D-197 — do two reference dates give the same one-week-on-N rotation? (Any two dates of
+     * weeks a multiple of N apart: a Friday reference date and the Monday anchor of a historical
+     * preset in the same phase are the same rotation.)
+     */
+    public static function sameAlternationPhase(\DateTimeImmutable $a, \DateTimeImmutable $b, int $interval): bool
+    {
+        return self::weekPhaseMatches($a, $b, $interval);
+    }
+
     /** Continuous one-week-on-N alternation from the anchor's week (historical engine, unchanged). */
     private static function weekPhaseMatches(\DateTimeImmutable $date, \DateTimeImmutable $anchor, int $interval): bool
     {

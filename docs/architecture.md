@@ -2413,7 +2413,13 @@ phase de semaine, et plus aucune classe — moteur compris — ne calcule un num
 (test d'architecture `SingleRecurrenceEngineTest`). Un poste non classé (`weekPattern` NULL)
 garde le comportement historique (alternance depuis l'ancre) ; la restauration explicite des
 lignes héritées passe par `app:recurrence:restore-alternation` et la correction des missions
-publiées par `app:planning:reconcile-rotation` (D-197, simulation par défaut). Les horaires viennent de `ShiftPeriodConfig` (MATIN/APRES_MIDI/
+publiées par `app:planning:reconcile-rotation` (D-197, simulation par défaut). Le formulaire des
+postes saisit l'alternance par sa « Date de référence de la rotation » (un jour du poste,
+indépendante de la date de début) ; l'édition conserve l'ancre appliquée tant que la phase ne
+change pas, et l'aperçu des six prochaines occurrences comme la « prochaine occurrence » des
+fiches sont calculés par le serveur (`RecurrenceExpander::nextOccurrences()`,
+`POST /api/planning/surgeon-posts/recurrence-preview`) — aucun moteur de récurrence côté
+frontend (D-197, Décision 6). Les horaires viennent de `ShiftPeriodConfig` (MATIN/APRES_MIDI/
 JOURNEE configurables par site), jamais codés en dur sur le poste.
 
 ```

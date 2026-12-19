@@ -29,8 +29,8 @@ final class SurgeonSchedulePostDescriber extends AbstractGovernedDescriber
             'surgeon' => 'Chirurgien', 'site' => 'Site', 'type' => 'Type', 'period' => 'Période',
             'recurrence.frequency' => 'Fréquence', 'recurrence.interval' => 'Intervalle',
             'recurrence.weekdays' => 'Jours', 'recurrence.monthWeeks' => 'Semaines du mois',
-            'recurrence.anchorDate' => 'Date de référence',
-            'recurrence.weekPattern' => 'Semaines (ISO paires / impaires, alternance)',
+            'recurrence.anchorDate' => 'Date de référence de la rotation',
+            'recurrence.weekPattern' => 'Rythme (toutes les semaines, une semaine sur deux)',
             'instrumentist' => 'Instrumentiste habituelle', 'startDate' => 'Début', 'endDate' => 'Fin',
             'active' => 'Actif',
         ];

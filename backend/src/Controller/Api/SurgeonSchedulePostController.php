@@ -57,7 +57,10 @@ class SurgeonSchedulePostController extends AbstractController
             array_map(static fn (SurgeonSchedulePost $p) => (int) $p->getSurgeon()->getId(), $posts),
         );
 
-        return $this->json(['items' => array_map(fn (SurgeonSchedulePost $p) => $this->serialize($p, $blockedPairs), $posts)]);
+        // D-197 — next effective occurrences: one exception query for every listed post.
+        $next = $this->service->nextOccurrences($posts);
+
+        return $this->json(['items' => array_map(fn (SurgeonSchedulePost $p) => $this->serialize($p, $blockedPairs, $next), $posts)]);
     }
 
     #[Route('/api/planning/surgeon-posts', name: 'api_planning_surgeon_posts_create', methods: ['POST'])]
@@ -69,6 +72,30 @@ class SurgeonSchedulePostController extends AbstractController
         $post  = $this->service->create($input, $currentUser);
 
         return $this->json($this->serialize($post), 201);
+    }
+
+    /**
+     * D-197 — preview of the post form: the next six occurrences of the configuration being
+     * edited, computed by the single recurrence engine with the rule exactly as it would be
+     * saved (same validation, same phase preservation). Writes nothing.
+     */
+    #[Route('/api/planning/surgeon-posts/recurrence-preview', name: 'api_planning_surgeon_posts_recurrence_preview', methods: ['POST'])]
+    public function recurrencePreview(Request $request): JsonResponse
+    {
+        $this->denyAccessUnlessGranted(PlanningVoter::PLANNING_MANAGE);
+
+        $data = json_decode($request->getContent(), true);
+        if (!is_array($data)) {
+            throw new BadRequestHttpException('Corps JSON invalide.');
+        }
+        $post = isset($data['postId']) ? $this->findOrFail((int) $data['postId']) : null;
+        $input = [
+            'recurrence' => $this->parseRecurrence(is_array($data['recurrence'] ?? null) ? $data['recurrence'] : []),
+            'startDate'  => $this->parseDate($data['startDate'] ?? null, 'startDate'),
+            'endDate'    => isset($data['endDate']) && $data['endDate'] !== '' ? $this->parseDate($data['endDate'], 'endDate') : null,
+        ];
+
+        return $this->json($this->service->preview($input, $post));
     }
 
     #[Route('/api/planning/surgeon-posts/{id}', name: 'api_planning_surgeon_post_show', methods: ['GET'])]
@@ -223,8 +250,11 @@ class SurgeonSchedulePostController extends AbstractController
         }
     }
 
-    /** @param array<string, true>|null $blockedPairs active incompatible pairs (read for this post when null) */
-    private function serialize(SurgeonSchedulePost $post, ?array $blockedPairs = null): array
+    /**
+     * @param array<string, true>|null                  $blockedPairs active incompatible pairs (read for this post when null)
+     * @param array<int, ?\DateTimeImmutable>|null      $next         next effective occurrences by post id (read for this post when null)
+     */
+    private function serialize(SurgeonSchedulePost $post, ?array $blockedPairs = null, ?array $next = null): array
     {
         $recurrence = $post->getRecurrence();
         $instrumentist = $post->getInstrumentist();
@@ -247,6 +277,9 @@ class SurgeonSchedulePostController extends AbstractController
             'startDate'  => $post->getStartDate()->format('Y-m-d'),
             'endDate'    => $post->getEndDate()?->format('Y-m-d'),
             'active'     => $post->isActive(),
+            // D-197 — next effective occurrence from today, computed by the engine, exceptions
+            // applied (null: none left).
+            'nextOccurrence' => ($next !== null ? ($next[(int) $post->getId()] ?? null) : $this->service->nextOccurrence($post))?->format('Y-m-d'),
             'recurrence' => [
                 'frequency'   => $recurrence->getFrequency()->value,
                 'interval'    => $recurrence->getInterval(),
@@ -260,6 +293,9 @@ class SurgeonSchedulePostController extends AbstractController
                 'effectiveWeekPattern' => $recurrence->effectiveWeekPattern()?->value,
                 'effectiveAnchorDate'  => RecurrenceWeekPatternClassifier::effectiveAnchor($recurrence)->format('Y-m-d'),
                 'effectiveInterval'    => RecurrenceWeekPatternClassifier::effectiveInterval($recurrence),
+                // D-197 — the reference date shown to the manager (a day of the post, same phase
+                // as the technical anchor, which is kept on save); null if not an alternation.
+                'referenceDate'        => $this->service->referenceDate($post),
             ],
         ];
     }
