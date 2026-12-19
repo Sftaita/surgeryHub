@@ -51,16 +51,16 @@ lundis).
 
 | Poste | Actif | Site | Chirurgien | Instrumentiste du poste | Jour | Plage | Classement | Ancre d'origine |
 |---|---|---|---|---|---|---|---|---|
-| 12 | oui | Delta | Ftaita | Pineux | jeudi | après-midi | ISO_ODD | 2024-01-01 |
-| 13 | oui | Delta | De Muylder | Pineux | jeudi | matin | ISO_ODD | 2024-01-01 |
-| 19 | oui | Delta | Berger | Collette | vendredi | journée | ISO_ODD | 2024-01-01 |
-| 21 | oui | Delta | Schiepers | Gillard | mardi | après-midi | ISO_EVEN | 2024-01-08 |
-| 23 | oui | Basilique | De Muylder | — | vendredi | après-midi | ISO_ODD | 2024-01-01 |
-| 24 | oui | Delta | De Muylder | Pineux | lundi | journée | ISO_EVEN | 2024-01-08 |
-| 25 | oui | Delta | De Muylder | de Moor | lundi | journée | ISO_ODD | 2024-01-01 |
-| 10, 11, 16, 17 | non | Delta | De Muylder, Ftaita, Petronilia, Berger | — / Decorte | jeudi, mardi | — | ISO_ODD | 2024-01-01 |
+| 12 | oui | Delta | Chirurgien 2 | Instrumentiste 1 | jeudi | après-midi | ISO_ODD | 2024-01-01 |
+| 13 | oui | Delta | Chirurgien 1 | Instrumentiste 1 | jeudi | matin | ISO_ODD | 2024-01-01 |
+| 19 | oui | Delta | Chirurgien 3 | Instrumentiste 3 | vendredi | journée | ISO_ODD | 2024-01-01 |
+| 21 | oui | Delta | Chirurgien 4 | Instrumentiste 4 | mardi | après-midi | ISO_EVEN | 2024-01-08 |
+| 23 | oui | Basilique | Chirurgien 1 | — | vendredi | après-midi | ISO_ODD | 2024-01-01 |
+| 24 | oui | Delta | Chirurgien 1 | Instrumentiste 1 | lundi | journée | ISO_EVEN | 2024-01-08 |
+| 25 | oui | Delta | Chirurgien 1 | Instrumentiste 2 | lundi | journée | ISO_ODD | 2024-01-01 |
+| 10, 11, 16, 17 | non | Delta | Chirurgien 1, Chirurgien 2, Chirurgien 5, Chirurgien 3 | — / Instrumentiste 5 | jeudi, mardi | — | ISO_ODD | 2024-01-01 |
 
-Les postes 24 et 25 forment une paire : De Muylder tous les lundis, avec Pineux et de Moor en
+Les postes 24 et 25 forment une paire : Chirurgien 1 tous les lundis, avec Instrumentiste 1 et Instrumentiste 2 en
 alternance.
 
 ## 4. Missions incorrectes (planning de janvier 2027, version 24, publié)
@@ -69,25 +69,25 @@ Toutes au site Delta, mêmes horaires qu'avant correction.
 
 | Mission | Poste | Chirurgien | Instrumentiste | Date actuelle | Date attendue | Horaires | Statut | Conflit à la date attendue | Action proposée |
 |---|---|---|---|---|---|---|---|---|---|
-| 1274 | 21 | Schiepers | Gillard | mar. 12/01 | mar. 05/01 | 13:00–18:00 | ASSIGNED | aucun | Déplacer |
-| 1300 | 21 | Schiepers | Gillard | mar. 26/01 | mar. 19/01 | 13:00–18:00 | ASSIGNED | aucun | Déplacer |
-| 1267 | 13 | De Muylder | Pineux | jeu. 07/01 | jeu. 14/01 | 07:45–13:00 | ASSIGNED | aucun | Déplacer |
-| 1293 | 13 | De Muylder | Pineux | jeu. 21/01 | jeu. 28/01 | 07:45–13:00 | ASSIGNED | aucun | Déplacer |
-| 1266 | 12 | Ftaita | Pineux | jeu. 07/01 | jeu. 14/01 | 13:00–18:00 | ASSIGNED | aucun | Déplacer |
-| 1292 | 12 | Ftaita | Pineux | jeu. 21/01 | jeu. 28/01 | 13:00–18:00 | ASSIGNED | aucun | Déplacer |
-| 1269 | 19 | Berger | Collette | ven. 08/01 | ven. 15/01 | 07:45–18:00 | ASSIGNED | aucun | Déplacer |
-| 1295 | 19 | Berger | Collette | ven. 22/01 | ven. 29/01 | 07:45–18:00 | ASSIGNED | aucun | Déplacer |
-| 1258 | 25 → 24 | De Muylder | de Moor → **Pineux** | lun. 04/01 | lun. 04/01 | 07:45–18:00 | ASSIGNED | aucun | Échanger l'instrumentiste et le poste |
-| 1272 | 24 → 25 | De Muylder | Pineux → **de Moor** | lun. 11/01 | lun. 11/01 | 07:45–18:00 | ASSIGNED | aucun | Échanger l'instrumentiste et le poste |
-| 1284 | 25 → 24 | De Muylder | — → **Pineux** | lun. 18/01 | lun. 18/01 | 07:45–18:00 | OPEN (pool sollicité le 14/12) | de Moor absente le 18/01, raison actuelle du `OPEN` | Attribuer à Pineux (**à confirmer par le manager**) |
-| 1298 | 24 → 25 | De Muylder | Pineux → **de Moor** | lun. 25/01 | lun. 25/01 | 07:45–18:00 | ASSIGNED | aucun | Échanger l'instrumentiste et le poste |
+| 1274 | 21 | Chirurgien 4 | Instrumentiste 4 | mar. 12/01 | mar. 05/01 | 13:00–18:00 | ASSIGNED | aucun | Déplacer |
+| 1300 | 21 | Chirurgien 4 | Instrumentiste 4 | mar. 26/01 | mar. 19/01 | 13:00–18:00 | ASSIGNED | aucun | Déplacer |
+| 1267 | 13 | Chirurgien 1 | Instrumentiste 1 | jeu. 07/01 | jeu. 14/01 | 07:45–13:00 | ASSIGNED | aucun | Déplacer |
+| 1293 | 13 | Chirurgien 1 | Instrumentiste 1 | jeu. 21/01 | jeu. 28/01 | 07:45–13:00 | ASSIGNED | aucun | Déplacer |
+| 1266 | 12 | Chirurgien 2 | Instrumentiste 1 | jeu. 07/01 | jeu. 14/01 | 13:00–18:00 | ASSIGNED | aucun | Déplacer |
+| 1292 | 12 | Chirurgien 2 | Instrumentiste 1 | jeu. 21/01 | jeu. 28/01 | 13:00–18:00 | ASSIGNED | aucun | Déplacer |
+| 1269 | 19 | Chirurgien 3 | Instrumentiste 3 | ven. 08/01 | ven. 15/01 | 07:45–18:00 | ASSIGNED | aucun | Déplacer |
+| 1295 | 19 | Chirurgien 3 | Instrumentiste 3 | ven. 22/01 | ven. 29/01 | 07:45–18:00 | ASSIGNED | aucun | Déplacer |
+| 1258 | 25 → 24 | Chirurgien 1 | Instrumentiste 2 → **Instrumentiste 1** | lun. 04/01 | lun. 04/01 | 07:45–18:00 | ASSIGNED | aucun | Échanger l'instrumentiste et le poste |
+| 1272 | 24 → 25 | Chirurgien 1 | Instrumentiste 1 → **Instrumentiste 2** | lun. 11/01 | lun. 11/01 | 07:45–18:00 | ASSIGNED | aucun | Échanger l'instrumentiste et le poste |
+| 1284 | 25 → 24 | Chirurgien 1 | — → **Instrumentiste 1** | lun. 18/01 | lun. 18/01 | 07:45–18:00 | OPEN (pool sollicité le 14/12) | Instrumentiste 2 indisponible le 18/01, raison actuelle du `OPEN` | Attribuer à Instrumentiste 1 (**à confirmer par le manager**) |
+| 1298 | 24 → 25 | Chirurgien 1 | Instrumentiste 1 → **Instrumentiste 2** | lun. 25/01 | lun. 25/01 | 07:45–18:00 | ASSIGNED | aucun | Échanger l'instrumentiste et le poste |
 
 **Synthèse.**
 - **12 missions incorrectes :** 8 à la mauvaise date et 4 avec le mauvais instrumentiste.
 - **Dates manquantes :** 8, toutes couvertes par les 8 déplacements. Aucune mission à créer,
   aucune à supprimer.
-- **Personnes concernées :** 4 chirurgiens (Ftaita, De Muylder, Berger, Schiepers) et 4
-  instrumentistes (Pineux, Collette, Gillard, de Moor).
+- **Personnes concernées :** 4 chirurgiens (Chirurgien 2, Chirurgien 1, Chirurgien 3, Chirurgien 4) et 4
+  instrumentistes (Instrumentiste 1, Instrumentiste 3, Instrumentiste 4, Instrumentiste 2).
 - **Conflits :** aucun aux dates attendues. Aucune autre mission des personnes concernées ces
   jours-là, et aucune absence (contrôle du 2026-12-17).
 - **Missions à préserver :** les missions déjà réalisées ou validées (novembre–décembre 2026)
