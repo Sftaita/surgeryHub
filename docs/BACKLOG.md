@@ -142,6 +142,22 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
   `/api/auth/google`, le refresh et les invitations, ou un middleware Traefik `rateLimit`. ADR
   et validation d'abord.
 
+### BL-125 — Compte instrumentiste #62 : identité, légitimité et autorisations à vérifier
+- **Module** : comptes et sécurité. **Statut** : `TODO`. **Priorité** : P1 (proposée).
+- **Origine.** Décision de l'utilisateur du 2026-12-18 (incident des rotations de janvier 2027, PR #124) : le compte #62 est
+  **exclu de toutes les communications de cet incident**, et son cas est suivi ici, à part
+  de BL-079.
+- **Constat (lecture seule de la production, 2026-12-18).** `ROLE_INSTRUMENTIST`, actif, sans
+  prénom ni nom, créé le 2026-07-29, affilié au site Delta, une seule mission dans tout
+  l'historique (mission de test, D-149), aucune mission future. Adresse générique du domaine de
+  l'application, propriétaire non confirmé (D-149, 2026-10-13). En tant qu'instrumentiste actif
+  et affilié, il reçoit les offres du pool (`OPEN_MISSION_AVAILABLE`, e-mail et push) et peut
+  prendre une mission ouverte.
+- **À vérifier.** Qui détient le compte et sa boîte ; s'il doit exister ; ses autorisations
+  réelles (pool, prise de mission, affiliation, appareils push) ; les connexions récentes.
+- **Prochaine action.** Décision de l'utilisateur sur la base de cette vérification. Aucune
+  désactivation ni modification sans accord explicite.
+
 ---
 
 ## 3. Améliorations P2
@@ -302,6 +318,67 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
   C'est un correctif métier : ADR (D-197 ou suivant) et validation avant tout développement. Le
   test de l'annexe A devient le test de non-régression.
 
+### BL-126 — E-mails « demande de mission acceptée / refusée » : heure de la mission décalée
+- **Module** : notifications / fuseau horaire. **Statut** : `TODO`. **Priorité** : P2 (proposée).
+- **Origine.** Audit en lecture seule des fuseaux horaires du 2026-12-17 (PR #124, PDF de planning) ; ticket séparé par décision de
+  l'utilisateur du 2026-12-18, **hors PR #124**.
+- **Preuve.** `backend/templates/emails/surgeon_mission_request_accepted.html.twig:23` et
+  `surgeon_mission_request_rejected.html.twig:23` : `startAt|date('d/m/Y H:i')`. Le filtre
+  convertit dans le fuseau PHP par défaut, `UTC` en production : l'heure affichée au chirurgien
+  est fausse d'une heure en hiver et de deux en été (heure de Bruxelles en base).
+- **Prochaine action.** Formater dans le fuseau métier de la mission (`|date(…, false)`, comme
+  les PDF de planning corrigés par la PR #124), avec un test sous PHP UTC en hiver et en été.
+
+### BL-127 — E-mails d'invitation : heure d'expiration décalée
+- **Module** : comptes / fuseau horaire. **Statut** : `TODO`. **Priorité** : P2 (proposée).
+- **Origine.** Audit des fuseaux horaires (2026-12-17), décision du 2026-12-18, hors PR #124.
+- **Preuve.** `backend/templates/emails/instrumentist_invitation.html.twig:71` et
+  `instrumentist_invitation.txt.twig:10` : `expiresAt|date('d/m/Y H:i')`, affiché en UTC en
+  production (une à deux heures plus tôt que l'heure de Bruxelles).
+- **Prochaine action.** Afficher l'expiration en `Europe/Brussels` ; test sous PHP UTC.
+
+### BL-128 — PDF de facture firme et de décompte : heure de génération et dates proches de minuit
+- **Module** : facturation / fuseau horaire. **Statut** : `TODO`. **Priorité** : P2 (proposée).
+- **Origine.** Audit des fuseaux horaires (2026-12-17), décision du 2026-12-18, hors PR #124.
+- **Preuve.**
+  - Faux à coup sûr : pied « Document généré par SurgicalHub — … » de
+    `backend/templates/pdf/firm_invoice.html.twig:174` et
+    `instrumentist_statement.html.twig:192` (`"now"|date(…)`, en UTC).
+  - Faux seulement entre minuit et 01:00 / 02:00 : dates d'émission de `firm_invoice` (63, 89, 92)
+    et de `instrumentist_statement` (67, 93) ; date d'une mission commençant avant 01:00 / 02:00
+    dans `firm_invoice` (113).
+- **Contrainte.** Pas de fuseau global (`twig.date.timezone` ou `date.timezone`) : il décalerait
+  `FirmInvoice.periodEnd` (23:59:59 UTC) au lendemain. Correctif gabarit par gabarit.
+- **Attention.** Un document déjà envoyé est figé (`frozenDocument`, mêmes octets à chaque
+  renvoi) : le correctif ne vaut que pour les nouveaux documents, sauf décision contraire.
+- **Prochaine action.** Corriger les gabarits ; tests sous PHP UTC, dont un document émis à 00:30.
+
+### BL-129 — Journal d'activité : valeurs date-heure affichées en UTC
+- **Module** : journal d'activité / fuseau horaire. **Statut** : `TODO`. **Priorité** : P2
+  (proposée).
+- **Origine.** Audit des fuseaux horaires (2026-12-17), décision du 2026-12-18, hors PR #124.
+- **Preuve.** `backend/src/Activity/Governed/GovernedEntityActivityListener.php:207` : une valeur
+  `DateTimeInterface` sans type date ou heure est écrite par `format('Y-m-d H:i')` dans son propre
+  fuseau. Pour un champ `datetime_immutable` (UTC en production), p. ex. « Invalidée le », le
+  journal montre l'heure UTC.
+- **Attention.** Les événements déjà écrits gardent leur valeur (journal append-only) : ne pas
+  les réécrire ; le correctif vaut pour les nouveaux événements.
+- **Prochaine action.** Convertir en `Europe/Brussels` avant formatage ; test sous PHP UTC.
+
+### BL-130 — E-mail d'envoi du décompte instrumentiste : filtre Twig inexistant `string_pad`
+- **Module** : décomptes / e-mails. **Statut** : `TODO`. **Priorité** : P2 (proposée).
+- **Origine.** Audit des fuseaux horaires (2026-12-17), décision du 2026-12-18, hors PR #124.
+- **Preuve.** `backend/templates/emails/instrumentist_statement_sent.html.twig:16` et `:19` :
+  `statement.periodMonth|string_pad(2, '0', 'left')`. Ce filtre n'existe ni dans Twig ni dans
+  l'application : le rendu échoue, donc l'envoi et le renvoi d'un décompte par
+  `BillingDocumentMailer` (l. 87) échouent.
+- **Production (lecture seule, 2026-12-18).** Un seul décompte créé (2026-11-12) ; aucun
+  événement d'envoi ni de renvoi : l'erreur n'a encore touché personne.
+- **Lien.** BL-054 (aucun test fonctionnel de `InstrumentistStatementController`) l'aurait
+  détecté.
+- **Prochaine action.** Remplacer par un formatage existant (`"%02d"|format(…)`), avec un test
+  qui rend le gabarit.
+
 ---
 
 ## 4. Évolutions et dette P3
@@ -343,7 +420,7 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
 | BL-076 | Données absences | Salles libérées des absences #66/#67, postes #3–#7 (registre `D-159-ABSENCES-66-67`) | P2 | Validation métier | registre | Dry-run `--absence=66,67`, puis exécution réelle sur accord |
 | BL-077 | Données catalogue | Environ 40 éléments `UNSPECIFIED` sans décision de facturation (registre `D-142-DATA`, chiffre du 2026-10-11) | P2 | Décisions de facturation | registre | Recompter en lecture seule |
 | BL-078 | Données encodage | Missions 434, 435, 451, 1224 et 1225 sans horaires réels (registre `D-143-DATA`) | P2 | Régularisation par l'interface non autorisée | registre | Le manager renvoie ou rouvre les missions |
-| BL-079 | Données comptes | Compte générique #62 et missions OPEN passées 396, 490, 491, 492 et 1052 (registre `D-149-DATA`) | P2 | Question à l'utilisateur | registre | Décision |
+| BL-079 | Données comptes | Compte générique #62 (suivi à part depuis le 2026-12-18 : BL-125) et missions OPEN passées 396, 490, 491, 492 et 1052 (registre `D-149-DATA`) | P2 | Question à l'utilisateur | registre | Décision |
 | BL-080 | Données planning | `app:mission:link-schedule-posts --apply` : 221 liens simulés CLEAR le 2026-11-03 (registre `D-156`) | P2 | Accord distinct | registre | Nouvelle simulation, puis exécution sur accord |
 | BL-081 | Données planning | 26 alertes de conflit OPEN obsolètes (registre `D-167`) | P3 | Décision de réconciliation | registre (recompté le 2026-10-24) | Recompter, puis décider |
 | BL-082 | Données catalogue | « Aucune firme » à autoriser pour CLE (54) et SUT-PLAS-TEND-QUAD (58) ; contrôle de 8 interventions historiques sans firme (registre `D-178`) | P3 | Action utilisateur dans l'interface | registre | Action utilisateur |
