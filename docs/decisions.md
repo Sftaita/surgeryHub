@@ -18161,7 +18161,9 @@ leur lundi (2026-W53 avant 2027-W01). Formulaire et libellés des postes : Déci
 
 ### Mise en production (sur accord explicite uniquement)
 
-Prérequis : BL-003 (affiliation Basilique, décision métier, aucune affiliation automatique).
+Prérequis : BL-003 (affiliation Basilique, décision métier, aucune affiliation automatique). Levé le
+2026-12-20 : décision de l'utilisateur, aucune instrumentiste affiliée à la Basilique pour le moment ;
+non bloquant ; règles D-196 maintenues.
 Sauvegarde vérifiée ; déploiement officiel ; `restore-alternation` vérification puis `--apply` ;
 `reconcile-rotation` simulation, relecture, revérification immédiate, `--apply --expect-hash` ;
 aperçu des courriels et des PDF (`--replaces-deployment`), validation, `--send-emails` ; contrôle

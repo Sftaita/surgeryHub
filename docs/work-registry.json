@@ -1496,14 +1496,14 @@
           "SurgicalHub-b01-safety"
         ]
       },
-      "nextAction": "Préalable : affiliation des instrumentistes au site Basilique par les managers (mission #1195 du 18/12, BL-003). Puis plan de déploiement et accord explicite (BL-060 du backlog).",
-      "lastReviewed": "2026-12-12",
+      "nextAction": "Déploiement avec le correctif D-197 (accord du 2026-12-20). Basilique : aucune affiliation par décision de l’utilisateur (BL-003 clos, non bloquant).",
+      "lastReviewed": "2026-12-20",
       "pendingOps": [
         {
           "type": "validation",
-          "status": "en-attente",
+          "status": "abandonne",
           "validation": "utilisateur / managers",
-          "description": "Affiliation des instrumentistes au site Basilique (site 3, poste #23, salle #31) avant tout déploiement de D-196."
+          "description": "Affiliation des instrumentistes au site Basilique (site 3, poste #23, salle #31) avant tout déploiement de D-196. Levée le 2026-12-20 par décision de l’utilisateur : aucune affiliation pour le moment, non bloquant (BL-003 clos)."
         },
         {
           "type": "validation",
@@ -1544,8 +1544,8 @@
           "93bb984e"
         ]
       },
-      "nextAction": "Validé fonctionnellement le 2026-12-17 (D-197, BL-124) ; interface de la Décision 6 livrée le 2026-12-18 dans la PR #124. Fusion, déploiement, correction des données et envois soumis à la validation finale, après BL-003 et analyse des 67 commits non déployés.",
-      "lastReviewed": "2026-12-18",
+      "nextAction": "Validé fonctionnellement le 2026-12-17 (D-197, BL-124) ; interface de la Décision 6 livrée le 2026-12-18 dans la PR #124. Tableaux, corrections, 19 courriels et 17 PDF validés le 2026-12-20 ; BL-003 clos (non bloquant). Mise en production selon la procédure officielle, validations aux étapes critiques.",
+      "lastReviewed": "2026-12-20",
       "pendingOps": [
         {
           "type": "reprise-donnees",

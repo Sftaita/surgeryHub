@@ -81,7 +81,7 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
 - **Preuve.** `docs/audits/2026-12-17-rotation-2027-semaine-53.md` (requêtes SELECT en production, code `origin/main` `0cd2ae59`).
 - **Correctif (2026-12-17).** D-197 implémenté sur `hotfix/bl-123-rotation-continue`, PR #124 (registre `D-197`) : alternance continue, écriture ISO refusée, commandes `app:recurrence:restore-alternation` et `app:planning:reconcile-rotation` (simulation par défaut, hash, journal, retour arrière), un récapitulatif par personne. Aucune migration. Répétition complète sur une copie locale de la production (lecture seule du 2026-12-17) : 11 postes restaurés, 12 missions corrigées en place (8 `MOVE`, 4 `RELINK`), 0 ambiguïté, 8 destinataires, envoi unique, retour arrière à l'identique.
 - **Interface (2026-12-18, D-197 Décision 6).** « Une semaine sur deux » remplace « semaines paires / impaires » : date de référence de la rotation obligatoire, aperçu des 6 prochaines occurrences calculé par le serveur, « Prochaine occurrence » sur chaque poste. Les 11 postes restaurés s'éditent sans action du manager (phase historique conservée).
-- **Prochaine action.** Validation finale de l'utilisateur (rapport de simulation, aperçus des 8 courriels) ; BL-003 ; puis fusion, déploiement officiel, restauration, réconciliation et envoi, chacun sur accord explicite.
+- **Prochaine action.** Validation finale de l'utilisateur (rapport de simulation, aperçus des 8 courriels) ; BL-003 clos le 2026-12-20 (non bloquant) ; puis fusion, déploiement officiel, restauration, réconciliation et envoi, chacun sur accord explicite.
 
 Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 
@@ -119,25 +119,16 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
   Actions (voir l'issue #118). Ajouter ensuite un contrôle de la file `failed` et un `/healthz`
   qui teste vraiment les dépendances (BL-071).
 
-### BL-003 — Affiliation des instrumentistes au site Basilique (prérequis de BL-060)
-- **Module** : sites / affectations. **Statut** : `TODO` (opération manager dans l'interface, pas
-  de développement). **Priorité** : P1, à cause de l'échéance.
-- **Constat.** Le site 3 n'a aucune instrumentiste affiliée. Il a une seule mission future, #1195
-  du **18/12/2026**, le poste #23 et la salle #31 (`docs/decisions.md` ≈ l.17775-17843, D-196).
-  Une fois D-196 déployé, l'affiliation devient obligatoire pour tout le monde.
-- **Contrôle du 2026-12-17** : toujours aucune instrumentiste affiliée à la Basilique, #1195 (18/12) `OPEN`.
-- **Prochaine action.** Les managers configurent les affiliations, **avant** tout déploiement de
-  BL-060, donc avant celui du correctif BL-123 (déployé depuis `main`, qui contient D-196).
-
 ### BL-004 — Génération du planning de janvier 2027
 - **Module** : Planning V2. **Statut** : `PARTIAL` (action manager, jamais automatique).
   **Priorité** : P1, à cause de l'échéance.
 - **Réf.** Registre `D-195`, opération en attente.
 - **Constat.** Les 11 postes historiques ont été classés en production le 08/12 (9 `ISO_ODD`,
   2 `ISO_EVEN`). Janvier a été généré et publié pour le site Delta le 2026-12-14 (version 24)
-  avec des rotations inversées : voir **BL-123**. La Basilique n'est pas générée (BL-003).
-- **Prochaine action.** Corriger janvier par BL-123 ; générer la Basilique après BL-003 et le
-  correctif ; générer février seulement avec le correctif déployé.
+  avec des rotations inversées : voir **BL-123**. La Basilique n'est pas générée (aucune
+  instrumentiste affiliée, décision du 2026-12-20, BL-003).
+- **Prochaine action.** Corriger janvier par BL-123 ; générer la Basilique quand le manager le
+  décide (ses missions restent ouvertes sans instrumentiste tant qu'aucune affiliation n'existe) ; générer février seulement avec le correctif déployé.
 
 ### BL-005 — Aucune limitation de débit sur l'authentification
 - **Module** : authentification et sécurité. **Statut** : `TODO`. **Priorité** : P1.
@@ -384,7 +375,7 @@ périmètre applicatif diffèrent. **Tout déploiement de `main` livre BL-060 et
 
 | ID | Chantier | Fusion | Prio | Tests | Dépendances | Prochaine action |
 |---|---|---|---|---|---|---|
-| BL-060 | **D-196 : éligibilité et sécurisation des affectations (postes libres, Batch 01)**. Affiliation obligatoire, conflits futurs bloquants, verrous par instrumentiste, multi-salles D-156 encadré (Révision 3) | PR #106 `7b37b799` (2026-12-10) ; PR #113 `900b88e1` (portée des verrous, 2026-12-11) | P1 | `InstrumentistAssignmentSafetyD196Test`, `InstrumentistLockScopeD196Test`, `InstrumentistScheduleConcurrencyTest` ; suite backend en CI (#112) | **BL-003** (Basilique) ; accord de déploiement ; résiduels sur les verrous à arbitrer (index composite `(instrumentist_id, start_at)`, verrou d'intervalle) | Après BL-003 : plan de déploiement et accord |
+| BL-060 | **D-196 : éligibilité et sécurisation des affectations (postes libres, Batch 01)**. Affiliation obligatoire, conflits futurs bloquants, verrous par instrumentiste, multi-salles D-156 encadré (Révision 3) | PR #106 `7b37b799` (2026-12-10) ; PR #113 `900b88e1` (portée des verrous, 2026-12-11) | P1 | `InstrumentistAssignmentSafetyD196Test`, `InstrumentistLockScopeD196Test`, `InstrumentistScheduleConcurrencyTest` ; suite backend en CI (#112) | accord de déploiement (donné le 2026-12-20 avec BL-123 ; BL-003 clos, non bloquant) ; résiduels sur les verrous à arbitrer (index composite `(instrumentist_id, start_at)`, verrou d'intervalle) | Déploiement avec le correctif BL-123 |
 | BL-061 | **D-164 : sauvegardes chiffrées, copie hors serveur, rotation, restauration distante** | PR #36 `d02d6ec7`, PR #38 `7cc1e828` | P1 | `deploy/server/backup/tests/*`, workflow `backup-d164.yml` | La passphrase est créée par l'utilisateur dans son propre terminal ; décision sur `archive_mysql_weekly.sh` ; installation (`install.sh --apply-scripts`, puis `--apply-crontab`) | **Aucun script D-164 installé.** Prérequis vérifiés en lecture seule le 2026-12-12 : passphrase `~/.surgicalhub-backup-passphrase` (600, 65 o, 25/10) **présente** ; gpg 2.4.4 ; rclone 1.74.3 (`~/bin`, dans le `PATH` de la crontab) avec le remote `gdrive:` ; conteneur `mysql` et `/opt/stack/mysql/.env` (`MYSQL_ROOT_PASSWORD` renseigné) ; images `mysql:8.0` (test de restauration) et `alpine:latest` ; volumes `surgicalhub_uploads`, `surgicalhub_var`, `medatwork_uploads` (`medclick_uploads` absent, ignoré par le script) ; 22 Go libres (78 %). **Manquent** : `/home/deploy/scripts/surgicalhub-backup/` ; `~/.config/surgicalhub-backup.conf` (facultatif, valeurs par défaut) ; dossier Drive `surgicalhub-chiffre` (créé à la première copie) ; lignes de crontab D-164 (4 anciennes lignes actives). **Décisions** : confirmer qu'une copie de la passphrase existe hors serveur ; sort de `archive_mysql_weekly.sh`, qui recopie chaque semaine les dumps en clair ; `deploy/remote.sh` appelle encore l'ancien `backup_mysql.sh` |
 | BL-062 | D-193 : présence du délégué dans l'en-tête des cartes d'intervention | PR #103 `1ecfdb1f` (2026-12-10) | P2 | tests backend et frontend de la PR, recette navigateur 4 rôles | Part avec BL-060 | Déploiement groupé sur accord |
 
@@ -397,6 +388,7 @@ seulement.
 
 | ID | Chantier | Statut | Preuve |
 |---|---|---|---|
+| BL-003 | Affiliation des instrumentistes au site Basilique | DONE (2026-12-20, décision de l'utilisateur) | Décision métier volontaire de l'utilisateur (2026-12-20) : **aucune instrumentiste n'est affiliée à la Basilique pour le moment** ; configuration conservée, règles D-196 maintenues ; les missions de la Basilique restent non pourvues tant qu'aucun manager ne crée d'affiliation. Ce n'est pas une anomalie de configuration et ce n'est plus un prérequis du déploiement de D-196 ni du correctif BL-123. Contrôle du 2026-12-20 (lecture seule) : seul membre du site 3, le chirurgien #10 ; #1195 (18/12) passée `OPEN`, sans instrumentiste. |
 | BL-026 | Historique des déploiements incomplet dans `docs/production.md` (v2026.11.10 → v2026.12.05) | DONE (2026-12-13) | Les contrôles de version et lignes d'historique des PR #90, #92, #94, #99 et #102 (en conflit, 57 à 70 commits de retard) sont reportés tels quels, une seule fois, dans `docs/production.md` par la PR #121 (clôture de l'audit) ; les cinq PR sont fermées en y renvoyant, leurs branches conservées ; leurs entrées de registre étaient déjà reprises par #120. #119 (incident DNS) fusionnée : `cd5fdc94` |
 | BL-090 | Planning V2, P0 : reprise d'une mission après sa remise dans le pool (D-117) | DEPLOYED | `e71fe2b9` ancêtre de `b075c029` ; contrainte unique `mission_claim.mission_id` supprimée (`Version20260212093000`) ; `MissionPostDeployService::claim()` ne lit plus `MissionClaim` ; tests `MissionLifecycleControllerTest::test_claim_after_release_*`, `OrdinaryMissionDispatchNonRegressionTest::test_pool_claim_release_and_new_claim` |
 | BL-091 | Planning V2, P1 : notifications du pool limitées aux éligibles (D-129, porte d'entrée unique) | DEPLOYED (cas résiduel : BL-002) | `OpenMissionPoolNotifier` → `findEligibleByMission()` ; tests `OpenMissionPoolNotifierIntegrationTest`, `OpenMissionPoolSingleEntryTest` |
@@ -460,7 +452,6 @@ l'est. Tout élément ouvert du registre doit avoir au moins un lien.
 |---|---|---|
 | `D-164` | BL-061 | livraison |
 | `D-196` | BL-060 | livraison |
-| `D-196` | BL-003 | suite |
 | `D-193` | BL-062 | livraison |
 | `D-195` | BL-093 | livraison |
 | `D-197` | BL-123 | livraison |
