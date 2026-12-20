@@ -18127,7 +18127,8 @@ une désactivation suivie d'une réactivation ne modifient la phase ; les heures
 4. **Date compréhensible.** L'API expose `recurrence.referenceDate` : l'ancre si elle tombe un
    jour du poste, sinon (ancre technique, p. ex. le lundi 2024-01-01 d'un poste du vendredi) la
    prochaine occurrence réellement prévue (dans la même phase, une date annulée ou déplacée par
-   une exception étant sautée). Le formulaire d'édition part de cette date.
+   une exception étant sautée). Une ancre historique (2024-01-01 / 2024-01-08) est toujours
+   technique, même quand elle tombe un jour du poste (postes du lundi) : jamais de date 2024. Le formulaire d'édition part de cette date.
 5. **Aperçu calculé par le serveur.** `POST /api/planning/surgeon-posts/recurrence-preview`
    renvoie les six prochaines occurrences (depuis aujourd'hui, heure de Bruxelles, dans la
    validité) de la configuration en cours d'édition, calculées par `RecurrenceExpander`

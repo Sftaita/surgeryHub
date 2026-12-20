@@ -318,7 +318,10 @@ class SurgeonSchedulePostService
             return null;
         }
         $anchor = RecurrenceWeekPatternClassifier::effectiveAnchor($rule);
-        if (in_array((int) $anchor->format('N'), $rule->getWeekdays(), true)) {
+        // A historical anchor (2024-01-01 / 2024-01-08) is technical even when it falls on a day
+        // of the post (Monday posts): the manager reads the next planned occurrence instead.
+        $legacy = in_array($anchor->format('Y-m-d'), [RecurrenceWeekPatternClassifier::LEGACY_ODD_ANCHOR, RecurrenceWeekPatternClassifier::LEGACY_EVEN_ANCHOR], true);
+        if (!$legacy && in_array((int) $anchor->format('N'), $rule->getWeekdays(), true)) {
             return $anchor->format('Y-m-d');
         }
         $expander = new RecurrenceExpander();

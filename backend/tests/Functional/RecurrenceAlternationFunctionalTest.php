@@ -453,6 +453,11 @@ final class RecurrenceAlternationFunctionalTest extends WebTestCase
         // A post restored by D-197: historical Monday anchor 2024-01-01, Friday.
         $post = $this->legacyPost($surgeon, $site, 5, 2, '2024-01-01');
         $this->em->getConnection()->executeStatement("UPDATE surgeon_schedule_post SET recurrence_week_pattern = 'ALTERNATING' WHERE id = ?", [$post->getId()]);
+        $mondays = [];
+        foreach (['2024-01-01', '2024-01-08'] as $anchor) {
+            $mondays[$anchor] = $this->legacyPost($surgeon, $site, 1, 2, $anchor)->getId();
+            $this->em->getConnection()->executeStatement("UPDATE surgeon_schedule_post SET recurrence_week_pattern = 'ALTERNATING' WHERE id = ?", [$mondays[$anchor]]);
+        }
 
         $shown = $this->body($this->request('GET', '/api/planning/surgeon-posts/' . $post->getId()));
         self::assertSame('2024-01-01', $shown['recurrence']['anchorDate'], 'technical anchor kept');
@@ -468,6 +473,15 @@ final class RecurrenceAlternationFunctionalTest extends WebTestCase
         self::assertSame('2027-01-01', $shown['nextOccurrence']);
         $this->em->remove($e);
         $this->em->flush();
+        // Restored Monday posts (historical anchors 2024-01-01 / 2024-01-08 fall on a Monday):
+        // the reference date shown is the next planned occurrence, never a 2024 date.
+        // Today 2026-12-18: 2024-01-01 → Mondays 28/12/2026, 11/01/2027 ; 2024-01-08 → 21/12/2026, 04/01/2027.
+        foreach (['2024-01-01' => '2026-12-28', '2024-01-08' => '2026-12-21'] as $anchor => $expected) {
+            $shownMonday = $this->body($this->request('GET', '/api/planning/surgeon-posts/' . $mondays[$anchor]));
+            self::assertSame($anchor, $shownMonday['recurrence']['anchorDate'], 'technical anchor kept');
+            self::assertSame($expected, $shownMonday['recurrence']['referenceDate'], 'never a 2024 date');
+            self::assertSame($expected, $shownMonday['nextOccurrence']);
+        }
 
         // A published mission of this post (1 January 2027).
         $v = (new PlanningVersion())->setSite($this->em->find(Hospital::class, $site->getId()))->setPeriodStart(new \DateTimeImmutable('2027-01-01'))
