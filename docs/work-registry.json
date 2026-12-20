@@ -1449,8 +1449,8 @@
       "kind": "feature",
       "priority": "P2",
       "userImpact": "La présence du délégué n'était pas visible dans « Corriger l'encodage ».",
-      "status": "fusionne",
-      "statusSince": "2026-12-10",
+      "status": "deploye",
+      "statusSince": "2026-12-20",
       "refs": {
         "decision": "D-193",
         "branches": [
@@ -1466,8 +1466,9 @@
           "SurgicalHub-presence-delegue"
         ]
       },
-      "nextAction": "Déploiement groupé avec D-196 (tout déploiement de main livre les deux), sur accord explicite (BL-062 du backlog).",
-      "lastReviewed": "2026-12-12"
+      "nextAction": "Aucune : déployé le 2026-12-20 (v2026.12.20-prod).",
+      "lastReviewed": "2026-12-20",
+      "prodEvidence": "v2026.12.20-prod (aa18f35, OFFICIAL) : 1ecfdb1f : présents dans la release active (merge-base vérifié sur aa18f356)."
     },
     {
       "id": "D-196",
@@ -1476,8 +1477,8 @@
       "kind": "feature",
       "priority": "P1",
       "userImpact": "Sans ce lot, une instrumentiste peut être affectée sur un site auquel elle n'est pas affiliée ou sur deux missions simultanées.",
-      "status": "fusionne",
-      "statusSince": "2026-12-11",
+      "status": "deploye",
+      "statusSince": "2026-12-20",
       "refs": {
         "decision": "D-196",
         "branches": [
@@ -1496,7 +1497,7 @@
           "SurgicalHub-b01-safety"
         ]
       },
-      "nextAction": "Déploiement avec le correctif D-197 (accord du 2026-12-20). Basilique : aucune affiliation par décision de l’utilisateur (BL-003 clos, non bloquant).",
+      "nextAction": "Déployé le 2026-12-20 (v2026.12.20-prod). Reste : arbitrage des verrous résiduels. Basilique : aucune affiliation, par décision de l'utilisateur (BL-003 clos).",
       "lastReviewed": "2026-12-20",
       "pendingOps": [
         {
@@ -1511,7 +1512,8 @@
           "validation": "utilisateur",
           "description": "Arbitrage des verrous résiduels (index composite instrumentist_id + start_at, verrou d'intervalle sur l'instrumentiste voisine) — aucune migration sans validation."
         }
-      ]
+      ],
+      "prodEvidence": "v2026.12.20-prod (aa18f35, OFFICIAL) : 7b37b799, 900b88e1 : présents dans la release active (merge-base vérifié sur aa18f356)."
     },
     {
       "id": "D-197",
@@ -1520,8 +1522,8 @@
       "kind": "fix",
       "priority": "P0",
       "userImpact": "Sans ce correctif, 12 missions de janvier 2027 restent à la mauvaise date ou avec l’instrumentiste inversé, et toute génération future reste décalée d’une semaine jusqu’à la prochaine année ISO de 53 semaines.",
-      "status": "pr-ouverte",
-      "statusSince": "2026-12-17",
+      "status": "deploye",
+      "statusSince": "2026-12-20",
       "refs": {
         "decision": "D-197",
         "branches": [
@@ -1541,25 +1543,31 @@
           "f4cf88b6",
           "4090e37d",
           "240dc74f",
-          "93bb984e"
+          "93bb984e",
+          "aa18f356"
         ]
       },
-      "nextAction": "Validé fonctionnellement le 2026-12-17 (D-197, BL-124) ; interface de la Décision 6 livrée le 2026-12-18 dans la PR #124. Tableaux, corrections, 19 courriels et 17 PDF validés le 2026-12-20 ; BL-003 clos (non bloquant). Mise en production selon la procédure officielle, validations aux étapes critiques.",
+      "nextAction": "Aucune : déployé et appliqué en production le 2026-12-20 (v2026.12.20-prod), BL-123 et BL-124 clos. Février 2027 et la Basilique se génèrent par action du manager (BL-004).",
       "lastReviewed": "2026-12-20",
       "pendingOps": [
         {
           "type": "reprise-donnees",
-          "status": "en-attente",
+          "status": "fait",
           "validation": "utilisateur",
-          "description": "Restauration des 11 postes en alternance explicite (app:recurrence:restore-alternation --apply) et correction des 12 missions de janvier (app:planning:reconcile-rotation --apply --expect-hash)."
+          "description": "Restauration des 11 postes en alternance explicite (app:recurrence:restore-alternation --apply) et correction des 12 missions de janvier (app:planning:reconcile-rotation --apply --expect-hash).",
+          "confirmedAt": "2026-12-20",
+          "evidence": "restore-alternation --apply des postes 10, 11, 12, 13, 16, 17, 19, 21, 23, 24, 25 (journal var/reconciliation/restore-alternation-20261220-074508.json) ; reconcile-rotation --apply --expect-hash=2b162df5436fc1e0 --actor=7 : 12 missions (journal reconcile-rotation-2b162df5436fc1e0-20261220-074512.json)."
         },
         {
           "type": "validation",
-          "status": "en-attente",
+          "status": "fait",
           "validation": "utilisateur",
-          "description": "Une communication par personne après relecture des aperçus (--replaces-deployment=11) : 8 plannings corrigés, 8 PDF remplacés, 4 offres retirées (dont 3 réunies), manager ; #62 à identifier (exclusion possible)."
+          "description": "Une communication par personne après relecture des aperçus (--replaces-deployment=11) : 8 plannings corrigés, 8 PDF remplacés, 4 offres retirées (dont 3 réunies), manager ; #62 à identifier (exclusion possible).",
+          "confirmedAt": "2026-12-20",
+          "evidence": "--send-emails le 2026-12-20 à 15:11 UTC après validation des aperçus : 19 dispatch (#1337 – #1355), 19 e-mails SENT, 0 échec, 0 doublon, #62 exclu (rapport …074512.send-20261220-151134.json)."
         }
-      ]
+      ],
+      "prodEvidence": "v2026.12.20-prod (aa18f35, OFFICIAL) : restore-alternation --apply sur les 11 postes ; reconcile-rotation hash 2b162df5436fc1e0, 12 missions corrigées (8 MOVE, 4 RELINK), 12 audits ; nouvelle simulation janvier – mars : rien à corriger ; 19 récapitulatifs envoyés (dispatch #1337 – #1355, 19 e-mails SENT dont 17 avec PDF corrigé, 0 échec, 0 doublon, #62 exclu). Détail : docs/production.md."
     }
   ]
 }

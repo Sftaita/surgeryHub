@@ -4,6 +4,8 @@
 > Planning V2). Créé par l'audit global du 2026-12-12 (`docs/audits/2026-12-12-audit-global.md`).
 > Règles de tenue : `CLAUDE.md` § « Gouvernance du backlog ».
 >
+> - **Mise à jour du 2026-12-20 (`v2026.12.20-prod`)** : BL-123 (P0) et BL-124 clos et déployés ;
+>   BL-060 (D-196) et BL-062 (D-193) déployés avec `main` ; BL-003 clos par décision de l'utilisateur.
 > - **Mise à jour du 2026-12-13 (clôture de l'audit, décisions de l'utilisateur)** : PR #120 et
 >   #119 fusionnées ; PR docs #90 à #102 consolidées dans la PR #121 (BL-026, clos) ; classement
 >   P2 de BL-002 validé ; branches locales non poussées sauvegardées sur `origin` après contrôle
@@ -73,15 +75,7 @@ SHA de `current` a été lu sur le serveur. Un tag ou un document ne suffit pas.
 
 ## 1. Chantiers critiques P0
 
-### BL-123 — Rotations « une semaine sur deux » inversées à partir de janvier 2027 (semaine ISO 53)
-- **Module** : Planning V2 / récurrences. **Statut** : `IN_PROGRESS` (audit terminé le 2026-12-17 ; correctif D-197 à valider). **Priorité** : P0.
-- **Signalement.** Vendredis attendus en janvier 2027 : 15 et 29. Planning publié : 8 et 22.
-- **Cause.** Règle B00-1 de D-195 : les anciens presets « semaines paires / impaires » (alternance depuis 2024-01-01 / 2024-01-08) ont été reclassés en parité ISO le 2026-12-08 (`activity_event` 5566–5576). 2026 a 53 semaines ISO, donc W53 puis W01 sont deux semaines impaires consécutives. Janvier a été généré et publié le 2026-12-14 avec cette règle (version 24, site Delta).
-- **Impact.** 11 postes (7 actifs). 12 missions de janvier incorrectes : 8 à la mauvaise date (postes 12, 13, 19, 21) et 4 avec l'instrumentiste inversé (paire 24/25). 4 chirurgiens et 4 instrumentistes concernés. Aucun conflit aux dates attendues. Basilique (poste 23) et février pas encore générés.
-- **Preuve.** `docs/audits/2026-12-17-rotation-2027-semaine-53.md` (requêtes SELECT en production, code `origin/main` `0cd2ae59`).
-- **Correctif (2026-12-17).** D-197 implémenté sur `hotfix/bl-123-rotation-continue`, PR #124 (registre `D-197`) : alternance continue, écriture ISO refusée, commandes `app:recurrence:restore-alternation` et `app:planning:reconcile-rotation` (simulation par défaut, hash, journal, retour arrière), un récapitulatif par personne. Aucune migration. Répétition complète sur une copie locale de la production (lecture seule du 2026-12-17) : 11 postes restaurés, 12 missions corrigées en place (8 `MOVE`, 4 `RELINK`), 0 ambiguïté, 8 destinataires, envoi unique, retour arrière à l'identique.
-- **Interface (2026-12-18, D-197 Décision 6).** « Une semaine sur deux » remplace « semaines paires / impaires » : date de référence de la rotation obligatoire, aperçu des 6 prochaines occurrences calculé par le serveur, « Prochaine occurrence » sur chaque poste. Les 11 postes restaurés s'éditent sans action du manager (phase historique conservée).
-- **Prochaine action.** Validation finale de l'utilisateur (rapport de simulation, aperçus des 8 courriels) ; BL-003 clos le 2026-12-20 (non bloquant) ; puis fusion, déploiement officiel, restauration, réconciliation et envoi, chacun sur accord explicite.
+Aucun chantier P0 ouvert au 2026-12-20 (BL-123 clos : voir la section 7).
 
 Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 
@@ -93,17 +87,6 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 ---
 
 ## 2. Chantiers prioritaires P1
-
-### BL-124 — Horaires des PDF de planning décalés d'une heure (PHP en UTC en production)
-- **Module** : documents / planning. **Statut** : `PARTIAL` (gabarits de planning corrigés dans la PR #124, validés le 2026-12-17, non déployés). **Priorité** : P1.
-- **Constat (2026-12-17, répétition D-197).** Les 17 PDF de planning envoyés le 2026-12-14 affichent 06:45–17:00 pour des missions de 07:45–18:00 : `date.timezone` = `UTC` dans le conteneur `surgicalhub-php` (lecture seule) et les gabarits formatent avec `|date("H:i")`, qui convertit dans le fuseau PHP par défaut (−1 h en hiver, −2 h en été). Les heures en base sont justes (`BusinessDateTimeImmutableType`, Europe/Brussels). Aucun fuseau Twig ni PHP n'est configuré dans le dépôt.
-- **Correctif (PR #124).** `planning_surgeon`, `planning_instrumentist`, `planning_global` : heures et jours `|date(…, false)` (fuseau métier de la mission, été / hiver automatiques), « Généré le » en `Europe/Brussels`. Révision de rendu dans `PlanningDocumentIdentity` : un PDF stocké avant le correctif n'est plus jamais réutilisé (renvoi manuel, récapitulatif, reprise d'un déploiement). Tests : `PlanningPdfTemplatesTest` (janvier et juillet, mission juste après minuit, sous PHP UTC), `PlanningDocumentIdentityTest`. Remplacement des PDF du 14 décembre : ADR D-197, Décision 5.
-- **Audit en lecture seule (2026-12-17), non corrigé — décision à prendre.**
-  - Faux à coup sûr : `emails/surgeon_mission_request_accepted.html.twig:23` et `_rejected.html.twig:23` (heure de la mission −1 h / −2 h) ; `emails/instrumentist_invitation.html.twig:71` et `.txt.twig:10` (heure d'expiration de l'invitation) ; pied « généré à » de `pdf/firm_invoice.html.twig:174` et `pdf/instrumentist_statement.html.twig:192` ; valeur « Invalidée le » du journal d'activité (`GovernedEntityActivityListener.php:207`).
-  - Seulement entre minuit et 01:00 / 02:00 : dates d'émission de `firm_invoice` (63, 89, 92) et `instrumentist_statement` (67, 93) ; raisons de verrou de `MissionEncodingOverviewService` (103, 113) ; date d'une mission commençant avant 01:00 / 02:00 dans `firm_invoice` (113).
-  - Vérifiés justes : push et in-app (heures de mission en fuseau métier), exports d'heures et statistiques, relances d'encodage, autres e-mails de planning.
-  - Un fuseau global (`twig.date.timezone` ou `date.timezone`) n'est pas recommandé tel quel : il décalerait `FirmInvoice.periodEnd` (23:59:59 UTC) au lendemain et les horodatages techniques.
-- **Prochaine action.** Déploiement avec D-197 (accord explicite) ; décision sur les points de l'audit (correctif par gabarit, hors PR #124).
 
 ### BL-001 — Supervision externe indépendante du VPS (#118)
 - **Module** : infrastructure. **Statut** : `BLOCKED` (choix d'option attendu). **Priorité** : P1.
@@ -125,10 +108,10 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 - **Réf.** Registre `D-195`, opération en attente.
 - **Constat.** Les 11 postes historiques ont été classés en production le 08/12 (9 `ISO_ODD`,
   2 `ISO_EVEN`). Janvier a été généré et publié pour le site Delta le 2026-12-14 (version 24)
-  avec des rotations inversées : voir **BL-123**. La Basilique n'est pas générée (aucune
+  avec des rotations inversées, corrigées en production le 2026-12-20 (**BL-123**, clos). La Basilique n'est pas générée (aucune
   instrumentiste affiliée, décision du 2026-12-20, BL-003).
-- **Prochaine action.** Corriger janvier par BL-123 ; générer la Basilique quand le manager le
-  décide (ses missions restent ouvertes sans instrumentiste tant qu'aucune affiliation n'existe) ; générer février seulement avec le correctif déployé.
+- **Prochaine action.** Générer la Basilique quand le manager le
+  décide (ses missions restent ouvertes sans instrumentiste tant qu'aucune affiliation n'existe) ; générer février (correctif D-197 déployé le 2026-12-20).
 
 ### BL-005 — Aucune limitation de débit sur l'authentification
 - **Module** : authentification et sécurité. **Statut** : `TODO`. **Priorité** : P1.
@@ -447,14 +430,12 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 
 ## 6. Chantiers implémentés mais non déployés
 
-`origin/main` (`5822ab6e`) est en avance sur la production (`b075c029`) : 135 fichiers du
-périmètre applicatif diffèrent. **Tout déploiement de `main` livre BL-060 et BL-062 ensemble.**
+Depuis le 2026-12-20, la production exécute `origin/main` `aa18f356` (`v2026.12.20-prod`) : BL-060
+et BL-062 sont déployés (section 7). BL-061 : code fusionné, rien n'est installé sur le serveur.
 
 | ID | Chantier | Fusion | Prio | Tests | Dépendances | Prochaine action |
 |---|---|---|---|---|---|---|
-| BL-060 | **D-196 : éligibilité et sécurisation des affectations (postes libres, Batch 01)**. Affiliation obligatoire, conflits futurs bloquants, verrous par instrumentiste, multi-salles D-156 encadré (Révision 3) | PR #106 `7b37b799` (2026-12-10) ; PR #113 `900b88e1` (portée des verrous, 2026-12-11) | P1 | `InstrumentistAssignmentSafetyD196Test`, `InstrumentistLockScopeD196Test`, `InstrumentistScheduleConcurrencyTest` ; suite backend en CI (#112) | accord de déploiement (donné le 2026-12-20 avec BL-123 ; BL-003 clos, non bloquant) ; résiduels sur les verrous à arbitrer (index composite `(instrumentist_id, start_at)`, verrou d'intervalle) | Déploiement avec le correctif BL-123 |
 | BL-061 | **D-164 : sauvegardes chiffrées, copie hors serveur, rotation, restauration distante** | PR #36 `d02d6ec7`, PR #38 `7cc1e828` | P1 | `deploy/server/backup/tests/*`, workflow `backup-d164.yml` | La passphrase est créée par l'utilisateur dans son propre terminal ; décision sur `archive_mysql_weekly.sh` ; installation (`install.sh --apply-scripts`, puis `--apply-crontab`) | **Aucun script D-164 installé.** Prérequis vérifiés en lecture seule le 2026-12-12 : passphrase `~/.surgicalhub-backup-passphrase` (600, 65 o, 25/10) **présente** ; gpg 2.4.4 ; rclone 1.74.3 (`~/bin`, dans le `PATH` de la crontab) avec le remote `gdrive:` ; conteneur `mysql` et `/opt/stack/mysql/.env` (`MYSQL_ROOT_PASSWORD` renseigné) ; images `mysql:8.0` (test de restauration) et `alpine:latest` ; volumes `surgicalhub_uploads`, `surgicalhub_var`, `medatwork_uploads` (`medclick_uploads` absent, ignoré par le script) ; 22 Go libres (78 %). **Manquent** : `/home/deploy/scripts/surgicalhub-backup/` ; `~/.config/surgicalhub-backup.conf` (facultatif, valeurs par défaut) ; dossier Drive `surgicalhub-chiffre` (créé à la première copie) ; lignes de crontab D-164 (4 anciennes lignes actives). **Décisions** : confirmer qu'une copie de la passphrase existe hors serveur ; sort de `archive_mysql_weekly.sh`, qui recopie chaque semaine les dumps en clair ; `deploy/remote.sh` appelle encore l'ancien `backup_mysql.sh` |
-| BL-062 | D-193 : présence du délégué dans l'en-tête des cartes d'intervention | PR #103 `1ecfdb1f` (2026-12-10) | P2 | tests backend et frontend de la PR, recette navigateur 4 rôles | Part avec BL-060 | Déploiement groupé sur accord |
 
 Hors périmètre de déploiement : la CI backend (#112, #114, #117, voir BL-092) agit sur GitHub
 seulement.
@@ -465,6 +446,10 @@ seulement.
 
 | ID | Chantier | Statut | Preuve |
 |---|---|---|---|
+| BL-123 | P0 : rotations « une semaine sur deux » inversées à partir de janvier 2027 (semaine ISO 53) | DEPLOYED (2026-12-20) | D-197, PR #124 fusionnée (`aa18f356`), `v2026.12.20-prod` (OFFICIAL). En production : 11 postes restaurés en alternance continue (`restore-alternation --apply`), 12 missions de janvier corrigées (`reconcile-rotation --apply`, hash `2b162df5436fc1e0`, 8 `MOVE`, 4 `RELINK`), nouvelle simulation janvier – mars sans correction, 19 récapitulatifs envoyés (0 échec, 0 doublon, #62 exclu). Détail : `docs/production.md`, ligne `v2026.12.20-prod` ; audit `docs/audits/2026-12-17-rotation-2027-semaine-53.md`. |
+| BL-124 | Horaires des PDF de planning décalés d'une heure (PHP en UTC en production) | DEPLOYED (2026-12-20) | Gabarits `planning_surgeon`, `planning_instrumentist`, `planning_global` en fuseau métier (PR #124, `v2026.12.20-prod`) ; les 17 PDF du 14 décembre remplacés par des PDF corrigés (07:45 / 13:00 / 18:00, aucun décalage) et envoyés le 2026-12-20. Hors de ce chantier, non corrigés et sans décision (audit du 2026-12-17) : heures des e-mails `surgeon_mission_request_accepted` / `_rejected` et `instrumentist_invitation`, pieds « généré à » de `firm_invoice` et `instrumentist_statement`, « Invalidée le » du journal d'activité ; cas limites entre minuit et 01:00 / 02:00 (factures firmes, relevés, raisons de verrou). Un fuseau global (`twig.date.timezone` ou `date.timezone`) n'est pas recommandé tel quel : il décalerait `FirmInvoice.periodEnd` et les horodatages techniques. |
+| BL-060 | **D-196 : éligibilité et sécurisation des affectations (postes libres, Batch 01)**. Affiliation obligatoire, conflits futurs bloquants, verrous par instrumentiste, multi-salles D-156 encadré (Révision 3) | DEPLOYED (2026-12-20) | PR #106 `7b37b799`, PR #113 `900b88e1`, ancêtres de `aa18f356` = `v2026.12.20-prod` (release active). Prérequis relus en production avant activation (index, données). BL-003 clos par décision (aucune affiliation à la Basilique). Reste ouverte l'opération du registre `D-196` : arbitrage des verrous résiduels (index composite `(instrumentist_id, start_at)`, verrou d'intervalle). |
+| BL-062 | D-193 : présence du délégué dans l'en-tête des cartes d'intervention | DEPLOYED (2026-12-20) | PR #103 `1ecfdb1f`, ancêtre de `aa18f356` = `v2026.12.20-prod` (release active). |
 | BL-003 | Affiliation des instrumentistes au site Basilique | DONE (2026-12-20, décision de l'utilisateur) | Décision métier volontaire de l'utilisateur (2026-12-20) : **aucune instrumentiste n'est affiliée à la Basilique pour le moment** ; configuration conservée, règles D-196 maintenues ; les missions de la Basilique restent non pourvues tant qu'aucun manager ne crée d'affiliation. Ce n'est pas une anomalie de configuration et ce n'est plus un prérequis du déploiement de D-196 ni du correctif BL-123. Contrôle du 2026-12-20 (lecture seule) : seul membre du site 3, le chirurgien #10 ; #1195 (18/12) passée `OPEN`, sans instrumentiste. |
 | BL-026 | Historique des déploiements incomplet dans `docs/production.md` (v2026.11.10 → v2026.12.05) | DONE (2026-12-13) | Les contrôles de version et lignes d'historique des PR #90, #92, #94, #99 et #102 (en conflit, 57 à 70 commits de retard) sont reportés tels quels, une seule fois, dans `docs/production.md` par la PR #121 (clôture de l'audit) ; les cinq PR sont fermées en y renvoyant, leurs branches conservées ; leurs entrées de registre étaient déjà reprises par #120. #119 (incident DNS) fusionnée : `cd5fdc94` |
 | BL-090 | Planning V2, P0 : reprise d'une mission après sa remise dans le pool (D-117) | DEPLOYED | `e71fe2b9` ancêtre de `b075c029` ; contrainte unique `mission_claim.mission_id` supprimée (`Version20260212093000`) ; `MissionPostDeployService::claim()` ne lit plus `MissionClaim` ; tests `MissionLifecycleControllerTest::test_claim_after_release_*`, `OrdinaryMissionDispatchNonRegressionTest::test_pool_claim_release_and_new_claim` |
