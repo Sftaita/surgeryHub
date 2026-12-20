@@ -18169,6 +18169,11 @@ Sauvegarde vérifiée ; déploiement officiel ; `restore-alternation` vérificat
 aperçu des courriels et des PDF (`--replaces-deployment`), validation, `--send-emails` ; contrôle
 de l'interface.
 
+**Réalisé le 2026-12-20 (`v2026.12.20-prod`, `aa18f35`).** Les 11 postes ont été restaurés et les 12 missions
+corrigées (hash `2b162df5436fc1e0`, acteur #7). Une nouvelle simulation de janvier à mars ne trouve
+plus rien à corriger. Les 19 récapitulatifs sont partis après validation (17 avec le PDF corrigé),
+sans échec ni doublon ; le compte #62 est exclu. Détail : `docs/production.md`.
+
 ### Tests
 
 `RecurrenceExpanderTest` (dates de janvier 2027, continuité décembre → janvier, équivalence ISO
