@@ -1534,12 +1534,14 @@
           124
         ],
         "commits": [
-          "f67d5d83",
-          "76319f91",
-          "0cb203b1",
-          "b3c60d58",
-          "8aa49bc0",
-          "64775af7"
+          "bf070320",
+          "1338d7f1",
+          "873fab77",
+          "8b55a10c",
+          "f4cf88b6",
+          "4090e37d",
+          "240dc74f",
+          "93bb984e"
         ]
       },
       "nextAction": "Validé fonctionnellement le 2026-12-17 (D-197, BL-124) ; interface de la Décision 6 livrée le 2026-12-18 dans la PR #124. Fusion, déploiement, correction des données et envois soumis à la validation finale, après BL-003 et analyse des 67 commits non déployés.",
