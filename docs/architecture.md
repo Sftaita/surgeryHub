@@ -2401,16 +2401,25 @@ Le menu latéral "Planning" et le chemin nu `/app/m/planning` pointent vers
 
 **Modèle** : `SurgeonSchedulePost` (poste récurrent d'un chirurgien, rattaché à un site
 obligatoire) porte une `RecurrenceRule` embarquée (`frequency` WEEKLY/MONTHLY,
-`interval`, `weekdays`, `anchorDate`, `monthWeeks`, et depuis D-195 `weekPattern`) :
-semaines ISO 8601 paires / impaires (`ISO_EVEN` / `ISO_ODD`, jamais décalées par une année
-ISO de 53 semaines), alternance stricte une semaine sur N depuis une date de référence
-(`ALTERNATING`), chaque semaine, ou mensuel (n-ièmes jours du mois). **Moteur unique** :
+`interval`, `weekdays`, `anchorDate`, `monthWeeks`, et depuis D-195 `weekPattern`) : chaque
+semaine (`EVERY_WEEK`), alternance continue une semaine sur N depuis une date de référence
+(`ALTERNATING`, sans rupture au changement d'année ni recalage sur la parité ISO — D-197), ou
+mensuel (n-ièmes jours du mois). Les lignes encore stockées `ISO_EVEN` / `ISO_ODD` (D-195) sont
+appliquées comme l'alternance de leur preset historique (ancres 2024-01-08 / 2024-01-01) et ne
+sont plus écrites (D-197, BL-123). **Moteur unique** :
 `RecurrenceExpander` (service pur, sans base) — le générateur, les résolveurs d'absence, les
 salles libérées et, demain, les postes libres l'utilisent ; aucune autre classe ne calcule une
-phase de semaine ou une parité ISO (test d'architecture `SingleRecurrenceEngineTest`). Un
-poste antérieur à D-195 non classé (`weekPattern` NULL) garde exactement le comportement
-historique (alternance depuis l'ancre) jusqu'à sa classification explicite
-(`app:recurrence:classify-week-pattern`). Les horaires viennent de `ShiftPeriodConfig` (MATIN/APRES_MIDI/
+phase de semaine, et plus aucune classe — moteur compris — ne calcule un numéro de semaine ISO
+(test d'architecture `SingleRecurrenceEngineTest`). Un poste non classé (`weekPattern` NULL)
+garde le comportement historique (alternance depuis l'ancre) ; la restauration explicite des
+lignes héritées passe par `app:recurrence:restore-alternation` et la correction des missions
+publiées par `app:planning:reconcile-rotation` (D-197, simulation par défaut). Le formulaire des
+postes saisit l'alternance par sa « Date de référence de la rotation » (un jour du poste,
+indépendante de la date de début) ; l'édition conserve l'ancre appliquée tant que la phase ne
+change pas, et l'aperçu des six prochaines occurrences comme la « prochaine occurrence » des
+fiches sont calculés par le serveur (`RecurrenceExpander::nextOccurrences()`,
+`POST /api/planning/surgeon-posts/recurrence-preview`) — aucun moteur de récurrence côté
+frontend (D-197, Décision 6). Les horaires viennent de `ShiftPeriodConfig` (MATIN/APRES_MIDI/
 JOURNEE configurables par site), jamais codés en dur sur le poste.
 
 ```

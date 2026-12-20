@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { presetToRecurrence, recurrenceToPreset } from "./recurrencePresets";
-import { summarizeRecurrence } from "./planningV2.types";
+import { RECURRENCE_PRESET_OPTIONS, presetToRecurrence, recurrenceToPreset, referenceDateForEdit } from "./recurrencePresets";
+import { formatLongDate, formatLongDateWithDay, summarizeRecurrence } from "./planningV2.types";
 import type { RecurrenceRuleV2 } from "./planningV2.types";
 
 describe("presetToRecurrence() — MONTHLY_NTH_WEEKDAY mapping", () => {
@@ -42,35 +42,51 @@ describe("recurrenceToPreset() — round-tripping existing posts", () => {
   });
 });
 
-describe("D-195 — semaines ISO paires / impaires vs alternance stricte", () => {
+describe("D-197 — alternance continue, plus de semaines ISO paires / impaires", () => {
   const weekly = (extra: Partial<RecurrenceRuleV2>): RecurrenceRuleV2 =>
     ({ frequency: "WEEKLY", interval: 2, weekdays: [4], anchorDate: "2027-01-04", monthWeeks: [], ...extra });
 
-  it("sends an explicit ISO pattern for the parity presets", () => {
-    expect(presetToRecurrence("ODD_WEEKS", [4], "2026-12-01").weekPattern).toBe("ISO_ODD");
-    expect(presetToRecurrence("EVEN_WEEKS", [1], "2026-12-01").weekPattern).toBe("ISO_EVEN");
-    expect(presetToRecurrence("WEEKLY", [1], "2026-12-01")).toMatchObject({ interval: 1, weekPattern: "EVERY_WEEK" });
+  it("offers « Toutes les semaines », « Une semaine sur deux » and the monthly mode, never an ISO parity", () => {
+    expect(RECURRENCE_PRESET_OPTIONS.map((o) => o.key)).toEqual(["WEEKLY", "EVERY_OTHER_WEEK", "MONTHLY_NTH_WEEKDAY"]);
+    expect(RECURRENCE_PRESET_OPTIONS.map((o) => o.label)).toEqual(["Toutes les semaines", "Une semaine sur deux", "Certains jours du mois"]);
+    expect(RECURRENCE_PRESET_OPTIONS.map((o) => o.label).join(" ")).not.toMatch(/ISO|paires|impaires/);
   });
 
-  it("sends a strict alternation from the start date, or keeps an existing reference date", () => {
-    expect(presetToRecurrence("EVERY_OTHER_WEEK", [2], "2026-12-01")).toMatchObject({ interval: 2, anchorDate: "2026-12-01", weekPattern: "ALTERNATING" });
-    expect(presetToRecurrence("EVERY_OTHER_WEEK", [2], "2027-03-01", [], "2026-10-19").anchorDate).toBe("2026-10-19");
+  it("counts an alternation from its reference date, independent of the start date", () => {
+    expect(presetToRecurrence("WEEKLY", [1], "2026-12-01")).toMatchObject({ interval: 1, anchorDate: "2026-12-01", weekPattern: "EVERY_WEEK" });
+    expect(presetToRecurrence("EVERY_OTHER_WEEK", [5], "2027-03-01", [], "2027-01-15"))
+      .toEqual({ frequency: "WEEKLY", interval: 2, weekdays: [5], anchorDate: "2027-01-15", monthWeeks: [], weekPattern: "ALTERNATING" });
+    // Reference date before the start date: kept as is (the server checks it is a day of the post).
+    expect(presetToRecurrence("EVERY_OTHER_WEEK", [5], "2027-01-04", [], "2026-01-02").anchorDate).toBe("2026-01-02");
+  });
+
+  it("edits an existing rotation from the reference date given by the server (the server keeps the technical anchor)", () => {
+    const restored = weekly({ weekPattern: "ALTERNATING", anchorDate: "2024-01-01", weekdays: [5], referenceDate: "2026-12-18" });
+    expect(recurrenceToPreset(restored)).toBe("EVERY_OTHER_WEEK");
+    expect(referenceDateForEdit(restored)).toBe("2026-12-18");
+    const legacyOdd = weekly({ weekPattern: "ISO_ODD", effectiveWeekPattern: "ALTERNATING", effectiveAnchorDate: "2024-01-01", effectiveInterval: 2, referenceDate: "2026-12-24" });
+    expect(recurrenceToPreset(legacyOdd)).toBe("EVERY_OTHER_WEEK");
+    expect(referenceDateForEdit(legacyOdd)).toBe("2026-12-24");
+    expect(referenceDateForEdit(weekly({ interval: 1, weekPattern: "EVERY_WEEK", referenceDate: null }))).toBe("");
+  });
+
+  it("writes dates the way the manager reads them", () => {
+    expect(formatLongDate("2027-01-15")).toBe("15 janvier 2027");
+    expect(formatLongDateWithDay("2027-01-15")).toBe("Vendredi 15 janvier 2027");
+    expect(formatLongDateWithDay("2027-03-26")).toBe("Vendredi 26 mars 2027");
   });
 
   it("maps the stored pattern back to its preset, never guessing from the anchor", () => {
-    expect(recurrenceToPreset(weekly({ weekPattern: "ISO_ODD" }))).toBe("ODD_WEEKS");
-    expect(recurrenceToPreset(weekly({ weekPattern: "ISO_EVEN" }))).toBe("EVEN_WEEKS");
     expect(recurrenceToPreset(weekly({ weekPattern: "ALTERNATING", anchorDate: "2024-01-01" }))).toBe("EVERY_OTHER_WEEK");
-    // Unclassified legacy rule built from the old preset anchor: not presented as ISO.
     expect(recurrenceToPreset(weekly({ weekPattern: null, anchorDate: "2024-01-01" }))).toBe("EVERY_OTHER_WEEK");
     expect(recurrenceToPreset(weekly({ interval: 1, weekPattern: undefined }))).toBe("WEEKLY");
   });
 
-  it("summarises each mode distinctly and flags an unclassified alternation", () => {
-    expect(summarizeRecurrence(weekly({ weekPattern: "ISO_ODD" }))).toBe("Semaines ISO impaires · jeu");
-    expect(summarizeRecurrence(weekly({ weekPattern: "ISO_EVEN" }))).toBe("Semaines ISO paires · jeu");
-    expect(summarizeRecurrence(weekly({ weekPattern: "ALTERNATING", anchorDate: "2026-10-19" }))).toBe("Une semaine sur 2 (depuis le 19/10/2026) · jeu");
-    expect(summarizeRecurrence(weekly({ weekPattern: null }))).toBe("Une semaine sur 2 (à confirmer) · jeu");
-    expect(summarizeRecurrence(weekly({ interval: 1, weekPattern: "EVERY_WEEK" }))).toBe("Toutes les semaines · jeu");
+  it("summarises every alternation explicitly, without technical anchor nor ISO parity", () => {
+    expect(summarizeRecurrence(weekly({ weekPattern: "ISO_ODD", effectiveAnchorDate: "2024-01-01", effectiveInterval: 2, weekdays: [5] }))).toBe("Vendredi — Une semaine sur deux");
+    expect(summarizeRecurrence(weekly({ weekPattern: "ALTERNATING", anchorDate: "2026-10-19" }))).toBe("Jeudi — Une semaine sur deux");
+    expect(summarizeRecurrence(weekly({ weekPattern: "ALTERNATING", interval: 3 }))).toBe("Jeudi — Une semaine sur 3");
+    expect(summarizeRecurrence(weekly({ weekPattern: null }))).toBe("Jeudi — Une semaine sur deux (à confirmer)");
+    expect(summarizeRecurrence(weekly({ interval: 1, weekPattern: "EVERY_WEEK", weekdays: [1, 4] }))).toBe("Lundi et jeudi — Toutes les semaines");
   });
 });

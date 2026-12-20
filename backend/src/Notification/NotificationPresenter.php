@@ -330,7 +330,9 @@ final class NotificationPresenter
                 'body' => self::deployedManagerBody($p),
                 'category' => 'planning', 'actionLabel' => 'Voir les missions',
             ],
-            'PLANNING_CHANGE_SUMMARY' => ['title' => 'Votre planning a été modifié', 'body' => self::changeSummaryBody($p), 'category' => 'planning', 'actionLabel' => 'Voir mon planning'],
+            // D-197 — the correction of a published planning carries its own wording (PDF corrected,
+            // offer withdrawn…); any other recap keeps the generic one.
+            'PLANNING_CHANGE_SUMMARY' => ['title' => self::str($p, 'correctionTitle') ?? 'Votre planning a été modifié', 'body' => self::str($p, 'correctionBody') ?? self::changeSummaryBody($p), 'category' => 'planning', 'actionLabel' => 'Voir mon planning'],
             'PLANNING_RESENT_MANUAL' => [
                 'title' => 'Planning renvoyé',
                 'body' => self::str($p, 'periodFrom') && self::str($p, 'periodTo')

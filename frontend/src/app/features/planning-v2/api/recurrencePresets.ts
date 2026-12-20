@@ -2,9 +2,13 @@ import type { RecurrenceFrequency, RecurrenceRuleV2, RecurrenceWeekPattern } fro
 
 /**
  * Friendly recurrence presets shown in a single Select (per the handoff spec), mapped
- * onto the model the backend understands. D-195: "Semaines paires / impaires" are ISO 8601
- * week parity (weekPattern ISO_EVEN / ISO_ODD — never shifted by a 53-week ISO year), distinct
- * from "Une semaine sur deux" (weekPattern ALTERNATING, counted from the start date).
+ * onto the model the backend understands. D-197 (BL-123) — "Une semaine sur deux" is ALWAYS a
+ * continuous alternation from a reference date (weekPattern ALTERNATING), whatever the year or
+ * the ISO week number: the D-195 ISO parity presets ("Semaines ISO paires / impaires") are
+ * removed (they inverted the rotations after the 53-week ISO year 2026) and refused by the
+ * server. Its reference date ("Date de référence de la rotation") is its own field, a day of the
+ * post, independent of the validity start date; editing a post shows the date the server gives
+ * (recurrence.referenceDate) and the server keeps the stored anchor while the phase is unchanged.
  *
  * MONTHLY_NTH_WEEKDAY ("Certains jours du mois") generalizes the old fixed MONTHLY_1ST..4TH
  * presets: the backend (Batch 14A/14B) now stores explicit weekdays[] + monthWeeks[] (1-5)
@@ -14,23 +18,19 @@ import type { RecurrenceFrequency, RecurrenceRuleV2, RecurrenceWeekPattern } fro
  */
 export type RecurrencePresetKey =
   | "WEEKLY"
-  | "EVEN_WEEKS"
-  | "ODD_WEEKS"
   | "EVERY_OTHER_WEEK"
   | "MONTHLY_NTH_WEEKDAY";
 
 export const RECURRENCE_PRESET_OPTIONS: Array<{ key: RecurrencePresetKey; label: string }> = [
   { key: "WEEKLY", label: "Toutes les semaines" },
-  { key: "EVEN_WEEKS", label: "Semaines ISO paires" },
-  { key: "ODD_WEEKS", label: "Semaines ISO impaires" },
-  { key: "EVERY_OTHER_WEEK", label: "Une semaine sur deux (à partir de la date de début)" },
+  { key: "EVERY_OTHER_WEEK", label: "Une semaine sur deux" },
   { key: "MONTHLY_NTH_WEEKDAY", label: "Certains jours du mois" },
 ];
 
 /** What the create/edit post form offers. Identical to the full catalogue — nothing is hidden. */
 export const LAUNCH_RECURRENCE_PRESET_OPTIONS = RECURRENCE_PRESET_OPTIONS;
 
-/** Placeholder anchor when no start date is set yet (ISO rules ignore it; the server normalises). */
+/** Placeholder anchor when no date is set yet (the form requires the dates before submitting). */
 const FALLBACK_ANCHOR = "2024-01-01";
 
 export function presetIsMonthly(key: RecurrencePresetKey): boolean {
@@ -43,7 +43,7 @@ export interface RecurrenceRuleInput {
   weekdays: number[];
   anchorDate: string;
   monthWeeks: number[];
-  /** D-195 — always explicit for WEEKLY presets, null for MONTHLY. */
+  /** D-195 / D-197 — always explicit for WEEKLY presets (EVERY_WEEK or ALTERNATING), null for MONTHLY. */
   weekPattern: RecurrenceWeekPattern | null;
 }
 
@@ -56,19 +56,15 @@ export function presetToRecurrence(
   weekdays: number[],
   startDate: string,
   monthWeeks: number[] = [],
-  /** Editing an existing alternation: keep its reference date (never silently re-phase it). */
-  keepAlternationAnchor?: string,
+  /** D-197 — "Une semaine sur deux": the rotation's reference date (form field), sent as the anchor. */
+  referenceDate?: string,
 ): RecurrenceRuleInput {
   const anchor = startDate || FALLBACK_ANCHOR;
   switch (key) {
     case "WEEKLY":
       return { frequency: "WEEKLY", interval: 1, weekdays, anchorDate: anchor, monthWeeks: [], weekPattern: "EVERY_WEEK" };
     case "EVERY_OTHER_WEEK":
-      return { frequency: "WEEKLY", interval: 2, weekdays, anchorDate: keepAlternationAnchor || anchor, monthWeeks: [], weekPattern: "ALTERNATING" };
-    case "EVEN_WEEKS":
-      return { frequency: "WEEKLY", interval: 2, weekdays, anchorDate: anchor, monthWeeks: [], weekPattern: "ISO_EVEN" };
-    case "ODD_WEEKS":
-      return { frequency: "WEEKLY", interval: 2, weekdays, anchorDate: anchor, monthWeeks: [], weekPattern: "ISO_ODD" };
+      return { frequency: "WEEKLY", interval: 2, weekdays, anchorDate: referenceDate || anchor, monthWeeks: [], weekPattern: "ALTERNATING" };
     case "MONTHLY_NTH_WEEKDAY":
       return { frequency: "MONTHLY", interval: 1, weekdays, anchorDate: anchor, monthWeeks, weekPattern: null };
   }
@@ -79,12 +75,10 @@ export function recurrenceToPreset(rule: RecurrenceRuleV2): RecurrencePresetKey 
   if (rule.frequency === "MONTHLY") {
     return "MONTHLY_NTH_WEEKDAY";
   }
-  // D-195 — the stored pattern decides; the anchor is never used to guess ISO parity.
-  switch (rule.weekPattern) {
+  // D-197 — the behaviour the server applies decides (a legacy ISO row is an alternation).
+  switch (rule.effectiveWeekPattern ?? rule.weekPattern) {
     case "ISO_EVEN":
-      return "EVEN_WEEKS";
     case "ISO_ODD":
-      return "ODD_WEEKS";
     case "ALTERNATING":
       return "EVERY_OTHER_WEEK";
     case "EVERY_WEEK":
@@ -93,4 +87,13 @@ export function recurrenceToPreset(rule: RecurrenceRuleV2): RecurrencePresetKey 
       // Unclassified legacy rule: shown as an alternation "à confirmer" (summarizeRecurrence).
       return rule.interval >= 2 ? "EVERY_OTHER_WEEK" : "WEEKLY";
   }
+}
+
+/**
+ * D-197 — the reference date the edit form starts from: the one the server shows for this
+ * rotation (a day of the post, same phase as the stored anchor, which the server keeps when the
+ * phase does not change). Empty for any other rule: the manager picks one.
+ */
+export function referenceDateForEdit(rule: RecurrenceRuleV2 | undefined | null): string {
+  return rule?.referenceDate ?? "";
 }

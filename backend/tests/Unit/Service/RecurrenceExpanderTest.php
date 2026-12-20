@@ -10,8 +10,11 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * D-195 — the single recurrence engine: ISO 8601 parity, strict alternation, every week,
- * monthly, validity window — and the exact historical behaviour for unclassified rules.
+ * D-195 / D-197 — the single recurrence engine. D-197 (BL-123): a "one week out of two" rule is
+ * a continuous alternation from its anchor, never the ISO week parity — across every year change,
+ * the 53-week ISO years 2026 and 2032 included; a legacy ISO_ODD / ISO_EVEN row (D-195) is the
+ * alternation of its historical preset (2024-01-01 / 2024-01-08). Every week, monthly, legacy
+ * NULL-pattern rules and the validity window are unchanged.
  */
 final class RecurrenceExpanderTest extends TestCase
 {
@@ -30,6 +33,18 @@ final class RecurrenceExpanderTest extends TestCase
             ->setInterval($interval)
             ->setAnchorDate(new \DateTimeImmutable($anchor))
             ->setWeekPattern($pattern);
+    }
+
+    /** "Semaines impaires" historical preset (2024-01-01) — the alternation every such post followed until December 2026. */
+    private static function odd(array $weekdays): RecurrenceRule
+    {
+        return self::weekly($weekdays, RecurrenceWeekPattern::ALTERNATING, 2, '2024-01-01');
+    }
+
+    /** "Semaines paires" historical preset (2024-01-08). */
+    private static function even(array $weekdays): RecurrenceRule
+    {
+        return self::weekly($weekdays, RecurrenceWeekPattern::ALTERNATING, 2, '2024-01-08');
     }
 
     /** @return string[] */
@@ -59,90 +74,127 @@ final class RecurrenceExpanderTest extends TestCase
         return ($mod < 0 ? $mod + $interval : $mod) === 0;
     }
 
-    // ── Transition décembre 2026 – janvier 2027 (2026 = année ISO de 53 semaines) ──
+    // ── Incident BL-123 : janvier 2027, dates attendues ──
 
-    public function test_iso_odd_thursday_december_2026_to_march_2027_follows_iso_numbering(): void
+    public function test_january_2027_dates_of_the_posts_of_the_incident(): void
     {
-        // Same dates as the production impact report (docs/planning-week-parity-iso.md §3.3).
+        // Friday, "impaires" (post 19): 15 and 29 January — not 8 and 22.
+        self::assertSame(['2027-01-01', '2027-01-15', '2027-01-29'], $this->dates(self::odd([5]), '2027-01-01', '2027-01-31'));
+        // Thursday, "impaires" (posts 12, 13): 14 and 28 — not 7 and 21.
+        self::assertSame(['2027-01-14', '2027-01-28'], $this->dates(self::odd([4]), '2027-01-01', '2027-01-31'));
+        // Tuesday, "paires" (post 21): 5 and 19 — not 12 and 26.
+        self::assertSame(['2027-01-05', '2027-01-19'], $this->dates(self::even([2]), '2027-01-01', '2027-01-31'));
+        // The Monday pair: "paires" (post 24) 4 and 18, "impaires" (post 25) 11 and 25.
+        self::assertSame(['2027-01-04', '2027-01-18'], $this->dates(self::even([1]), '2027-01-01', '2027-01-31'));
+        self::assertSame(['2027-01-11', '2027-01-25'], $this->dates(self::odd([1]), '2027-01-01', '2027-01-31'));
+    }
+
+    public function test_december_2026_to_january_2027_is_continuous(): void
+    {
+        // The worked December 2026 Fridays (4, 18) then 1, 15, 29 January: always 14 days.
         self::assertSame(
-            ['2026-12-03', '2026-12-17', '2026-12-31', '2027-01-07', '2027-01-21', '2027-02-04', '2027-02-18', '2027-03-04', '2027-03-18'],
-            $this->dates(self::weekly([4], RecurrenceWeekPattern::ISO_ODD, 2, '2027-01-04'), '2026-12-01', '2027-03-31'),
+            ['2026-12-04', '2026-12-18', '2027-01-01', '2027-01-15', '2027-01-29', '2027-02-12', '2027-02-26'],
+            $this->dates(self::odd([5]), '2026-12-01', '2027-02-28'),
+        );
+        self::assertSame(
+            ['2026-12-07', '2026-12-21', '2027-01-04', '2027-01-18', '2027-02-01', '2027-02-15'],
+            $this->dates(self::even([1]), '2026-12-01', '2027-02-28'),
         );
     }
 
-    public function test_iso_even_monday_december_2026_to_march_2027_follows_iso_numbering(): void
+    // ── Lignes ISO héritées de D-195 : lues comme l'alternance continue du préréglage ──
+
+    /** @return iterable<string, array{RecurrenceWeekPattern, string, string}> */
+    public static function legacyIsoRows(): iterable
     {
-        self::assertSame(
-            ['2026-12-07', '2026-12-21', '2027-01-11', '2027-01-25', '2027-02-08', '2027-02-22', '2027-03-08', '2027-03-22'],
-            $this->dates(self::weekly([1], RecurrenceWeekPattern::ISO_EVEN, 2, '2027-01-11'), '2026-12-01', '2027-03-31'),
-        );
+        yield 'ISO_ODD (D-195, ancre 2027-01-04)'  => [RecurrenceWeekPattern::ISO_ODD, '2027-01-04', '2024-01-01'];
+        yield 'ISO_EVEN (D-195, ancre 2027-01-11)' => [RecurrenceWeekPattern::ISO_EVEN, '2027-01-11', '2024-01-08'];
+        yield 'ISO_ODD, ancre quelconque'          => [RecurrenceWeekPattern::ISO_ODD, '2019-05-15', '2024-01-01'];
     }
 
-    public function test_two_consecutive_odd_iso_weeks_after_week_53(): void
+    #[DataProvider('legacyIsoRows')]
+    public function test_legacy_iso_rows_are_the_continuous_alternation_of_their_preset_every_day_2024_to_2034(RecurrenceWeekPattern $pattern, string $storedAnchor, string $presetAnchor): void
     {
-        // 2026-12-28 = 2026-W53, 2027-01-04 = 2027-W01: both odd, consecutive weeks.
-        $odd = self::weekly([1], RecurrenceWeekPattern::ISO_ODD);
-        self::assertSame(['2026-12-28', '2027-01-04', '2027-01-18'], $this->dates($odd, '2026-12-22', '2027-01-24'));
-
-        // Even posts: W52 (2026-12-21) then W02 (2027-01-11) — a three-week gap.
-        $even = self::weekly([1], RecurrenceWeekPattern::ISO_EVEN);
-        self::assertSame(['2026-12-21', '2027-01-11'], $this->dates($even, '2026-12-14', '2027-01-17'));
+        $legacy = self::weekly([1, 2, 3, 4, 5, 6, 7], $pattern, 2, $storedAnchor);
+        $preset = self::weekly([1, 2, 3, 4, 5, 6, 7], RecurrenceWeekPattern::ALTERNATING, 2, $presetAnchor);
+        $start  = new \DateTimeImmutable('2000-01-01');
+        $days   = 0;
+        for ($d = new \DateTimeImmutable('2024-01-01'); $d <= new \DateTimeImmutable('2034-12-31'); $d = $d->modify('+1 day')) {
+            self::assertSame($this->x->occursOn($preset, $start, null, $d), $this->x->occursOn($legacy, $start, null, $d), $d->format('Y-m-d'));
+            $days++;
+        }
+        self::assertSame(4018, $days);
+        self::assertSame(RecurrenceWeekPattern::ALTERNATING, $legacy->effectiveWeekPattern(), 'never an ISO parity');
     }
 
-    public function test_iso_week_belongs_to_the_iso_week_year_not_the_calendar_year(): void
+    // ── Continuité jusqu'en 2034 (années ISO de 53 semaines 2026 et 2032 comprises) ──
+
+    public function test_alternation_is_continuous_every_weekday_from_2024_to_2034(): void
     {
-        // Friday 2027-01-01 belongs to 2026-W53 (odd); Monday 2025-12-29 to 2026-W01 (odd);
-        // Monday 2029-12-31 to 2030-W01 (odd).
-        $friOdd = self::weekly([5], RecurrenceWeekPattern::ISO_ODD);
-        self::assertTrue($this->x->occursOn($friOdd, new \DateTimeImmutable('2020-01-01'), null, new \DateTimeImmutable('2027-01-01')));
-        $monOdd = self::weekly([1], RecurrenceWeekPattern::ISO_ODD);
-        self::assertTrue($this->x->occursOn($monOdd, new \DateTimeImmutable('2020-01-01'), null, new \DateTimeImmutable('2025-12-29')));
-        self::assertTrue($this->x->occursOn($monOdd, new \DateTimeImmutable('2020-01-01'), null, new \DateTimeImmutable('2029-12-31')));
-    }
-
-    /** @return iterable<string, array{string, string}> last Monday of the ISO year, first Monday of the next */
-    public static function isoYearTransitions(): iterable
-    {
-        // 53-week ISO years.
-        yield '2015→2016 (53)' => ['2015-12-28', '2016-01-04'];
-        yield '2020→2021 (53)' => ['2020-12-28', '2021-01-04'];
-        yield '2026→2027 (53)' => ['2026-12-28', '2027-01-04'];
-        yield '2032→2033 (53)' => ['2032-12-27', '2033-01-03'];
-        yield '2037→2038 (53)' => ['2037-12-28', '2038-01-04'];
-        // 52-week ISO years.
-        yield '2024→2025 (52)' => ['2024-12-23', '2024-12-30'];
-        yield '2025→2026 (52)' => ['2025-12-22', '2025-12-29'];
-        yield '2027→2028 (52)' => ['2027-12-27', '2028-01-03'];
-    }
-
-    #[DataProvider('isoYearTransitions')]
-    public function test_iso_parity_never_inverts_across_any_iso_year_transition(string $lastMonday, string $firstMonday): void
-    {
-        $last  = new \DateTimeImmutable($lastMonday);
-        $first = new \DateTimeImmutable($firstMonday);
-        self::assertSame('01', $first->format('W'));
-        $lastWeek = (int) $last->format('W');
-        $start = new \DateTimeImmutable('2000-01-01');
-
-        $odd  = self::weekly([1], RecurrenceWeekPattern::ISO_ODD);
-        $even = self::weekly([1], RecurrenceWeekPattern::ISO_EVEN);
-
-        // W01 is always odd, whatever the previous year's length.
-        self::assertTrue($this->x->occursOn($odd, $start, null, $first));
-        self::assertFalse($this->x->occursOn($even, $start, null, $first));
-        // The last week keeps its own ISO parity (W53 odd, W52 even).
-        self::assertSame($lastWeek % 2 === 1, $this->x->occursOn($odd, $start, null, $last));
-        self::assertSame($lastWeek % 2 === 0, $this->x->occursOn($even, $start, null, $last));
-
-        // Every Monday of the 8 weeks around the transition matches its own ISO number.
-        for ($d = $last->modify('-21 days'); $d <= $first->modify('+28 days'); $d = $d->modify('+7 days')) {
-            $isOdd = ((int) $d->format('W')) % 2 === 1;
-            self::assertSame($isOdd, $this->x->occursOn($odd, $start, null, $d), $d->format('Y-m-d'));
-            self::assertSame(!$isOdd, $this->x->occursOn($even, $start, null, $d), $d->format('Y-m-d'));
+        foreach ([1, 2, 3, 4, 5] as $weekday) {
+            foreach (['odd' => self::odd([$weekday]), 'even' => self::even([$weekday])] as $name => $rule) {
+                $dates = $this->dates($rule, '2024-01-01', '2034-12-31');
+                self::assertGreaterThan(280, count($dates));
+                for ($i = 1, $n = count($dates); $i < $n; $i++) {
+                    $gap = (new \DateTimeImmutable($dates[$i - 1]))->diff(new \DateTimeImmutable($dates[$i]))->days;
+                    self::assertSame(14, $gap, sprintf('%s day %d: %s → %s', $name, $weekday, $dates[$i - 1], $dates[$i]));
+                }
+            }
         }
     }
 
-    // ── Alternance stricte ──
+    public function test_odd_and_even_presets_share_every_week_exactly_once_until_2034(): void
+    {
+        $start = new \DateTimeImmutable('2000-01-01');
+        for ($monday = new \DateTimeImmutable('2024-01-01'); $monday <= new \DateTimeImmutable('2034-12-25'); $monday = $monday->modify('+7 days')) {
+            $odd  = $this->x->occursOn(self::odd([1]), $start, null, $monday);
+            $even = $this->x->occursOn(self::even([1]), $start, null, $monday);
+            self::assertTrue($odd xor $even, $monday->format('Y-m-d'));
+        }
+    }
+
+    /** @return iterable<string, array{string, string}> last Monday of a year, first Monday of the next */
+    public static function yearTransitions(): iterable
+    {
+        yield '2024→2025 (52)' => ['2024-12-23', '2024-12-30'];
+        yield '2025→2026 (52)' => ['2025-12-22', '2025-12-29'];
+        yield '2026→2027 (53)' => ['2026-12-28', '2027-01-04'];
+        yield '2027→2028 (52)' => ['2027-12-27', '2028-01-03'];
+        yield '2031→2032 (52)' => ['2031-12-22', '2031-12-29'];
+        yield '2032→2033 (53)' => ['2032-12-27', '2033-01-03'];
+        yield '2033→2034 (52)' => ['2033-12-26', '2034-01-02'];
+    }
+
+    #[DataProvider('yearTransitions')]
+    public function test_consecutive_weeks_always_alternate_across_a_year_change(string $lastMonday, string $firstMonday): void
+    {
+        $start = new \DateTimeImmutable('2000-01-01');
+        $last  = new \DateTimeImmutable($lastMonday);
+        $first = new \DateTimeImmutable($firstMonday);
+        self::assertSame(7, $last->diff($first)->days);
+        foreach ([self::odd([1]), self::even([1])] as $rule) {
+            self::assertNotSame(
+                $this->x->occursOn($rule, $start, null, $last),
+                $this->x->occursOn($rule, $start, null, $first),
+                'two consecutive weeks never have the same phase',
+            );
+        }
+    }
+
+    public function test_equivalent_anchors_of_14_and_21_december_2026(): void
+    {
+        // 2026-12-14 is 154 weeks after 2024-01-01, 2026-12-21 154 weeks after 2024-01-08: same phase.
+        $start = new \DateTimeImmutable('2000-01-01');
+        $pairs = [[self::odd([1, 2, 3, 4, 5]), self::weekly([1, 2, 3, 4, 5], RecurrenceWeekPattern::ALTERNATING, 2, '2026-12-14')],
+                  [self::even([1, 2, 3, 4, 5]), self::weekly([1, 2, 3, 4, 5], RecurrenceWeekPattern::ALTERNATING, 2, '2026-12-21')]];
+        foreach ($pairs as [$original, $equivalent]) {
+            for ($d = new \DateTimeImmutable('2024-01-01'); $d <= new \DateTimeImmutable('2034-12-31'); $d = $d->modify('+1 day')) {
+                self::assertSame($this->x->occursOn($original, $start, null, $d), $this->x->occursOn($equivalent, $start, null, $d), $d->format('Y-m-d'));
+            }
+        }
+    }
+
+    // ── Alternance stricte, autres intervalles ──
 
     public function test_alternation_stays_strict_across_week_53(): void
     {
@@ -152,7 +204,6 @@ final class RecurrenceExpanderTest extends TestCase
         for ($i = 1, $n = count($dates); $i < $n; $i++) {
             self::assertSame(14, (int) (new \DateTimeImmutable($dates[$i - 1]))->diff(new \DateTimeImmutable($dates[$i]))->days, $dates[$i]);
         }
-        // Not re-aligned on ISO parity: 2026-12-29 (W53) then 2027-01-12 (W02).
         self::assertContains('2026-12-29', $dates);
         self::assertContains('2027-01-12', $dates);
         self::assertNotContains('2027-01-05', $dates);
@@ -172,7 +223,18 @@ final class RecurrenceExpanderTest extends TestCase
         );
     }
 
-    // ── Règles historiques non classées : comportement strictement inchangé ──
+    public function test_multi_month_generation_window_spanning_the_year_change(): void
+    {
+        // A generation window over several months returns exactly the concatenation of the monthly ones.
+        $rule = self::odd([2, 4]);
+        $months = [];
+        foreach ([['2026-11-01', '2026-11-30'], ['2026-12-01', '2026-12-31'], ['2027-01-01', '2027-01-31'], ['2027-02-01', '2027-02-28']] as [$f, $t]) {
+            $months = array_merge($months, $this->dates($rule, $f, $t));
+        }
+        self::assertSame($months, $this->dates($rule, '2026-11-01', '2027-02-28'));
+    }
+
+    // ── Règles historiques sans motif : comportement strictement inchangé ──
 
     public function test_unclassified_rules_behave_exactly_like_the_historical_engine(): void
     {
@@ -192,10 +254,8 @@ final class RecurrenceExpanderTest extends TestCase
         self::assertSame(17020, $checked); // 5 anchors × 4 intervals × 851 days
     }
 
-    public function test_historical_presets_left_unclassified_still_invert_in_2027(): void
+    public function test_historical_presets_without_pattern_keep_their_continuous_dates_in_2027(): void
     {
-        // Documents why classification is needed: the old "impaires" preset (anchor 2024-01-01)
-        // misses 2027-W01 until it is classified ISO_ODD.
         $legacyOdd = self::weekly([1], null, 2, '2024-01-01');
         self::assertFalse($this->x->occursOn($legacyOdd, new \DateTimeImmutable('2024-01-01'), null, new \DateTimeImmutable('2027-01-04')));
         self::assertTrue($this->x->occursOn($legacyOdd, new \DateTimeImmutable('2024-01-01'), null, new \DateTimeImmutable('2027-01-11')));
@@ -208,12 +268,10 @@ final class RecurrenceExpanderTest extends TestCase
         $rule = (new RecurrenceRule())->setFrequency(RecurrenceFrequency::MONTHLY)->setInterval(1)
             ->setWeekdays([2])->setMonthWeeks([2])->setAnchorDate(new \DateTimeImmutable('2026-12-01'));
         self::assertNull($rule->effectiveWeekPattern());
-        // 2nd Tuesday of each month.
         self::assertSame(['2026-12-08', '2027-01-12', '2027-02-09', '2027-03-09'], $this->dates($rule, '2026-12-01', '2027-03-31'));
 
         $everyOther = (new RecurrenceRule())->setFrequency(RecurrenceFrequency::MONTHLY)->setInterval(2)
             ->setWeekdays([5])->setMonthWeeks([1, 5])->setAnchorDate(new \DateTimeImmutable('2027-01-01'));
-        // 1st and 5th Friday, every other month from January 2027.
         self::assertSame(['2027-01-01', '2027-01-29', '2027-03-05'], $this->dates($everyOther, '2027-01-01', '2027-04-30'));
     }
 
@@ -221,14 +279,52 @@ final class RecurrenceExpanderTest extends TestCase
 
     public function test_start_and_end_dates_bound_the_occurrences(): void
     {
-        $odd = self::weekly([4], RecurrenceWeekPattern::ISO_ODD);
-        self::assertSame(['2027-01-07', '2027-01-21'], $this->dates($odd, '2026-12-01', '2027-03-31', '2027-01-01', '2027-01-31'));
-        self::assertFalse($this->x->occursOn($odd, new \DateTimeImmutable('2027-01-08'), null, new \DateTimeImmutable('2027-01-07')));
+        $odd = self::weekly([4], RecurrenceWeekPattern::ISO_ODD, 2, '2027-01-04');
+        self::assertSame(['2027-01-14', '2027-01-28'], $this->dates($odd, '2026-12-01', '2027-03-31', '2027-01-01', '2027-01-31'));
+        self::assertFalse($this->x->occursOn($odd, new \DateTimeImmutable('2027-01-15'), null, new \DateTimeImmutable('2027-01-14')));
     }
 
     public function test_unselected_weekday_never_occurs(): void
     {
-        $odd = self::weekly([2], RecurrenceWeekPattern::ISO_ODD);
-        self::assertFalse($this->x->occursOn($odd, new \DateTimeImmutable('2020-01-01'), null, new \DateTimeImmutable('2027-01-04')));
+        self::assertFalse($this->x->occursOn(self::even([2]), new \DateTimeImmutable('2020-01-01'), null, new \DateTimeImmutable('2027-01-04')));
+    }
+
+    // ── D-197 — aperçu des prochaines occurrences (formulaire des postes) ──
+
+    /** @return string[] */
+    private function next(RecurrenceRule $rule, string $from, int $count = 6, string $start = '2000-01-01', ?string $end = null): array
+    {
+        return array_map(static fn (\DateTimeImmutable $d) => $d->format('Y-m-d'), $this->x->nextOccurrences(
+            $rule, new \DateTimeImmutable($start), $end !== null ? new \DateTimeImmutable($end) : null, new \DateTimeImmutable($from), $count,
+        ));
+    }
+
+    public function test_next_six_occurrences_of_the_specification_example(): void
+    {
+        // Friday, every other week, reference date Friday 15 January 2027 (spec D-197 §3).
+        $rule = self::weekly([5], RecurrenceWeekPattern::ALTERNATING, 2, '2027-01-15');
+        self::assertSame(['2027-01-15', '2027-01-29', '2027-02-12', '2027-02-26', '2027-03-12', '2027-03-26'], $this->next($rule, '2027-01-15'));
+        // Same rotation seen from 18 December 2026: no reset at the year change.
+        self::assertSame(['2026-12-18', '2027-01-01', '2027-01-15', '2027-01-29', '2027-02-12', '2027-02-26'], $this->next($rule, '2026-12-18'));
+        // Reference date in the past, validity starting later: the phase of the reference date, from the start date.
+        self::assertSame(['2027-01-15', '2027-01-29'], $this->next(self::weekly([5], RecurrenceWeekPattern::ALTERNATING, 2, '2026-01-02'), '2026-12-01', 2, '2027-01-04'));
+    }
+
+    public function test_next_occurrences_across_december_2032_january_2033_and_bounded_by_the_end_date(): void
+    {
+        $rule = self::weekly([3], RecurrenceWeekPattern::ALTERNATING, 2, '2032-12-15');
+        self::assertSame(['2032-12-15', '2032-12-29', '2033-01-12', '2033-01-26'], $this->next($rule, '2032-12-14', 4));
+        self::assertSame(['2032-12-15', '2032-12-29'], $this->next($rule, '2032-12-14', 6, '2000-01-01', '2033-01-11'));
+        self::assertSame([], $this->next($rule, '2033-02-01', 6, '2000-01-01', '2033-01-11'), 'ended validity: nothing left');
+        self::assertSame(['2032-12-15', '2032-12-22', '2032-12-29'], $this->next(self::weekly([3], RecurrenceWeekPattern::EVERY_WEEK), '2032-12-15', 3));
+    }
+
+    public function test_same_alternation_phase_ignores_the_weekday_and_the_iso_week_number(): void
+    {
+        // The historical Monday anchor 2024-01-01 and Friday 15 January 2027 are the same rotation.
+        self::assertTrue(RecurrenceExpander::sameAlternationPhase(new \DateTimeImmutable('2024-01-01'), new \DateTimeImmutable('2027-01-15'), 2));
+        self::assertTrue(RecurrenceExpander::sameAlternationPhase(new \DateTimeImmutable('2026-12-18'), new \DateTimeImmutable('2027-01-15'), 2));
+        self::assertFalse(RecurrenceExpander::sameAlternationPhase(new \DateTimeImmutable('2024-01-08'), new \DateTimeImmutable('2027-01-15'), 2));
+        self::assertFalse(RecurrenceExpander::sameAlternationPhase(new \DateTimeImmutable('2027-01-08'), new \DateTimeImmutable('2027-01-15'), 2));
     }
 }

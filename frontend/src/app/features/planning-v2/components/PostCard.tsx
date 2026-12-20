@@ -7,14 +7,13 @@ import CalendarTodayOutlinedIcon from "@mui/icons-material/CalendarTodayOutlined
 import ScheduleOutlinedIcon from "@mui/icons-material/ScheduleOutlined";
 
 import type { SurgeonSchedulePostV2 } from "../api/planningV2.types";
-import { summarizeRecurrence } from "../api/planningV2.types";
+import { formatLongDate, summarizeRecurrence } from "../api/planningV2.types";
 import { isEndingSoon } from "../api/endingSoon";
 import { planningV2Colors, planningV2Radii, planningV2Shadows } from "../theme/tokens";
 import { PersonAvatar } from "../../../ui/avatar/PersonAvatar";
 
 const PERIOD_LABELS: Record<string, string> = { MATIN: "Matin", APRES_MIDI: "Après-midi", JOURNEE: "Journée" };
 const PERIOD_HOURS: Record<string, string> = { MATIN: "08h–13h", APRES_MIDI: "13h–18h", JOURNEE: "08h–18h" };
-const WEEKDAY_LABELS: Record<number, string> = { 1: "Lun", 2: "Mar", 3: "Mer", 4: "Jeu", 5: "Ven", 6: "Sam", 7: "Dim" };
 
 interface Props {
   post: SurgeonSchedulePostV2;
@@ -28,7 +27,6 @@ interface Props {
 export function PostCard({ post, variant = "card", onEdit, onToggleActive, onManageExceptions, exceptionCount = 0 }: Props) {
   const [menuAnchor, setMenuAnchor] = React.useState<HTMLElement | null>(null);
   const endingSoon = isEndingSoon(post.endDate);
-  const days = post.recurrence.weekdays.map((d) => WEEKDAY_LABELS[d]).join(", ") || "—";
 
   return (
     <Box
@@ -93,10 +91,13 @@ export function PostCard({ post, variant = "card", onEdit, onToggleActive, onMan
           <RepeatOutlinedIcon sx={{ fontSize: 14, color: planningV2Colors.textSecondary }} />
           <span>{summarizeRecurrence(post.recurrence)}</span>
         </Stack>
-        {post.recurrence.frequency === "WEEKLY" && (
+        {/* D-197 — next occurrence computed by the server (never the technical anchor). */}
+        {post.active && (
           <Stack direction="row" spacing={1.1} alignItems="center" sx={{ color: planningV2Colors.textBody, fontSize: 12.5 }}>
             <CalendarTodayOutlinedIcon sx={{ fontSize: 13, color: planningV2Colors.textSecondary }} />
-            <span style={{ fontVariantNumeric: "tabular-nums" }}>{days}</span>
+            <span style={{ fontVariantNumeric: "tabular-nums" }}>
+              {post.nextOccurrence ? `Prochaine occurrence : ${formatLongDate(post.nextOccurrence)}` : "Aucune occurrence à venir"}
+            </span>
           </Stack>
         )}
         {variant === "split" && (

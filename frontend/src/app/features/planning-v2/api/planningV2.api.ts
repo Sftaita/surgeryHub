@@ -2,6 +2,8 @@ import { apiClient } from "../../../api/apiClient";
 import type {
   SurgeonSchedulePostV2,
   SurgeonPostInput,
+  RecurrencePreviewInput,
+  RecurrencePreviewV2,
   PlanningOccurrenceExceptionV2,
   ExceptionInput,
   ShiftPeriodConfigV2,
@@ -71,6 +73,12 @@ export async function createSurgeonPost(data: SurgeonPostInput): Promise<Surgeon
 
 export async function updateSurgeonPost(id: number, data: Partial<SurgeonPostInput>): Promise<SurgeonSchedulePostV2> {
   const res = await apiClient.patch(`/api/planning/surgeon-posts/${id}`, data);
+  return res.data;
+}
+
+/** D-197 — next six occurrences of a post configuration, computed by the server (writes nothing). */
+export async function previewSurgeonPostRecurrence(data: RecurrencePreviewInput): Promise<RecurrencePreviewV2> {
+  const res = await apiClient.post("/api/planning/surgeon-posts/recurrence-preview", data);
   return res.data;
 }
 

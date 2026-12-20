@@ -32,14 +32,24 @@ import { OPERATIONAL_LIVE_QUERY_OPTIONS } from "../../../features/missions/sync/
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function getISOWeek(dateStr: string): number {
+/**
+ * Display only — the calendar week a date belongs to: its Monday (YYYY-MM-DD, sort key, never
+ * crosses a year change badly) and its ISO number (label). D-197: no parity is ever derived from
+ * it — the rotations are a continuous alternation decided by the server.
+ */
+export function calendarWeekOf(dateStr: string): { monday: string; number: number } {
   const d = new Date(Date.UTC(
     +dateStr.slice(0, 4), +dateStr.slice(5, 7) - 1, +dateStr.slice(8, 10),
   ));
   const day = d.getUTCDay() || 7;
+  const monday = new Date(d);
+  monday.setUTCDate(d.getUTCDate() - day + 1);
   d.setUTCDate(d.getUTCDate() + 4 - day);
   const y0 = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-  return Math.ceil(((d.getTime() - y0.getTime()) / 86_400_000 + 1) / 7);
+  return {
+    monday: monday.toISOString().slice(0, 10),
+    number: Math.ceil(((d.getTime() - y0.getTime()) / 86_400_000 + 1) / 7),
+  };
 }
 
 function formatDate(dateStr: string): string {
@@ -141,7 +151,7 @@ function nextLocalYmd(ymd: string): string {
 // ── Grouping ──────────────────────────────────────────────────────────────────
 
 interface DayGroup  { date: string; rows: ScheduleRow[] }
-interface WeekGroup { weekNumber: number; parity: "PAIR" | "IMPAIR"; label: string; days: DayGroup[] }
+interface WeekGroup { monday: string; weekNumber: number; label: string; days: DayGroup[] }
 
 function groupRows(rows: ScheduleRow[]): WeekGroup[] {
   const byDate: Record<string, ScheduleRow[]> = {};
@@ -155,20 +165,19 @@ function groupRows(rows: ScheduleRow[]): WeekGroup[] {
     });
   }
 
-  const byWeek: Record<number, WeekGroup> = {};
+  const byWeek: Record<string, WeekGroup> = {};
   for (const date of Object.keys(byDate).sort()) {
-    const wn = getISOWeek(date);
-    const parity: "PAIR" | "IMPAIR" = wn % 2 === 0 ? "PAIR" : "IMPAIR";
-    if (!byWeek[wn]) byWeek[wn] = { weekNumber: wn, parity, label: "", days: [] };
-    byWeek[wn].days.push({ date, rows: byDate[date] });
+    const { monday, number } = calendarWeekOf(date);
+    if (!byWeek[monday]) byWeek[monday] = { monday, weekNumber: number, label: "", days: [] };
+    byWeek[monday].days.push({ date, rows: byDate[date] });
   }
   for (const wg of Object.values(byWeek)) {
     const first = wg.days[0].date;
     const last  = wg.days[wg.days.length - 1].date;
-    const p = wg.parity === "PAIR" ? "paire" : "impaire";
-    wg.label = `Semaine ${wg.weekNumber} (${p})  —  du ${formatDateShort(first)} au ${formatDate(last)}`;
+    wg.label = `Semaine ${wg.weekNumber}  —  du ${formatDateShort(first)} au ${formatDate(last)}`;
   }
-  return Object.values(byWeek).sort((a, b) => a.weekNumber - b.weekNumber);
+  // Chronological (by Monday): 2026-W53 (with 1 January 2027) comes before 2027-W01.
+  return Object.values(byWeek).sort((a, b) => a.monday.localeCompare(b.monday));
 }
 
 // ── Status config ─────────────────────────────────────────────────────────────
@@ -555,11 +564,12 @@ export default function PlanningSchedulePage() {
       )}
 
       {/* Planning table */}
-      {weeks.map((week) => (
-        <Box key={week.weekNumber}>
+      {weeks.map((week, index) => (
+        <Box key={week.monday}>
           <Box sx={{
             px: 2, py: 1,
-            bgcolor: week.parity === "PAIR" ? "primary.main" : "secondary.main",
+            // Alternating header colours only to separate weeks visually (never a rotation parity).
+            bgcolor: index % 2 === 0 ? "primary.main" : "secondary.main",
             borderRadius: "8px 8px 0 0",
             color: "white",
           }}>
