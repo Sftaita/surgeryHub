@@ -1568,6 +1568,48 @@
         }
       ],
       "prodEvidence": "v2026.12.20-prod (aa18f35, OFFICIAL) : restore-alternation --apply sur les 11 postes ; reconcile-rotation hash 2b162df5436fc1e0, 12 missions corrigées (8 MOVE, 4 RELINK), 12 audits ; nouvelle simulation janvier – mars : rien à corriger ; 19 récapitulatifs envoyés (dispatch #1337 – #1355, 19 e-mails SENT dont 17 avec PDF corrigé, 0 échec, 0 doublon, #62 exclu). Détail : docs/production.md."
+    },
+    {
+      "id": "D-051-RELANCE-ENCODAGE",
+      "title": "Relance « Demander les congés » : encodage des absences dans l'application (D-051, 4e amendement)",
+      "description": "Nouveau message par défaut (tutoriel aux intitulés réels des écrans, lien https://surgicalhub.be cliquable, plus aucune adresse de réponse ni annonce de fonctionnalité future) ; source unique backend exposée par GET missing-preview (defaultMessage) ; rendu HTML en paragraphes et texte brut lisible (filtre email_text_to_html). Aucune migration. Validé par l'utilisateur le 2026-12-21.",
+      "kind": "feature",
+      "priority": "P2",
+      "userImpact": "Sans ce lot, la relance demande aux instrumentistes et chirurgiens de répondre par e-mail à une adresse obsolète et annonce comme future une fonctionnalité déjà disponible.",
+      "status": "teste",
+      "statusSince": "2026-12-21",
+      "refs": {
+        "decision": "D-051",
+        "branches": [
+          "feat/relance-conges-encodage-app"
+        ],
+        "worktrees": [
+          "SurgicalHub-relance-conges"
+        ]
+      },
+      "nextAction": "CI, revue et fusion de la PR (commune avec D-051-CONFIRMATION-ENCODAGE), puis déploiement uniquement sur accord explicite de l'utilisateur.",
+      "lastReviewed": "2026-12-21"
+    },
+    {
+      "id": "D-051-CONFIRMATION-ENCODAGE",
+      "title": "« Confirmer les congés encodés » : message aligné sur l'encodage dans l'application (D-051, 5e amendement)",
+      "description": "Nouveau message par défaut (vérifier les dates, les mettre à jour dans l'application, tutoriel aux fonctions réelles des écrans, lien https://surgicalhub.be cliquable, plus aucune mention « À terme… ») ; source unique backend exposée par GET encoded-preview (defaultMessage) ; rendu email_text_to_html, liste dynamique des dates conservée sous le message. Aucune migration.",
+      "kind": "fix",
+      "priority": "P3",
+      "userImpact": "Sans ce lot, le récapitulatif annonce comme future une fonctionnalité disponible et sa version texte brut est illisible (aucun retour à la ligne).",
+      "status": "teste",
+      "statusSince": "2026-12-21",
+      "refs": {
+        "decision": "D-051",
+        "branches": [
+          "feat/relance-conges-encodage-app"
+        ],
+        "worktrees": [
+          "SurgicalHub-relance-conges"
+        ]
+      },
+      "nextAction": "CI, revue et fusion de la PR (commune avec D-051-RELANCE-ENCODAGE), puis déploiement uniquement sur accord explicite de l'utilisateur.",
+      "lastReviewed": "2026-12-21"
     }
   ]
 }

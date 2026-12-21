@@ -16,8 +16,11 @@ ul { margin: 8px 0 0 0; padding-left: 18px; font-size: 13px; }
 
   <p>{{ greeting }},</p>
 
-  <p style="white-space: pre-line;">{{ message }}</p>
+  {# Editable manager text: paragraphs, line breaks and clickable links — never a greeting of
+     its own (rendered just above), never the dates (listed below). D-051, 5th amendment. #}
+  {{ message|email_text_to_html }}
 
+  <p style="margin-bottom:0;"><strong>Vos absences enregistrées :</strong></p>
   <ul>
     {% for absence in absences %}
     <li>

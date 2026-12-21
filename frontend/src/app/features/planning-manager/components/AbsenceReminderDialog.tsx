@@ -18,20 +18,10 @@ const ROLE_LABELS: Record<string, string> = { INSTRUMENTIST: "Instrumentiste", S
 // No "Bonjour," here — each individual email gets its own personalized greeting, rendered
 // by the backend template ("Bonjour Dr {nom}" for surgeons, "Bonjour {prénom}" for
 // instrumentists), never duplicated with this editable body text.
-const DEFAULT_MESSAGES: Record<Mode, string> = {
-  missing: `Nous n'avons actuellement aucun congé ou indisponibilité encodé pour vous pour les trois prochains mois.
-
-Pourriez-vous nous transmettre vos éventuels congés ou indisponibilités prévus en répondant à boost.conge@gmail.com ?
-
-À terme, cette demande se fera directement via l'application SurgicalHub. Vous serez tenu(e) au courant dès que cette fonctionnalité sera disponible.
-
-Merci d'avance.`,
-  encoded: `Voici le récapitulatif des jours de congé ou d'indisponibilité actuellement encodés pour vous.
-
-À terme, cette confirmation se fera directement via l'application SurgicalHub. Vous serez tenu(e) au courant dès que cette fonctionnalité sera disponible.
-
-Merci.`,
-};
+//
+// No copy of the default texts here either: both come from the backend (`defaultMessage` of
+// missing-preview / encoded-preview), the very texts the send endpoints use (D-051, 4th and
+// 5th amendments).
 
 type Mode = "missing" | "encoded";
 
@@ -50,9 +40,11 @@ function formatFr(iso: string): string {
  * the person list (each with a checkbox, checked by default), then Envoyer — per explicit
  * request, the message is the first thing a manager sees/edits, not buried under a long list.
  *
- * "missing" sends ONE email to a fixed mailbox listing the selected people.
+ * "missing" sends ONE INDIVIDUAL email PER selected person, inviting them to encode their
+ * absences in SurgicalHub; its default text comes from the backend preview.
  * "encoded" sends ONE INDIVIDUAL email PER selected person, to their own address, containing
- * only their own dates — never a single grouped email (see D-051 amendment).
+ * only their own dates — never a single grouped email (see D-051 amendment); its default text
+ * also comes from the backend preview.
  *
  * The preview is always fetched from the backend (never recomputed client-side) so the list
  * shown here is guaranteed identical to what the send endpoint would consider — see D-051.
@@ -65,7 +57,7 @@ function newBatchId(): string {
 
 export function AbsenceReminderDialog({ mode, open, onClose }: Props) {
   const toast = useToast();
-  const [message, setMessage] = React.useState(DEFAULT_MESSAGES[mode]);
+  const [message, setMessage] = React.useState("");
   const [selectedIds, setSelectedIds] = React.useState<Set<number>>(new Set());
 
   const missingPreview = useQuery({
@@ -86,9 +78,10 @@ export function AbsenceReminderDialog({ mode, open, onClose }: Props) {
     : (encodedPreview.data?.groups ?? []).map((g) => g.user.id),
     [mode, missingPreview.data, encodedPreview.data]);
 
-  // Reset message whenever the dialog opens or the mode changes.
+  // Reset message whenever the dialog opens or the mode changes; it is pre-filled from the
+  // backend once the preview has loaded (see the initialization effect below).
   React.useEffect(() => {
-    if (open) setMessage(DEFAULT_MESSAGES[mode]);
+    if (open) setMessage("");
   }, [open, mode]);
 
   // Initialize the selection (all checked) exactly once per "open session" — when the dialog
@@ -115,6 +108,8 @@ export function AbsenceReminderDialog({ mode, open, onClose }: Props) {
   React.useEffect(() => {
     if (open && !isLoading && initializedForRef.current !== mode) {
       setSelectedIds(new Set(allIds));
+      const preview = mode === "missing" ? missingPreview.data : encodedPreview.data;
+      if (preview) setMessage(preview.defaultMessage);
       initializedForRef.current = mode;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -172,6 +167,7 @@ export function AbsenceReminderDialog({ mode, open, onClose }: Props) {
             label="Message personnalisé"
             value={message}
             onChange={(e) => setMessage(e.target.value)}
+            disabled={isLoading}
             multiline minRows={5} fullWidth size="small"
           />
 

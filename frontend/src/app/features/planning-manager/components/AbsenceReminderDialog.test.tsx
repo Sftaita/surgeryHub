@@ -18,6 +18,17 @@ vi.mock("../../../ui/toast/useToast", () => ({
 
 import * as planningApi from "../api/planning.api";
 
+// Stand-in for the backend's `defaultMessage` (D-051, 4th amendment) — the dialog must show
+// exactly what the preview returns, never a text of its own.
+const BACKEND_DEFAULT_MESSAGE = `Nous n'avons actuellement aucun congé ou indisponibilité enregistré pour vous pour les trois prochains mois.
+
+Comment encoder vos congés ou indisponibilités ?
+
+1. Connectez-vous à votre compte sur https://surgicalhub.be ou ouvrez l'application sur votre smartphone.`;
+const BACKEND_CONFIRM_MESSAGE = `Voici les congés et indisponibilités actuellement enregistrés pour vous dans SurgicalHub.
+
+Comment consulter ou modifier vos absences ?`;
+
 beforeEach(() => {
   vi.clearAllMocks();
   toastSuccess.mockClear();
@@ -36,6 +47,7 @@ function renderDialog(mode: "missing" | "encoded", open = true) {
 describe("AbsenceReminderDialog — ordre : message puis liste puis bouton", () => {
   it("le champ message personnalisé précède la liste des personnes dans le DOM", async () => {
     vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({
+      defaultMessage: BACKEND_DEFAULT_MESSAGE,
       count: 1, people: [{ id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }],
     });
 
@@ -53,6 +65,7 @@ describe("AbsenceReminderDialog — ordre : message puis liste puis bouton", () 
 describe("AbsenceReminderDialog — mode missing (Demander les congés)", () => {
   it("affiche toutes les personnes cochées par défaut, compteur = sélection", async () => {
     vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({
+      defaultMessage: BACKEND_DEFAULT_MESSAGE,
       count: 2,
       people: [
         { id: 1, name: "Jean Martin", email: "martin@test.com", role: "SURGEON" },
@@ -70,6 +83,7 @@ describe("AbsenceReminderDialog — mode missing (Demander les congés)", () => 
 
   it("décocher une personne réduit le compteur et l'exclut de l'envoi", async () => {
     vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({
+      defaultMessage: BACKEND_DEFAULT_MESSAGE,
       count: 2,
       people: [
         { id: 1, name: "Jean Martin", email: "martin@test.com", role: "SURGEON" },
@@ -93,13 +107,13 @@ describe("AbsenceReminderDialog — mode missing (Demander les congés)", () => 
   });
 
   it("pré-remplit un message par défaut modifiable", async () => {
-    vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({ count: 1, people: [{ id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }] });
+    vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({ defaultMessage: BACKEND_DEFAULT_MESSAGE, count: 1, people: [{ id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }] });
 
     renderDialog("missing");
     await screen.findByText(/Jean Martin/);
 
     const textarea = screen.getByLabelText("Message personnalisé") as HTMLTextAreaElement;
-    expect(textarea.value).toContain("Pourriez-vous nous transmettre");
+    expect(textarea.value).toBe(BACKEND_DEFAULT_MESSAGE);
 
     const user = userEvent.setup();
     await user.clear(textarea);
@@ -108,7 +122,7 @@ describe("AbsenceReminderDialog — mode missing (Demander les congés)", () => 
   });
 
   it("envoie le message personnalisé et tous les ids sélectionnés via requestMissingAbsences", async () => {
-    vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({ count: 1, people: [{ id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }] });
+    vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({ defaultMessage: BACKEND_DEFAULT_MESSAGE, count: 1, people: [{ id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }] });
     vi.mocked(planningApi.requestMissingAbsences).mockResolvedValue({ sent: true, count: 1 });
 
     const user = userEvent.setup();
@@ -125,20 +139,32 @@ describe("AbsenceReminderDialog — mode missing (Demander les congés)", () => 
     expect(planningApi.confirmEncodedAbsences).not.toHaveBeenCalled();
   });
 
-  it("le message par défaut explique l'absence de congé encodé et donne boost.conge@gmail.com comme adresse de réponse", async () => {
-    vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({ count: 1, people: [{ id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }] });
+  it("le message par défaut est celui renvoyé par le backend (source unique), sans salutation ni ancienne adresse", async () => {
+    vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({ defaultMessage: BACKEND_DEFAULT_MESSAGE, count: 1, people: [{ id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }] });
 
     renderDialog("missing");
     await screen.findByText(/Jean Martin/);
 
     const textarea = screen.getByLabelText("Message personnalisé") as HTMLTextAreaElement;
-    expect(textarea.value).toContain("aucun congé");
-    expect(textarea.value).toContain("boost.conge@gmail.com");
-    expect(textarea.value).toContain("application SurgicalHub");
+    expect(textarea.value).toBe(BACKEND_DEFAULT_MESSAGE);
+    expect(textarea.value).not.toMatch(/boost\.conge/);
+    expect(textarea.value).not.toMatch(/^Bonjour/);
+  });
+
+  it("envoie le message par défaut du backend tel quel si le manager ne le modifie pas", async () => {
+    vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({ defaultMessage: BACKEND_DEFAULT_MESSAGE, count: 1, people: [{ id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }] });
+    vi.mocked(planningApi.requestMissingAbsences).mockResolvedValue({ sent: true, count: 1 });
+
+    const user = userEvent.setup();
+    renderDialog("missing");
+    await screen.findByText(/1 personne sélectionnée/);
+    await user.click(screen.getByRole("button", { name: "Envoyer" }));
+
+    await waitFor(() => expect(planningApi.requestMissingAbsences).toHaveBeenCalledWith(BACKEND_DEFAULT_MESSAGE, [1], expect.any(String)));
   });
 
   it("le toast de succès parle d'emails individuels, pas d'un destinataire unique", async () => {
-    vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({ count: 1, people: [{ id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }] });
+    vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({ defaultMessage: BACKEND_DEFAULT_MESSAGE, count: 1, people: [{ id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }] });
     vi.mocked(planningApi.requestMissingAbsences).mockResolvedValue({ sent: true, count: 1 });
 
     const user = userEvent.setup();
@@ -151,7 +177,7 @@ describe("AbsenceReminderDialog — mode missing (Demander les congés)", () => 
   });
 
   it("désactive Envoyer si aucune personne n'est concernée", async () => {
-    vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({ count: 0, people: [] });
+    vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({ defaultMessage: BACKEND_DEFAULT_MESSAGE, count: 0, people: [] });
 
     renderDialog("missing");
     await screen.findByText(/0 personne sélectionnée/);
@@ -161,6 +187,7 @@ describe("AbsenceReminderDialog — mode missing (Demander les congés)", () => 
 
   it("désactive Envoyer si toutes les personnes sont décochées manuellement", async () => {
     vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({
+      defaultMessage: BACKEND_DEFAULT_MESSAGE,
       count: 1, people: [{ id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }],
     });
 
@@ -177,6 +204,7 @@ describe("AbsenceReminderDialog — mode missing (Demander les congés)", () => 
 describe("AbsenceReminderDialog — mode encoded (Confirmer les congés encodés, emails individuels)", () => {
   it("affiche le résumé groupé par personne avec dates au format français, et une checkbox par personne", async () => {
     vi.mocked(planningApi.getEncodedAbsencesPreview).mockResolvedValue({
+      defaultMessage: BACKEND_CONFIRM_MESSAGE,
       count: 1,
       groups: [{
         user: { id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" },
@@ -193,8 +221,49 @@ describe("AbsenceReminderDialog — mode encoded (Confirmer les congés encodés
     expect(screen.getByText("10/09/2026 → 15/09/2026")).toBeInTheDocument();
   });
 
+  it("pré-remplit le message par défaut renvoyé par le backend (source unique), modifiable, et l'envoie tel quel", async () => {
+    vi.mocked(planningApi.getEncodedAbsencesPreview).mockResolvedValue({
+      defaultMessage: BACKEND_CONFIRM_MESSAGE,
+      count: 1,
+      groups: [{ user: { id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }, absences: [{ dateStart: "2026-09-10", dateEnd: "2026-09-10", reason: null }] }],
+    });
+    vi.mocked(planningApi.confirmEncodedAbsences).mockResolvedValue({ sent: true, count: 1 });
+
+    const user = userEvent.setup();
+    renderDialog("encoded");
+    await screen.findByText(/1 personne sélectionnée/);
+
+    const textarea = screen.getByLabelText("Message personnalisé") as HTMLTextAreaElement;
+    expect(textarea.value).toBe(BACKEND_CONFIRM_MESSAGE);
+    expect(textarea.value).not.toMatch(/À terme/);
+
+    await user.click(screen.getByRole("button", { name: "Envoyer" }));
+    await waitFor(() => expect(planningApi.confirmEncodedAbsences).toHaveBeenCalledWith(BACKEND_CONFIRM_MESSAGE, [1], expect.any(String)));
+  });
+
+  it("le message de confirmation reste modifiable avant l'envoi", async () => {
+    vi.mocked(planningApi.getEncodedAbsencesPreview).mockResolvedValue({
+      defaultMessage: BACKEND_CONFIRM_MESSAGE,
+      count: 1,
+      groups: [{ user: { id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }, absences: [{ dateStart: "2026-09-10", dateEnd: "2026-09-10", reason: null }] }],
+    });
+    vi.mocked(planningApi.confirmEncodedAbsences).mockResolvedValue({ sent: true, count: 1 });
+
+    const user = userEvent.setup();
+    renderDialog("encoded");
+    await screen.findByText(/1 personne sélectionnée/);
+
+    const textarea = screen.getByLabelText("Message personnalisé");
+    await user.clear(textarea);
+    await user.type(textarea, "Merci de vérifier vos dates");
+    await user.click(screen.getByRole("button", { name: "Envoyer" }));
+
+    await waitFor(() => expect(planningApi.confirmEncodedAbsences).toHaveBeenCalledWith("Merci de vérifier vos dates", [1], expect.any(String)));
+  });
+
   it("affiche un jour isolé comme une seule date, sans flèche", async () => {
     vi.mocked(planningApi.getEncodedAbsencesPreview).mockResolvedValue({
+      defaultMessage: BACKEND_CONFIRM_MESSAGE,
       count: 1,
       groups: [{
         user: { id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" },
@@ -210,6 +279,7 @@ describe("AbsenceReminderDialog — mode encoded (Confirmer les congés encodés
 
   it("envoie via confirmEncodedAbsences avec les ids sélectionnés, jamais requestMissingAbsences", async () => {
     vi.mocked(planningApi.getEncodedAbsencesPreview).mockResolvedValue({
+      defaultMessage: BACKEND_CONFIRM_MESSAGE,
       count: 2,
       groups: [
         { user: { id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }, absences: [{ dateStart: "2026-09-10", dateEnd: "2026-09-10", reason: null }] },
@@ -230,6 +300,7 @@ describe("AbsenceReminderDialog — mode encoded (Confirmer les congés encodés
 
   it("décocher une personne l'exclut de l'envoi (elle ne recevra aucun email)", async () => {
     vi.mocked(planningApi.getEncodedAbsencesPreview).mockResolvedValue({
+      defaultMessage: BACKEND_CONFIRM_MESSAGE,
       count: 2,
       groups: [
         { user: { id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }, absences: [{ dateStart: "2026-09-10", dateEnd: "2026-09-10", reason: null }] },
@@ -254,6 +325,7 @@ describe("AbsenceReminderDialog — mode encoded (Confirmer les congés encodés
 
   it("le toast de succès reflète le nombre d'emails individuels envoyés, pas un destinataire unique", async () => {
     vi.mocked(planningApi.getEncodedAbsencesPreview).mockResolvedValue({
+      defaultMessage: BACKEND_CONFIRM_MESSAGE,
       count: 1,
       groups: [{ user: { id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }, absences: [{ dateStart: "2026-09-10", dateEnd: "2026-09-10", reason: null }] }],
     });
@@ -273,6 +345,7 @@ describe("AbsenceReminderDialog — mode encoded (Confirmer les congés encodés
 describe("AbsenceReminderDialog — garde anti double-envoi (Priorité 1)", () => {
   it("mode missing : 3 clics rapprochés sur Envoyer ne déclenchent qu'un seul appel API", async () => {
     vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({
+      defaultMessage: BACKEND_DEFAULT_MESSAGE,
       count: 1, people: [{ id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }],
     });
     // Resolves after a tick, just like a real network call — the window during which a
@@ -295,6 +368,7 @@ describe("AbsenceReminderDialog — garde anti double-envoi (Priorité 1)", () =
 
   it("mode encoded : 3 clics rapprochés sur Envoyer ne déclenchent qu'un seul appel API", async () => {
     vi.mocked(planningApi.getEncodedAbsencesPreview).mockResolvedValue({
+      defaultMessage: BACKEND_CONFIRM_MESSAGE,
       count: 1,
       groups: [{ user: { id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }, absences: [{ dateStart: "2026-09-10", dateEnd: "2026-09-10", reason: null }] }],
     });
@@ -316,6 +390,7 @@ describe("AbsenceReminderDialog — garde anti double-envoi (Priorité 1)", () =
 
   it("le garde se libère après l'envoi : un nouvel envoi reste possible ensuite", async () => {
     vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({
+      defaultMessage: BACKEND_DEFAULT_MESSAGE,
       count: 1, people: [{ id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }],
     });
     vi.mocked(planningApi.requestMissingAbsences).mockResolvedValue({ sent: true, count: 1 });
@@ -330,6 +405,7 @@ describe("AbsenceReminderDialog — garde anti double-envoi (Priorité 1)", () =
 
   it("la garde se libère aussi après une erreur d'envoi (onSettled)", async () => {
     vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({
+      defaultMessage: BACKEND_DEFAULT_MESSAGE,
       count: 1, people: [{ id: 1, name: "Jean Martin", email: "x@test.com", role: "SURGEON" }],
     });
     vi.mocked(planningApi.requestMissingAbsences)
@@ -354,6 +430,7 @@ describe("AbsenceReminderDialog — garde anti double-envoi (Priorité 1)", () =
 describe("AbsenceReminderDialog — ne réinitialise pas la sélection sur refetch en arrière-plan (Priorité 4)", () => {
   it("une personne décochée reste décochée après un refetch de la preview qui change la liste", async () => {
     vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValueOnce({
+      defaultMessage: BACKEND_DEFAULT_MESSAGE,
       count: 2,
       people: [
         { id: 1, name: "Jean Martin", email: "martin@test.com", role: "SURGEON" },
@@ -377,6 +454,7 @@ describe("AbsenceReminderDialog — ne réinitialise pas la sélection sur refet
     // Simulate a background refetch that returns a CHANGED list (a third person now appears) —
     // this must never silently re-check everyone, wiping the manual exclusion above.
     vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValueOnce({
+      defaultMessage: BACKEND_DEFAULT_MESSAGE,
       count: 3,
       people: [
         { id: 1, name: "Jean Martin", email: "martin@test.com", role: "SURGEON" },
@@ -397,6 +475,7 @@ describe("AbsenceReminderDialog — ne réinitialise pas la sélection sur refet
 
   it("réinitialise bien la sélection à « tout coché » lors d'une réouverture du dialogue", async () => {
     vi.mocked(planningApi.getMissingAbsencesPreview).mockResolvedValue({
+      defaultMessage: BACKEND_DEFAULT_MESSAGE,
       count: 2,
       people: [
         { id: 1, name: "Jean Martin", email: "martin@test.com", role: "SURGEON" },

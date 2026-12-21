@@ -2,7 +2,9 @@
 
 namespace App\Tests\Integration;
 
+use App\Controller\Api\AbsenceReminderController;
 use App\Entity\User;
+use App\Notification\HtmlToTextRenderer;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Twig\Environment;
 
@@ -305,14 +307,63 @@ final class PlanningEmailTemplatesTest extends KernelTestCase
         $html = $this->twig()->render('emails/absences_request_missing.html.twig', [
             'user'    => $instr,
             'greeting' => 'Bonjour Carla',
-            'message' => 'Merci de nous transmettre vos congés à boost.conge@gmail.com.',
+            'message' => 'Merci d\'encoder vos congés dans SurgicalHub.',
         ]);
 
         $this->assertStringContainsString('Bonjour Carla,', $html);
-        $this->assertStringContainsString('Merci de nous transmettre vos congés à boost.conge@gmail.com.', $html);
-        // boost.conge@gmail.com only ever appears as plain text inside the message — never
-        // as a structural/recipient element of the template itself.
-        $this->assertSame(1, substr_count($html, 'boost.conge@gmail.com'));
+        $this->assertStringContainsString('Merci d&#039;encoder vos congés dans SurgicalHub.', $html);
+    }
+
+    /**
+     * D-051, 4th amendment — the real default message, rendered by the real template and
+     * turned into the real text/plain part (HtmlToTextRenderer, as SendTemplatedEmailMessageHandler
+     * does): clickable link, readable tutorial in both parts, one single greeting.
+     */
+    public function test_absences_request_missing_default_message_html_and_text_parts(): void
+    {
+        $html = $this->twig()->render('emails/absences_request_missing.html.twig', [
+            'greeting' => 'Bonjour Dr Martin',
+            'message'  => AbsenceReminderController::defaultRequestMessage(),
+            'notificationPreferencesUrl' => null,
+        ]);
+
+        // Clickable link in the HTML part.
+        $this->assertStringContainsString('<a href="https://surgicalhub.be" style="color:#1B5FD0;">https://surgicalhub.be</a> ou ouvrez', $html);
+        // Tutorial: its own paragraph, one step per line.
+        $this->assertStringContainsString("<p>Comment encoder vos congés ou indisponibilités ?</p>", $html);
+        $this->assertStringContainsString("2. Accédez à la rubrique « Absences ».<br>\n3. Ajoutez une nouvelle absence avec le bouton « + Ajouter ».<br>", $html);
+        $this->assertSame(1, substr_count($html, 'Bonjour'), 'greeting rendered once, never duplicated by the body');
+        $this->assertStringNotContainsString('boost.conge', $html);
+        $this->assertStringNotContainsString('pre-line', $html);
+
+        $text = (new HtmlToTextRenderer())->render($html);
+        $this->assertStringContainsString(
+            "Bonjour Dr Martin,\n\nNous n'avons actuellement aucun congé ou indisponibilité enregistré pour vous pour les trois prochains mois.\n\n",
+            $text,
+        );
+        $this->assertStringContainsString(
+            "Comment encoder vos congés ou indisponibilités ?\n\n"
+            . "1. Connectez-vous à votre compte sur https://surgicalhub.be ou ouvrez l'application sur votre smartphone.\n"
+            . "2. Accédez à la rubrique « Absences ».\n"
+            . "3. Ajoutez une nouvelle absence avec le bouton « + Ajouter ».\n"
+            . "4. Choisissez « Jour unique » pour une journée isolée ou « Période » pour un congé de plusieurs jours, puis sélectionnez les dates concernées.\n"
+            . "5. Enregistrez votre absence avec le bouton « Créer l'absence ».\n\n"
+            . "Nous vous invitons à anticiper",
+            $text,
+        );
+        $this->assertSame(1, substr_count($text, 'Bonjour'));
+        $this->assertStringNotContainsString('boost.conge', $text);
+    }
+
+    public function test_absences_request_missing_email_escapes_a_manually_edited_message(): void
+    {
+        $html = $this->twig()->render('emails/absences_request_missing.html.twig', [
+            'greeting' => 'Bonjour Carla',
+            'message'  => "<b>Urgent</b> : voir https://surgicalhub.be/app.\r\nMerci",
+        ]);
+
+        $this->assertStringContainsString('&lt;b&gt;Urgent&lt;/b&gt; : voir <a href="https://surgicalhub.be/app" style="color:#1B5FD0;">https://surgicalhub.be/app</a>.<br>', $html);
+        $this->assertStringNotContainsString('<b>Urgent', $html);
     }
 
     public function test_absences_confirm_encoded_email_renders(): void
@@ -327,7 +378,7 @@ final class PlanningEmailTemplatesTest extends KernelTestCase
         $absence->setDateEnd(new \DateTimeImmutable('2026-09-15'));
         $absence->setCreatedBy($surgeon);
 
-        $message = 'Voici le récapitulatif. À terme, cette confirmation se fera directement via votre espace SurgicalHub.';
+        $message = 'Voici vos absences enregistrées.';
         $html = $this->twig()->render('emails/absences_confirm_encoded.html.twig', [
             'user'    => $surgeon,
             'greeting' => 'Bonjour Dr Martin',
@@ -339,10 +390,54 @@ final class PlanningEmailTemplatesTest extends KernelTestCase
         // Period format: "01/07/2026 → 15/07/2026" — never "du ... au ...".
         $this->assertStringContainsString('10/09/2026 → 15/09/2026', $html);
         $this->assertStringNotContainsString('du 10/09/2026', $html);
-        $this->assertStringContainsString($message, $html);
-        // The template must never repeat a "à terme..." note of its own — the message is the
-        // single source for that sentence (regression guard for the duplicated-text bug).
-        $this->assertSame(1, substr_count($html, 'À terme'));
+        $this->assertStringContainsString('<p>Voici vos absences enregistrées.</p>', $html);
+        // The template adds no text of its own besides the list label — the message is the
+        // single source of the explanation (regression guard for the duplicated-text bug).
+        $this->assertSame(1, substr_count($html, 'Voici vos absences enregistrées.'));
+        $this->assertStringNotContainsString('À terme', $html);
+        $this->assertStringNotContainsString('pre-line', $html);
+    }
+
+    /**
+     * D-051, 5th amendment — the real default confirmation message, rendered by the real
+     * template and turned into the real text/plain part: clickable link, readable tutorial,
+     * one single greeting, and the dynamic list of dates kept below the message.
+     */
+    public function test_absences_confirm_encoded_default_message_html_and_text_parts(): void
+    {
+        $html = $this->twig()->render('emails/absences_confirm_encoded.html.twig', [
+            'greeting' => 'Bonjour Lina',
+            'absences' => [
+                ['dateStart' => '2027-01-04', 'dateEnd' => '2027-01-08'],
+                ['dateStart' => '2027-02-15', 'dateEnd' => '2027-02-15'],
+            ],
+            'message'  => AbsenceReminderController::defaultConfirmMessage(),
+            'notificationPreferencesUrl' => null,
+        ]);
+
+        $this->assertStringContainsString('<a href="https://surgicalhub.be" style="color:#1B5FD0;">https://surgicalhub.be</a> ou ouvrez', $html);
+        $this->assertStringContainsString('<p>Comment consulter ou modifier vos absences ?</p>', $html);
+        $this->assertSame(1, substr_count($html, 'Bonjour'));
+        $this->assertStringNotContainsString('À terme', $html);
+
+        $text = (new HtmlToTextRenderer())->render($html);
+        $this->assertStringContainsString(
+            "Bonjour Lina,\n\nVoici les congés et indisponibilités actuellement enregistrés pour vous dans SurgicalHub.\n\n",
+            $text,
+        );
+        $this->assertStringContainsString(
+            "Comment consulter ou modifier vos absences ?\n\n"
+            . "1. Connectez-vous à votre compte sur https://surgicalhub.be ou ouvrez l'application sur votre smartphone.\n"
+            . "2. Accédez à la rubrique « Absences ».\n"
+            . "3. Consultez vos absences enregistrées dans l'onglet « À venir ».\n"
+            . "4. Modifiez une absence avec l'icône crayon, supprimez celles qui ne sont plus d'actualité avec l'icône corbeille, ou ajoutez vos nouvelles indisponibilités avec le bouton « + Ajouter ».\n\n",
+            $text,
+        );
+        $this->assertStringContainsString(
+            "Merci d'avance pour votre collaboration.\n\nVos absences enregistrées :\n\n- 04/01/2027 → 08/01/2027\n\n- 15/02/2027",
+            $text,
+        );
+        $this->assertSame(1, substr_count($text, 'Bonjour'));
     }
 
     public function test_absences_confirm_encoded_email_renders_isolated_day_without_arrow(): void

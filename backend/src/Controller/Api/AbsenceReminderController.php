@@ -28,9 +28,10 @@ use Symfony\Component\Security\Http\Attribute\CurrentUser;
  * already encoded.
  *
  * Both actions now send ONE INDIVIDUAL email PER selected person, to their OWN address —
- * never to a fixed mailbox. `boost.conge@gmail.com` only ever appears as plain text inside
- * the request-missing message (asking the recipient to reply there with their dates), never
- * as an actual email recipient. See D-051 (second amendment).
+ * never to a fixed mailbox. The request-missing message invites the recipient to encode their
+ * absences themselves in SurgicalHub — the former reply-by-email procedure is obsolete (D-051,
+ * 4th amendment); the confirm-encoded message explains how to check and update them there
+ * (5th amendment).
  *
  * - `request-missing`: selection = active instrumentists/surgeons with no Absence overlapping
  *   today → +3 months.
@@ -51,24 +52,78 @@ class AbsenceReminderController extends AbstractController
      * Deliberately no "Bonjour," here — the greeting is rendered separately by the template,
      * personalized per recipient (Dr {lastname} for surgeons, {firstname} for instrumentists),
      * never duplicated with whatever the manager types in this editable body.
+     *
+     * Single source of the default text: `missing-preview` returns it (`defaultMessage`) and
+     * the manager dialog pre-fills its editable field with it — the frontend holds no copy of
+     * its own (D-051, 4th amendment). The steps use the exact labels of the instrumentist and
+     * surgeon screens: navigation tab « Absences », button « + Ajouter », choice « Jour
+     * unique » / « Période », submit button « Créer l'absence ».
      */
     private const DEFAULT_REQUEST_MESSAGE = <<<'TXT'
-        Nous n'avons actuellement aucun congé ou indisponibilité encodé pour vous pour les trois prochains mois.
+        Nous n'avons actuellement aucun congé ou indisponibilité enregistré pour vous pour les trois prochains mois.
 
-        Pourriez-vous nous transmettre vos éventuels congés ou indisponibilités prévus en répondant à boost.conge@gmail.com ?
+        Afin de faciliter l'organisation des prochains plannings, nous vous invitons à encoder vos éventuelles absences directement dans l'application SurgicalHub.
 
-        À terme, cette demande se fera directement via l'application SurgicalHub. Vous serez tenu(e) au courant dès que cette fonctionnalité sera disponible.
+        Comment encoder vos congés ou indisponibilités ?
 
-        Merci d'avance.
+        1. Connectez-vous à votre compte sur https://surgicalhub.be ou ouvrez l'application sur votre smartphone.
+        2. Accédez à la rubrique « Absences ».
+        3. Ajoutez une nouvelle absence avec le bouton « + Ajouter ».
+        4. Choisissez « Jour unique » pour une journée isolée ou « Période » pour un congé de plusieurs jours, puis sélectionnez les dates concernées.
+        5. Enregistrez votre absence avec le bouton « Créer l'absence ».
+
+        Nous vous invitons à anticiper autant que possible vos congés et à maintenir vos indisponibilités à jour tout au long de l'année.
+
+        Merci d'avance pour votre collaboration.
         TXT;
 
+    /**
+     * Default "Confirmer les congés encodés" text — same rules as DEFAULT_REQUEST_MESSAGE (no
+     * greeting, single source exposed by `encoded-preview` as `defaultMessage`). The person's
+     * dates are NOT part of it: the template lists them under the message. The steps use the
+     * exact features of the instrumentist and surgeon screens: tab « Absences », segment
+     * « À venir » (shown by default), per-absence icons « Modifier » (pencil) and « Supprimer »
+     * (bin) on upcoming absences, button « + Ajouter » (D-051, 5th amendment).
+     */
     private const DEFAULT_CONFIRM_MESSAGE = <<<'TXT'
-        Voici le récapitulatif des jours de congé ou d'indisponibilité actuellement encodés pour vous.
+        Voici les congés et indisponibilités actuellement enregistrés pour vous dans SurgicalHub.
 
-        À terme, cette confirmation se fera directement via l'application SurgicalHub. Vous serez tenu(e) au courant dès que cette fonctionnalité sera disponible.
+        Nous vous invitons à vérifier attentivement les dates reprises ci-dessous afin de garantir la bonne organisation des prochains plannings.
 
-        Merci.
+        En cas d'erreur, de modification ou de congés supplémentaires, vous pouvez directement mettre à jour vos absences dans SurgicalHub.
+
+        Comment consulter ou modifier vos absences ?
+
+        1. Connectez-vous à votre compte sur https://surgicalhub.be ou ouvrez l'application sur votre smartphone.
+        2. Accédez à la rubrique « Absences ».
+        3. Consultez vos absences enregistrées dans l'onglet « À venir ».
+        4. Modifiez une absence avec l'icône crayon, supprimez celles qui ne sont plus d'actualité avec l'icône corbeille, ou ajoutez vos nouvelles indisponibilités avec le bouton « + Ajouter ».
+
+        Nous vous invitons à maintenir ces informations à jour tout au long de l'année.
+
+        Merci d'avance pour votre collaboration.
         TXT;
+
+    /** The default request-missing message — see normalized(). */
+    public static function defaultRequestMessage(): string
+    {
+        return self::normalized(self::DEFAULT_REQUEST_MESSAGE);
+    }
+
+    /** The default confirm-encoded message — see normalized(). */
+    public static function defaultConfirmMessage(): string
+    {
+        return self::normalized(self::DEFAULT_CONFIRM_MESSAGE);
+    }
+
+    /**
+     * Always "\n" line breaks: a heredoc follows the file's checkout line endings (CRLF on a
+     * Windows working copy), never what the API exposes.
+     */
+    private static function normalized(string $text): string
+    {
+        return str_replace(["\r\n", "\r"], "\n", $text);
+    }
 
     public function __construct(
         private readonly AbsenceReminderService $reminderService,
@@ -88,8 +143,9 @@ class AbsenceReminderController extends AbstractController
         $people = $this->reminderService->findUsersWithoutAbsenceInPeriod($from, $to);
 
         return $this->json([
-            'count'  => count($people),
-            'people' => array_map($this->serializePerson(...), $people),
+            'count'          => count($people),
+            'people'         => array_map($this->serializePerson(...), $people),
+            'defaultMessage' => self::defaultRequestMessage(),
         ]);
     }
 
@@ -102,15 +158,16 @@ class AbsenceReminderController extends AbstractController
         $groups = $this->reminderService->findAllFutureEncodedAbsencesGrouped($from);
 
         return $this->json([
-            'count'  => count($groups),
-            'groups' => array_map($this->serializeGroup(...), $groups),
+            'count'          => count($groups),
+            'groups'         => array_map($this->serializeGroup(...), $groups),
+            'defaultMessage' => self::defaultConfirmMessage(),
         ]);
     }
 
     /**
-     * Sends ONE individual email per selected person, to their own address. Never to
-     * boost.conge@gmail.com — that address only appears as plain text inside the message,
-     * asking the recipient to reply there with their dates.
+     * Sends ONE individual email per selected person, to their own address — never to a fixed
+     * mailbox. An empty or absent `message` falls back to defaultRequestMessage(), the very
+     * text `missing-preview` exposes to the dialog.
      */
     #[Route('/request-missing', name: 'api_absences_request_missing', methods: ['POST'])]
     public function requestMissing(Request $request, #[CurrentUser] User $actor): JsonResponse
@@ -121,7 +178,7 @@ class AbsenceReminderController extends AbstractController
         if ($data === false) {
             return $this->json(['error' => 'Corps de requête JSON invalide.'], 400);
         }
-        $message = trim((string) ($data['message'] ?? '')) ?: self::DEFAULT_REQUEST_MESSAGE;
+        $message = trim((string) ($data['message'] ?? '')) ?: self::defaultRequestMessage();
         $userIds = $this->extractUserIds($data);
 
         [$from, $to] = $this->reminderService->defaultPeriod();
@@ -143,7 +200,9 @@ class AbsenceReminderController extends AbstractController
 
     /**
      * Sends ONE individual email per selected person, to their own address, containing ALL of
-     * their future absences (no 3-month cap) — never a single email to a fixed recipient.
+     * their future absences (no 3-month cap) — never a single email to a fixed recipient. An
+     * empty or absent `message` falls back to defaultConfirmMessage(), the very text
+     * `encoded-preview` exposes to the dialog.
      */
     #[Route('/confirm-encoded', name: 'api_absences_confirm_encoded', methods: ['POST'])]
     public function confirmEncoded(Request $request, #[CurrentUser] User $actor): JsonResponse
@@ -154,7 +213,7 @@ class AbsenceReminderController extends AbstractController
         if ($data === false) {
             return $this->json(['error' => 'Corps de requête JSON invalide.'], 400);
         }
-        $message = trim((string) ($data['message'] ?? '')) ?: self::DEFAULT_CONFIRM_MESSAGE;
+        $message = trim((string) ($data['message'] ?? '')) ?: self::defaultConfirmMessage();
         $userIds = $this->extractUserIds($data);
 
         [$from] = $this->reminderService->defaultPeriod();

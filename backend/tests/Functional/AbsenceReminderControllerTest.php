@@ -2,6 +2,7 @@
 
 namespace App\Tests\Functional;
 
+use App\Controller\Api\AbsenceReminderController;
 use App\Entity\Absence;
 use App\Entity\User;
 use App\Entity\UserAuditEvent;
@@ -212,7 +213,7 @@ final class AbsenceReminderControllerTest extends WebTestCase
     }
 
     #[WithoutErrorHandler]
-    public function test_request_missing_default_message_explains_situation_and_gives_reply_address(): void
+    public function test_request_missing_default_message_invites_to_encode_absences_in_surgicalhub(): void
     {
         $client = static::createClient();
         $client->disableReboot();
@@ -229,9 +230,55 @@ final class AbsenceReminderControllerTest extends WebTestCase
         self::assertSame(200, $client->getResponse()->getStatusCode());
         $message = $transport->getSent()[0]->getMessage();
         self::assertSame($instr->getEmail(), $message->to);
-        self::assertStringContainsString('aucun congé', $message->context['message']);
-        self::assertStringContainsString('boost.conge@gmail.com', $message->context['message'], 'boost.conge@gmail.com must appear as the reply-to address inside the message text');
-        self::assertStringContainsString("l'application SurgicalHub", $message->context['message']);
+        $text = $message->context['message'];
+        self::assertSame(AbsenceReminderController::defaultRequestMessage(), $text);
+        self::assertStringContainsString('aucun congé', $text);
+        self::assertStringContainsString("directement dans l'application SurgicalHub", $text);
+        self::assertStringContainsString('https://surgicalhub.be', $text);
+        // Tutorial steps use the exact labels of the instrumentist/surgeon screens.
+        foreach (['« Absences »', '« + Ajouter »', '« Jour unique »', '« Période »', "« Créer l'absence »"] as $label) {
+            self::assertStringContainsString($label, $text);
+        }
+        // D-051, 4th amendment — the obsolete reply-by-email procedure is gone, and the feature
+        // is no longer announced as "coming".
+        self::assertStringNotContainsString('boost.conge', $text);
+        self::assertStringNotContainsString('@', $text);
+        self::assertStringNotContainsString('À terme', $text);
+        self::assertStringNotContainsString('sera disponible', $text);
+        // The greeting is rendered by the template only — never inside the editable body.
+        self::assertStringNotContainsStringIgnoringCase('bonjour', $text);
+        self::assertSame('Bonjour Marie', $message->context['greeting']);
+    }
+
+    #[WithoutErrorHandler]
+    public function test_missing_preview_exposes_the_default_message_the_send_uses(): void
+    {
+        $client = static::createClient();
+        $client->disableReboot();
+        $this->em = static::getContainer()->get(EntityManagerInterface::class);
+        ['token' => $token] = $this->authenticate($client, 'ROLE_MANAGER');
+        $surgeon = $this->makeUser('ROLE_SURGEON');
+
+        $client->request('GET', '/api/planning/absences/missing-preview', server: $this->auth($token));
+        self::assertSame(200, $client->getResponse()->getStatusCode());
+        $defaultMessage = $this->json($client->getResponse())['defaultMessage'];
+        self::assertSame(AbsenceReminderController::defaultRequestMessage(), $defaultMessage);
+        self::assertStringNotContainsString("\r", $defaultMessage, 'line breaks are always "\\n", whatever the checkout line endings');
+
+        /** @var InMemoryTransport $transport */
+        $transport = static::getContainer()->get('messenger.transport.async');
+        $transport->reset();
+
+        // A blank message (the manager emptied the field) falls back to the same text.
+        $client->request('POST', '/api/planning/absences/request-missing', server: $this->auth($token, ['CONTENT_TYPE' => 'application/json']), content: json_encode(['message' => '   ', 'userIds' => [$surgeon->getId()]]));
+        self::assertSame(200, $client->getResponse()->getStatusCode());
+        self::assertSame($defaultMessage, $transport->getSent()[0]->getMessage()->context['message']);
+
+        // A manually edited message is sent as typed (trimmed), never replaced.
+        $transport->reset();
+        $client->request('POST', '/api/planning/absences/request-missing', server: $this->auth($token, ['CONTENT_TYPE' => 'application/json']), content: json_encode(['message' => "Message modifié\n\nMerci.", 'userIds' => [$surgeon->getId()], 'batchId' => 'manual-edit-batch-1']));
+        self::assertSame(200, $client->getResponse()->getStatusCode());
+        self::assertSame("Message modifié\n\nMerci.", $transport->getSent()[0]->getMessage()->context['message']);
     }
 
     #[WithoutErrorHandler]
@@ -482,6 +529,74 @@ final class AbsenceReminderControllerTest extends WebTestCase
         self::assertSame(200, $client->getResponse()->getStatusCode());
 
         self::assertSame('Bonjour Dr Curie', $transport->getSent()[0]->getMessage()->context['greeting']);
+    }
+
+    #[WithoutErrorHandler]
+    public function test_confirm_encoded_default_message_explains_how_to_check_and_update_absences(): void
+    {
+        $client = static::createClient();
+        $client->disableReboot();
+        $this->em = static::getContainer()->get(EntityManagerInterface::class);
+        ['token' => $token] = $this->authenticate($client, 'ROLE_MANAGER');
+        $instr = $this->makeUser('ROLE_INSTRUMENTIST');
+        $this->makeAbsenceFor($instr, '+10 days', '+12 days');
+
+        /** @var InMemoryTransport $transport */
+        $transport = static::getContainer()->get('messenger.transport.async');
+        $transport->reset();
+
+        $client->request('POST', '/api/planning/absences/confirm-encoded', server: $this->auth($token, ['CONTENT_TYPE' => 'application/json']), content: json_encode(['userIds' => [$instr->getId()]]));
+
+        self::assertSame(200, $client->getResponse()->getStatusCode());
+        $message = $transport->getSent()[0]->getMessage();
+        $text = $message->context['message'];
+        self::assertSame(AbsenceReminderController::defaultConfirmMessage(), $text);
+        self::assertStringContainsString('actuellement enregistrés pour vous dans SurgicalHub', $text);
+        self::assertStringContainsString('https://surgicalhub.be', $text);
+        // Steps match the real instrumentist/surgeon screens.
+        foreach (['« Absences »', '« À venir »', 'icône crayon', 'icône corbeille', '« + Ajouter »'] as $label) {
+            self::assertStringContainsString($label, $text);
+        }
+        // D-051, 5th amendment — no "coming soon" note, no reply-by-email procedure, no greeting.
+        self::assertStringNotContainsString('À terme', $text);
+        self::assertStringNotContainsString('sera disponible', $text);
+        self::assertStringNotContainsString('@', $text);
+        self::assertStringNotContainsStringIgnoringCase('bonjour', $text);
+        self::assertSame('Bonjour Marie', $message->context['greeting']);
+        // The dynamic list of the person's dates is unchanged (still in the context, not the text).
+        self::assertCount(1, $message->context['absences']);
+    }
+
+    #[WithoutErrorHandler]
+    public function test_encoded_preview_exposes_the_default_message_the_send_uses(): void
+    {
+        $client = static::createClient();
+        $client->disableReboot();
+        $this->em = static::getContainer()->get(EntityManagerInterface::class);
+        ['token' => $token] = $this->authenticate($client, 'ROLE_MANAGER');
+        $surgeon = $this->makeUser('ROLE_SURGEON');
+        $this->makeAbsenceFor($surgeon, '+10 days', '+10 days');
+
+        $client->request('GET', '/api/planning/absences/encoded-preview', server: $this->auth($token));
+        self::assertSame(200, $client->getResponse()->getStatusCode());
+        $defaultMessage = $this->json($client->getResponse())['defaultMessage'];
+        self::assertSame(AbsenceReminderController::defaultConfirmMessage(), $defaultMessage);
+        self::assertStringNotContainsString("\r", $defaultMessage);
+
+        /** @var InMemoryTransport $transport */
+        $transport = static::getContainer()->get('messenger.transport.async');
+        $transport->reset();
+
+        // A blank message (the manager emptied the field) falls back to the same text.
+        $client->request('POST', '/api/planning/absences/confirm-encoded', server: $this->auth($token, ['CONTENT_TYPE' => 'application/json']), content: json_encode(['message' => '   ', 'userIds' => [$surgeon->getId()]]));
+        self::assertSame(200, $client->getResponse()->getStatusCode());
+        self::assertSame($defaultMessage, $transport->getSent()[0]->getMessage()->context['message']);
+
+        // A manually edited message is sent as typed (trimmed), never replaced.
+        $transport->reset();
+        $client->request('POST', '/api/planning/absences/confirm-encoded', server: $this->auth($token, ['CONTENT_TYPE' => 'application/json']), content: json_encode(['message' => "Vérifiez vos dates.\n\nMerci.", 'userIds' => [$surgeon->getId()], 'batchId' => 'manual-edit-confirm-1']));
+        self::assertSame(200, $client->getResponse()->getStatusCode());
+        self::assertSame("Vérifiez vos dates.\n\nMerci.", $transport->getSent()[0]->getMessage()->context['message']);
     }
 
     #[WithoutErrorHandler]

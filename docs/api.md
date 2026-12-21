@@ -4127,9 +4127,10 @@ Course perdue contre une autre reprise : 409 `ROOM_SLOT_ALREADY_TAKEN`, demande 
 ### 26.3b Relances congés manager (D-051)
 
 Cible : instrumentistes + chirurgiens actifs uniquement. **Les deux actions envoient
-désormais un email individuel par personne sélectionnée, à sa propre adresse — jamais à
-`boost.conge@gmail.com`** (cette adresse n'apparaît plus que comme texte dans le message de
-`request-missing`, invitant son destinataire à y répondre).
+désormais un email individuel par personne sélectionnée, à sa propre adresse — jamais à une
+adresse fixe.** Le message de `request-missing` invite le destinataire à encoder lui-même ses
+absences dans SurgicalHub (D-051, 4e amendement : l'ancienne procédure de réponse par email est
+supprimée).
 
 Chaque email commence par une salutation personnalisée (rendue par le template, jamais par le
 texte éditable) : « Bonjour Dr {nom} » pour un chirurgien, « Bonjour {prénom} » pour un
@@ -4151,8 +4152,16 @@ restreindre l'envoi à une sélection (absent = tout le monde dans le périmètr
 **Réponse — 200 :**
 
 ```json
-{ "count": 3, "people": [{ "id": 12, "name": "Jean Martin", "email": "...", "role": "SURGEON" }] }
+{
+  "count": 3,
+  "people": [{ "id": 12, "name": "Jean Martin", "email": "...", "role": "SURGEON" }],
+  "defaultMessage": "Nous n'avons actuellement aucun congé ou indisponibilité enregistré pour vous…"
+}
 ```
+
+`defaultMessage` (D-051, 4e amendement) : le message par défaut de `request-missing`, source
+unique du texte pré-rempli (et modifiable) dans la fenêtre « Demander les congés ». Sans
+salutation : celle-ci est rendue par le gabarit, personnalisée par destinataire.
 
 #### `GET /api/planning/absences/encoded-preview`
 
@@ -4166,19 +4175,25 @@ restreindre l'envoi à une sélection (absent = tout le monde dans le périmètr
   "groups": [{
     "user": { "id": 12, "name": "Jean Martin", "email": "...", "role": "SURGEON" },
     "absences": [{ "dateStart": "2026-09-10", "dateEnd": "2026-09-15", "reason": null }]
-  }]
+  }],
+  "defaultMessage": "Voici les congés et indisponibilités actuellement enregistrés pour vous dans SurgicalHub.…"
 }
 ```
+
+`defaultMessage` (D-051, 5e amendement) : le message par défaut de `confirm-encoded`, source
+unique du texte pré-rempli (et modifiable) dans la fenêtre « Confirmer les congés encodés ».
+Sans salutation ni dates : le gabarit rend la salutation personnalisée et liste les dates sous
+le message.
 
 #### `POST /api/planning/absences/request-missing`
 
 **AuthZ :** `MANAGER` / `ADMIN`
 
-**Body JSON (optionnel) :** `{ "message": "Texte personnalisé", "userIds": [12, 18], "batchId": "uuid" }` — `message` absent → message par défaut backend (explique qu'aucun congé n'est encodé et invite à répondre à `boost.conge@gmail.com`). `userIds` absent (champ non présent dans un JSON valide) → toutes les personnes sans absence sur la période. `batchId` (H5a, optionnel, 8–64 caractères `[A-Za-z0-9-]`) : identifiant du lot de rappel — une requête rejouée avec le même `batchId` n'envoie rien une seconde fois ; absent → la corrélation de la requête. **Si le body n'est pas un JSON valide → 400**, jamais de fallback silencieux vers "tout le monde".
+**Body JSON (optionnel) :** `{ "message": "Texte personnalisé", "userIds": [12, 18], "batchId": "uuid" }` — `message` absent ou vide → message par défaut backend, identique au `defaultMessage` de `missing-preview` (aucun congé enregistré sur les trois prochains mois, invitation à encoder ses absences dans l'application, tutoriel en 5 étapes, lien `https://surgicalhub.be`). Le gabarit HTML rend le message en paragraphes, avec les URL cliquables ; la partie texte brut garde les retours à la ligne. `userIds` absent (champ non présent dans un JSON valide) → toutes les personnes sans absence sur la période. `batchId` (H5a, optionnel, 8–64 caractères `[A-Za-z0-9-]`) : identifiant du lot de rappel — une requête rejouée avec le même `batchId` n'envoie rien une seconde fois ; absent → la corrélation de la requête. **Si le body n'est pas un JSON valide → 400**, jamais de fallback silencieux vers "tout le monde".
 
 **Effet (H5a, D-131) :** **un dispatch `ABSENCE_REQUEST_MISSING` par personne sélectionnée**
-via `NotificationDispatcher` — un email individuel à sa propre adresse (jamais vers
-`boost.conge@gmail.com`, qui n'apparaît que comme texte), email obligatoire (indépendant des
+via `NotificationDispatcher` — un email individuel à sa propre adresse (jamais vers une
+adresse fixe), email obligatoire (indépendant des
 préférences), sans in-app ni push, tracé (`notification_dispatch`, `outbound_notification`
 QUEUED → SENT / FAILED). Enregistre un `UserAuditEvent` (`ABSENCES_REQUEST_SENT`, `targetUser`
 null, `payload.count` = nombre d'emails réellement mis en file).
@@ -4196,7 +4211,7 @@ dont l'email n'a pas pu être mis en file, avec la raison (`NO_EMAIL_ADDRESS`, `
 
 **AuthZ :** `MANAGER` / `ADMIN`
 
-**Body JSON (optionnel) :** `{ "message": "Texte personnalisé", "userIds": [12, 18], "batchId": "uuid" }` — `userIds` absent (champ non présent dans un JSON valide) → toutes les personnes avec au moins une absence future. `batchId` : comme ci-dessus. **Si le body n'est pas un JSON valide → 400**, jamais de fallback silencieux vers "tout le monde".
+**Body JSON (optionnel) :** `{ "message": "Texte personnalisé", "userIds": [12, 18], "batchId": "uuid" }` — `userIds` absent (champ non présent dans un JSON valide) → toutes les personnes avec au moins une absence future. `message` absent ou vide → message par défaut backend, identique au `defaultMessage` de `encoded-preview` (vérifier les dates, les mettre à jour dans l'application, tutoriel en 4 étapes, lien `https://surgicalhub.be`), rendu en paragraphes avec URL cliquables, suivi de la liste « Vos absences enregistrées ». `batchId` : comme ci-dessus. **Si le body n'est pas un JSON valide → 400**, jamais de fallback silencieux vers "tout le monde".
 
 **Effet (H5a, D-131) :** **un dispatch `ABSENCE_ENCODED_RECAP` par personne sélectionnée**, un
 email individuel à sa propre adresse, contenant **les dates de tous ses congés futurs**

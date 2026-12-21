@@ -2040,22 +2040,25 @@ suppression du jour isolé (alerte enfin résolue).
 
 ## D-051 — Relances congés manager : preview backend, destinataires différenciés, audit sans cible unique
 
-Date : 2026-06-24 (amendé deux fois le 2026-06-24 — voir historique des corrections en fin de section)
+Date : 2026-06-24 (amendé le 2026-06-24, puis le 2026-12-21 — voir historique des corrections en fin de section)
 
 ### Décision (état final)
 
 Les **deux** actions manager envoient désormais **un email individuel par personne
-sélectionnée, à sa propre adresse** — jamais à une adresse fixe. `boost.conge@gmail.com`
-n'apparaît plus *nulle part* comme destinataire réel ; c'est uniquement un bout de texte dans
-le message de "Demander les congés", invitant son destinataire à y répondre directement.
+sélectionnée, à sa propre adresse** — jamais à une adresse fixe. Depuis le 4e amendement
+(2026-12-21), l'ancienne adresse de réponse par email n'apparaît plus du tout dans ce flux :
+le message invite le destinataire à encoder lui-même ses absences dans SurgicalHub.
 
 - **"Demander les congés"** : sélection = instrumentistes/chirurgiens actifs **sans aucune
-  absence chevauchant aujourd'hui → +3 mois**. Le message dit qu'aucun congé n'est encodé,
-  demande de répondre à `boost.conge@gmail.com`, et annonce la future fonctionnalité in-app.
+  absence chevauchant aujourd'hui → +3 mois**. Le message dit qu'aucun congé n'est
+  enregistré et invite à encoder ses absences directement dans l'application, avec un tutoriel
+  en 5 étapes aux intitulés exacts des écrans (4e amendement).
 - **"Confirmer les congés encodés"** : sélection = instrumentistes/chirurgiens actifs **avec au
   moins une absence future**. L'email contient **tous** les congés futurs de la personne
   (`dateEnd >= aujourd'hui`, **sans plafond de 3 mois** — différent de la fenêtre de
-  sélection de "Demander les congés", volontairement).
+  sélection de "Demander les congés", volontairement). Depuis le 5e amendement (2026-12-21),
+  le message invite à vérifier ces dates et explique comment les consulter, modifier ou
+  supprimer dans l'application.
 
 Les deux actions acceptent un `userIds[]` optionnel dans le body pour restreindre la sélection
 (coché par défaut = tout le monde côté frontend, décocher = exclu de l'envoi — personne décochée
@@ -2138,6 +2141,65 @@ code). Le coût de 2 endpoints GET supplémentaires est jugé inférieur à ce r
 
 Aucune de ces quatre versions n'a été déployée en production — corrigées en cours de
 développement, avant tout déploiement réel.
+
+5. **4e amendement (2026-12-21) — encodage des absences dans l'application.** L'encodage des
+   absences par les instrumentistes et chirurgiens existant désormais dans SurgicalHub (D-097),
+   la procédure « répondre par email » est obsolète.
+   - **Nouveau message par défaut** de "Demander les congés" : aucune absence enregistrée sur
+     les trois prochains mois, invitation à encoder ses absences dans l'application, tutoriel
+     en 5 étapes vérifié sur les écrans réels (onglet « Absences » de la navigation des deux
+     rôles, bouton « + Ajouter », choix « Jour unique » / « Période », bouton « Créer
+     l'absence »), lien `https://surgicalhub.be`. Plus aucune adresse email dans le message, plus
+     aucune annonce d'une fonctionnalité « à venir ».
+   - **Source unique** : `AbsenceReminderController::defaultRequestMessage()` (la constante,
+     fins de ligne normalisées en `\n` quelle que soit l'extraction Git du fichier). `GET
+     missing-preview` la renvoie (`defaultMessage`, champ additif) ; la fenêtre la pré-remplit
+     dans le champ modifiable une fois la prévisualisation chargée (champ désactivé pendant le
+     chargement) et n'en garde aucune copie. `request-missing` l'utilise quand `message` est
+     vide ou absent. Le texte reste modifiable avant l'envoi.
+   - **Rendu** : `absences_request_missing.html.twig` rend le message par le filtre
+     `email_text_to_html` (`App\Twig\EmailTextExtension`) — tout est échappé, ligne vide =
+     paragraphe, retour à la ligne = `<br>`, URL `http(s)` = lien cliquable (ponctuation finale
+     exclue). Le `white-space: pre-line` précédent est abandonné : la partie texte brut, dérivée
+     du HTML par `HtmlToTextRenderer`, réduisait les espaces des nœuds texte et perdait tous les
+     retours à la ligne du message (le tutoriel tenait sur une ligne). Avec de vrais `<p>`/`<br>`,
+     les deux parties restent lisibles ; aucun gabarit texte séparé.
+   - **Salutation** inchangée (`NotificationService::greetingFor()`), rendue une seule fois par
+     le gabarit : « Bonjour Dr {nom} » (chirurgien), « Bonjour {prénom} » (instrumentiste). Le
+     modèle `User` n'a aucun champ de civilité : la forme « M. / Mme {nom} » n'est donc pas
+     disponible, le repli « Bonjour {prénom} » s'applique, sans migration.
+   - **Inchangés** : sélection des destinataires, fenêtre de 3 mois, envoi individuel (H5a),
+     "Confirmer les congés encodés" (traité ensuite par le 5e amendement), Voter, audit.
+   - Tests : `AbsenceReminderControllerTest` (message par défaut, `defaultMessage` = texte envoyé,
+     message vide → défaut, message modifié envoyé tel quel), `PlanningEmailTemplatesTest`
+     (lien cliquable, parties HTML et texte brut lisibles, une seule salutation, échappement
+     d'un message saisi), `AbsenceReminderDialog.test.tsx`.
+
+6. **5e amendement (2026-12-21) — « Confirmer les congés encodés » aligné (BL-132).** Même
+   architecture que le 4e amendement, appliquée au récapitulatif.
+   - **Nouveau message par défaut** : congés et indisponibilités enregistrés dans SurgicalHub,
+     invitation à vérifier les dates reprises sous le message, à les mettre à jour directement
+     dans l'application, tutoriel en 4 étapes vérifié sur les écrans réels des deux rôles
+     (rubrique « Absences », onglet « À venir » affiché par défaut, icônes « Modifier » (crayon)
+     et « Supprimer » (corbeille) présentes sur chaque absence à venir — sans libellé texte,
+     d'où la mention de l'icône —, bouton « + Ajouter »), lien `https://surgicalhub.be`. Plus
+     aucune mention « À terme… ».
+   - **Source unique** : `AbsenceReminderController::defaultConfirmMessage()`, renvoyée par
+     `GET encoded-preview` (`defaultMessage`, champ additif) et utilisée par
+     `confirm-encoded` quand `message` est vide ou absent. Le frontend n'a plus aucune copie des
+     deux textes par défaut ; le champ, désactivé pendant le chargement de la prévisualisation,
+     reste modifiable avant l'envoi.
+   - **Rendu** : `absences_confirm_encoded.html.twig` utilise `email_text_to_html` (comme
+     `absences_request_missing`) ; la liste dynamique des dates est conservée, sous le message,
+     précédée de l'intitulé « Vos absences enregistrées : » (le message étant désormais long, la
+     liste ne suit plus immédiatement la première phrase). Partie texte brut : un paragraphe par
+     bloc, une étape par ligne, une ligne « - date » par absence.
+   - **Inchangés** : sélection des destinataires (au moins une absence future), absences
+     incluses (toutes les futures, sans plafond, jamais le motif), salutation, envoi
+     individuel, Voter, audit.
+   - Tests : `AbsenceReminderControllerTest` (message par défaut, `defaultMessage` = texte
+     envoyé, message vide → défaut, message modifié), `PlanningEmailTemplatesTest` (parties
+     HTML et texte brut avec la liste), `AbsenceReminderDialog.test.tsx`.
 
 ---
 

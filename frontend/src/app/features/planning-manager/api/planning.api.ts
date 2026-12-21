@@ -124,6 +124,11 @@ export interface AbsenceReminderPerson {
 export interface MissingAbsencesPreview {
   count: number;
   people: AbsenceReminderPerson[];
+  /**
+   * D-051 (4th amendment) — the backend's default "Demander les congés" message, the single
+   * source of the text pre-filled in the dialog (and sent when the field is left empty).
+   */
+  defaultMessage: string;
 }
 
 export interface EncodedAbsenceGroup {
@@ -134,6 +139,11 @@ export interface EncodedAbsenceGroup {
 export interface EncodedAbsencesPreview {
   count: number;
   groups: EncodedAbsenceGroup[];
+  /**
+   * D-051 (5th amendment) — the backend's default "Confirmer les congés encodés" message, the
+   * single source of the text pre-filled in the dialog (and sent when the field is left empty).
+   */
+  defaultMessage: string;
 }
 
 /** Both actions send one individual email per selected person — never a single fixed recipient. See D-051. */
