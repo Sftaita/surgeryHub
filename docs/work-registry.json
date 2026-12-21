@@ -1576,7 +1576,7 @@
       "kind": "feature",
       "priority": "P2",
       "userImpact": "Sans ce lot, la relance demande aux instrumentistes et chirurgiens de répondre par e-mail à une adresse obsolète et annonce comme future une fonctionnalité déjà disponible.",
-      "status": "teste",
+      "status": "pr-ouverte",
       "statusSince": "2026-12-21",
       "refs": {
         "decision": "D-051",
@@ -1585,9 +1585,12 @@
         ],
         "worktrees": [
           "SurgicalHub-relance-conges"
+        ],
+        "prs": [
+          127
         ]
       },
-      "nextAction": "CI, revue et fusion de la PR (commune avec D-051-CONFIRMATION-ENCODAGE), puis déploiement uniquement sur accord explicite de l'utilisateur.",
+      "nextAction": "PR #127 (commune aux deux éléments) : CI puis revue. Fusion et déploiement uniquement sur accord explicite de l'utilisateur.",
       "lastReviewed": "2026-12-21"
     },
     {
@@ -1597,7 +1600,7 @@
       "kind": "fix",
       "priority": "P3",
       "userImpact": "Sans ce lot, le récapitulatif annonce comme future une fonctionnalité disponible et sa version texte brut est illisible (aucun retour à la ligne).",
-      "status": "teste",
+      "status": "pr-ouverte",
       "statusSince": "2026-12-21",
       "refs": {
         "decision": "D-051",
@@ -1606,9 +1609,12 @@
         ],
         "worktrees": [
           "SurgicalHub-relance-conges"
+        ],
+        "prs": [
+          127
         ]
       },
-      "nextAction": "CI, revue et fusion de la PR (commune avec D-051-RELANCE-ENCODAGE), puis déploiement uniquement sur accord explicite de l'utilisateur.",
+      "nextAction": "PR #127 (commune aux deux éléments) : CI puis revue. Fusion et déploiement uniquement sur accord explicite de l'utilisateur.",
       "lastReviewed": "2026-12-21"
     }
   ]
