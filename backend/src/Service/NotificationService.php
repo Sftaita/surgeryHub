@@ -435,10 +435,10 @@ class NotificationService
     // ── Absences — manager reminder emails (D-051, H5a) ──────────────────────
     //
     // ONE INDIVIDUAL email PER selected person, to their OWN address — never to a fixed
-    // mailbox. `boost.conge@gmail.com` only ever appears as plain text inside the
-    // request-missing message (asking the recipient to reply there), never as a recipient
-    // (D-051 second amendment). H5a: sent by AbsenceReminderController through the
-    // dispatcher (MANDATORY email, traced, idempotent per reminder batch).
+    // mailbox (D-051 second amendment). H5a: sent by AbsenceReminderController through the
+    // dispatcher (MANDATORY email, traced, idempotent per reminder batch). Both templates
+    // render the editable message as paragraphs with clickable links, which also
+    // keeps its line breaks in the text/plain part (D-051, 4th and 5th amendments).
 
     public function absenceRequestMissingEmail(User $user, string $message): EmailContent
     {

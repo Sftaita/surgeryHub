@@ -12,8 +12,8 @@ vi.mock("../../../features/planning-manager/api/planning.api", () => ({
   createIsolatedDayAbsences: vi.fn(),
   deleteAbsence: vi.fn(),
   getAbsenceDeletionInfo: vi.fn(),
-  getMissingAbsencesPreview: vi.fn().mockResolvedValue({ count: 0, people: [] }),
-  getEncodedAbsencesPreview: vi.fn().mockResolvedValue({ count: 0, groups: [] }),
+  getMissingAbsencesPreview: vi.fn().mockResolvedValue({ count: 0, people: [], defaultMessage: "" }),
+  getEncodedAbsencesPreview: vi.fn().mockResolvedValue({ count: 0, groups: [], defaultMessage: "" }),
   requestMissingAbsences: vi.fn(),
   confirmEncodedAbsences: vi.fn(),
 }));

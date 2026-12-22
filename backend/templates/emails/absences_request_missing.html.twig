@@ -15,7 +15,9 @@ body { font-family: Arial, sans-serif; color: #333; font-size: 14px; line-height
 
   <p>{{ greeting }},</p>
 
-  <p style="white-space: pre-line;">{{ message }}</p>
+  {# Editable manager text: paragraphs, line breaks and clickable links — never a greeting of
+     its own (rendered just above, personalized per recipient). D-051, 4th amendment. #}
+  {{ message|email_text_to_html }}
 
   {% include 'emails/_notification_preferences_cta.html.twig' %}
 
