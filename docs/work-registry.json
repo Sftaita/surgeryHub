@@ -1628,6 +1628,40 @@
       "nextAction": "Aucune : déployé le 2026-12-22 (v2026.12.22-prod, OFFICIAL). Premier envoi réel à l'initiative du manager depuis « Gestion des absences ».",
       "lastReviewed": "2026-12-22",
       "prodEvidence": "v2026.12.22-prod (a9f8465, OFFICIAL), activée le 2026-12-22 07:16 UTC : GET encoded-preview par l'API publique (compte manager jetable @surgicalhub.internal, supprimé ensuite) → defaultMessage identique au code déployé (4 étapes, lien https://surgicalhub.be, sans « À terme » ni ancienne adresse, sans retour chariot) ; rendu HTML et texte brut dans l'image déployée conforme ; aucun e-mail envoyé (outbound_notification, audit_event et notification_event inchangés). Détail : docs/production.md."
+    },
+    {
+      "id": "OPS-STOCKAGE-VPS",
+      "title": "Maintenance du stockage du VPS (disque à 82 %) — BL-133",
+      "description": "Audit en lecture seule du 2026-12-22 (docs/audits/2026-12-22-audit-stockage-vps.md) : Docker ≈ 90 % de l'espace (29,3 Go d'images inutilisées, 25,5 Go de cache de build, 22 volumes orphelins de 4,7 Go), backups/code 1 Go sans rotation, access.log Traefik non tourné, journaux de conteneurs sans limite. Plan de nettoyage proposé, rien d'exécuté.",
+      "kind": "ops",
+      "priority": "P2",
+      "userImpact": "Sans maintenance, le disque (18 Go libres, ~1 Go par build) se remplit : un build ou une sauvegarde nocturne finirait par échouer, pour toutes les applications du VPS.",
+      "status": "a-analyser",
+      "statusSince": "2026-12-22",
+      "refs": {
+        "branches": [
+          "ops/audit-stockage-vps"
+        ],
+        "worktrees": [
+          "SurgicalHub-relance-conges"
+        ],
+        "serverPaths": [
+          "/opt/stack/apps/surgicalhub/releases",
+          "/opt/stack/apps/surgicalhub/incoming",
+          "/home/deploy/backups/code",
+          "/opt/stack/traefik/logs/access.log"
+        ]
+      },
+      "pendingOps": [
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "utilisateur",
+          "description": "Valider le plan (audit §3-§4) étape par étape : volumes orphelins (lecture du contenu d'abord), images rollback-<sha>, anciennes releases (SHA conservés), cache de build, backups/code, rotation Traefik et limites de journaux. Aucune suppression, prune, redémarrage ni changement de configuration sans accord explicite ; autres applications uniquement avec l'accord de leur propriétaire."
+        }
+      ],
+      "nextAction": "Décision de l'utilisateur sur le plan de nettoyage ; exécution étape par étape, chacune avec mesure avant / après.",
+      "lastReviewed": "2026-12-22"
     }
   ]
 }
