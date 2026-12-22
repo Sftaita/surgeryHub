@@ -4,6 +4,8 @@
 > Planning V2). Créé par l'audit global du 2026-12-12 (`docs/audits/2026-12-12-audit-global.md`).
 > Règles de tenue : `CLAUDE.md` § « Gouvernance du backlog ».
 >
+> - **Mise à jour du 2026-12-22 (`v2026.12.22-prod`)** : BL-131 et BL-132 (relances congés, PR #127)
+>   déployés et clos.
 > - **Mise à jour du 2026-12-20 (`v2026.12.20-prod`)** : BL-123 (P0) et BL-124 clos et déployés ;
 >   BL-060 (D-196) et BL-062 (D-193) déployés avec `main` ; BL-003 clos par décision de l'utilisateur.
 > - **Mise à jour du 2026-12-13 (clôture de l'audit, décisions de l'utilisateur)** : PR #120 et
@@ -377,25 +379,6 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 - **Prochaine action.** Remplacer par un formatage existant (`"%02d"|format(…)`), avec un test
   qui rend le gabarit.
 
-### BL-131 — Relance « Demander les congés » : encodage dans l'application au lieu de la réponse par e-mail
-- **Module** : absences / e-mails. **Statut** : `IN_PROGRESS` (PR ouverte, non fusionnée). **Priorité** : P2.
-- **Réf.** Registre `D-051-RELANCE-ENCODAGE` ; D-051 (4e amendement). Branche
-  `feat/relance-conges-encodage-app`, PR #127 (commune avec BL-132).
-- **Origine.** Demande de l'utilisateur du 2026-12-20 : l'encodage des absences existe dans
-  l'application (D-097), l'ancienne procédure (répondre à une adresse e-mail) est obsolète.
-  Modifications validées par l'utilisateur le 2026-12-21.
-- **Contenu.** Nouveau message par défaut avec tutoriel aux intitulés réels des écrans
-  (« Absences », « + Ajouter », « Jour unique » / « Période », « Créer l'absence ») ; source
-  unique backend exposée par `missing-preview` (`defaultMessage`) ; lien cliquable et texte brut
-  lisible (`email_text_to_html`). Aucune migration ; sélection, fenêtre de 3 mois, envoi
-  individuel, Voter et audit inchangés.
-- **Preuve.** `AbsenceReminderControllerTest` 24/24, `PlanningEmailTemplatesTest` 34/34,
-  `AbsenceReminderDialog.test.tsx` 23/23, `AbsencesPage.test.tsx` 38/38, `tsc -b` sans erreur ;
-  parcours réel navigateur → API → worker → Mailpit isolé (`MAIL_SAFE_MODE=on`, comptes
-  fictifs) : fenêtre pré-remplie par le backend, e-mails HTML et texte brut conformes.
-- **Prochaine action.** CI, revue, fusion puis déploiement **uniquement sur accord explicite**
-  de l'utilisateur (`docs/deployment-versioning.md`).
-
 ---
 
 ## 4. Évolutions et dette P3
@@ -421,7 +404,6 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 | BL-056 | CI | `frontend-checks.yml` ne tourne que sur les PR, pas après la fusion sur `main` | TODO | `.github/workflows/frontend-checks.yml:7-10` ; `docs/deployment-versioning.md:98` | Ajouter `push: main` ou corriger la doc |
 | BL-057 | Sécurité | `backend/.env` versionné avec une `JWT_PASSPHRASE` non vide. C'est une valeur de développement, différente de la production selon l'audit D-163 du 2026-10-22, non revérifié | TODO | `backend/.env` | Vider la valeur et ajouter un test de garde comme `NoRealVapidKeyCommittedTest` |
 | BL-058 | Poste de travail | **Dossier principal `SurgicalHub`.** `main` local a 426 commits de retard. Inventaire du 2026-12-12 : **364 entrées** non commitées (157 modifiées, 8 supprimées, 199 non suivies). Toutes sont dans `origin/main`, via l'instantané `05d5b39e` (H1–H8, fusionné par `f66d2fe5`) ou ses suites, **sauf 50 fichiers de design (BL-121, recompte du 2026-12-13 ; mis à l'abri)**. Aucune migration absente de `origin/main`, aucun changement de fins de ligne seulement. **75 worktrees** : 62 propres ; 11 n'ont qu'un `config/reference.php` régénéré (bruit). Branches locales qui n'étaient pas poussées : `backup/firm-billing-pre-rebase-c9c25e1` (4 commits sans équivalent), `backup/pre-push-history-fix` (2), `fix/manager-notification-test-accounts` (1 commit, D-149, version retouchée dans `c2a6bd62`), `feat/intervention-type-deactivation` (D-170, BL-075) et 2 commits de `feat/encodage-suggestions-recherche` (divergente de sa branche distante). **Sauvegardées sur `origin` le 2026-12-13**, sans rebase ni fusion, après contrôle des lignes ajoutées (aucun secret ; seuls des mots de passe de fixtures de test, comme sur `main`) ; la dernière sous le nom `backup/encodage-suggestions-recherche-local`. Aucun stash. Registre : `WT-MAIN-H1H8`, `WT-DETACHED`, `BR-OBSOLETE` | TODO | `git --no-optional-locks status`, `hash-object` comparé à `origin/main` et à `05d5b39e` | Décider du nettoyage (remettre le dossier principal sur `origin/main`, supprimer les worktrees). Aucune suppression sans accord |
-| BL-132 | Absences / e-mails | « Confirmer les congés encodés » : message par défaut obsolète (« À terme… »), dupliqué frontend / backend, texte brut de l'e-mail sans retours à la ligne. Traité à la demande de l'utilisateur (2026-12-21) avec la même architecture que BL-131 : nouveau message (vérifier les dates, les mettre à jour dans l'application, tutoriel « Absences » / « À venir » / icônes crayon et corbeille / « + Ajouter »), source unique backend (`encoded-preview` → `defaultMessage`), `email_text_to_html`, liste dynamique des dates conservée. Registre `D-051-CONFIRMATION-ENCODAGE` ; D-051 (5e amendement) ; PR #127 (commune avec BL-131) | IN_PROGRESS (PR ouverte, non fusionnée) | `AbsenceReminderControllerTest` 24/24, `PlanningEmailTemplatesTest` 34/34, `AbsenceReminderDialog.test.tsx` 23/23 ; parcours réel jusqu'à Mailpit isolé | CI, revue, fusion puis déploiement sur accord explicite de l'utilisateur |
 
 ---
 
@@ -466,6 +448,8 @@ seulement.
 
 | ID | Chantier | Statut | Preuve |
 |---|---|---|---|
+| BL-131 | Relance « Demander les congés » : encodage dans l'application au lieu de la réponse par e-mail | DEPLOYED (2026-12-22) | D-051 (4e amendement), registre `D-051-RELANCE-ENCODAGE`, PR #127 fusionnée (`a9f84655`), `v2026.12.22-prod` (OFFICIAL). Nouveau message par défaut avec tutoriel aux intitulés réels des écrans, source unique backend (`missing-preview` → `defaultMessage`), lien cliquable et texte brut lisible (`email_text_to_html`) ; aucune migration. Contrôle en production (aucun envoi) : `missing-preview` par l'API publique avec un compte manager jetable (supprimé), `defaultMessage` identique au code déployé (5 étapes, lien, sans « À terme » ni ancienne adresse) ; rendu HTML / texte brut dans l'image déployée ; compteurs d'envois et d'audit inchangés. Détail : `docs/production.md`, ligne `v2026.12.22-prod`. |
+| BL-132 | « Confirmer les congés encodés » : message aligné sur l'encodage dans l'application | DEPLOYED (2026-12-22) | D-051 (5e amendement), registre `D-051-CONFIRMATION-ENCODAGE`, même PR #127 / `v2026.12.22-prod` que BL-131. Nouveau message (vérifier les dates, onglet « À venir », icônes crayon / corbeille, « + Ajouter »), liste dynamique des dates sous « Vos absences enregistrées : » ; contrôle en production identique (`encoded-preview`, 4 étapes, rendu avec dates fictives), aucun envoi. |
 | BL-123 | P0 : rotations « une semaine sur deux » inversées à partir de janvier 2027 (semaine ISO 53) | DEPLOYED (2026-12-20) | D-197, PR #124 fusionnée (`aa18f356`), `v2026.12.20-prod` (OFFICIAL). En production : 11 postes restaurés en alternance continue (`restore-alternation --apply`), 12 missions de janvier corrigées (`reconcile-rotation --apply`, hash `2b162df5436fc1e0`, 8 `MOVE`, 4 `RELINK`), nouvelle simulation janvier – mars sans correction, 19 récapitulatifs envoyés (0 échec, 0 doublon, #62 exclu). Détail : `docs/production.md`, ligne `v2026.12.20-prod` ; audit `docs/audits/2026-12-17-rotation-2027-semaine-53.md`. |
 | BL-124 | Horaires des PDF de planning décalés d'une heure (PHP en UTC en production) | DEPLOYED (2026-12-20) | Gabarits `planning_surgeon`, `planning_instrumentist`, `planning_global` en fuseau métier (PR #124, `v2026.12.20-prod`) ; les 17 PDF du 14 décembre remplacés par des PDF corrigés (07:45 / 13:00 / 18:00, aucun décalage) et envoyés le 2026-12-20. Hors de ce chantier, non corrigés et sans décision (audit du 2026-12-17) : heures des e-mails `surgeon_mission_request_accepted` / `_rejected` et `instrumentist_invitation`, pieds « généré à » de `firm_invoice` et `instrumentist_statement`, « Invalidée le » du journal d'activité ; cas limites entre minuit et 01:00 / 02:00 (factures firmes, relevés, raisons de verrou). Un fuseau global (`twig.date.timezone` ou `date.timezone`) n'est pas recommandé tel quel : il décalerait `FirmInvoice.periodEnd` et les horodatages techniques. |
 | BL-060 | **D-196 : éligibilité et sécurisation des affectations (postes libres, Batch 01)**. Affiliation obligatoire, conflits futurs bloquants, verrous par instrumentiste, multi-salles D-156 encadré (Révision 3) | DEPLOYED (2026-12-20) | PR #106 `7b37b799`, PR #113 `900b88e1`, ancêtres de `aa18f356` = `v2026.12.20-prod` (release active). Prérequis relus en production avant activation (index, données). BL-003 clos par décision (aucune affiliation à la Basilique). Reste ouverte l'opération du registre `D-196` : arbitrage des verrous résiduels (index composite `(instrumentist_id, start_at)`, verrou d'intervalle). |

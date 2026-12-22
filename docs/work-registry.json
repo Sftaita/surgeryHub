@@ -1576,8 +1576,8 @@
       "kind": "feature",
       "priority": "P2",
       "userImpact": "Sans ce lot, la relance demande aux instrumentistes et chirurgiens de répondre par e-mail à une adresse obsolète et annonce comme future une fonctionnalité déjà disponible.",
-      "status": "pr-ouverte",
-      "statusSince": "2026-12-21",
+      "status": "deploye",
+      "statusSince": "2026-12-22",
       "refs": {
         "decision": "D-051",
         "branches": [
@@ -1588,10 +1588,16 @@
         ],
         "prs": [
           127
+        ],
+        "commits": [
+          "f7c58130",
+          "8e534a01",
+          "a9f84655"
         ]
       },
-      "nextAction": "PR #127 (commune aux deux éléments) : CI puis revue. Fusion et déploiement uniquement sur accord explicite de l'utilisateur.",
-      "lastReviewed": "2026-12-21"
+      "nextAction": "Aucune : déployé le 2026-12-22 (v2026.12.22-prod, OFFICIAL). Premier envoi réel à l'initiative du manager depuis « Gestion des absences ».",
+      "lastReviewed": "2026-12-22",
+      "prodEvidence": "v2026.12.22-prod (a9f8465, OFFICIAL), activée le 2026-12-22 07:16 UTC : GET missing-preview par l'API publique (compte manager jetable @surgicalhub.internal, supprimé ensuite) → defaultMessage identique au code déployé (5 étapes, lien https://surgicalhub.be, sans « À terme » ni ancienne adresse, sans retour chariot) ; rendu HTML et texte brut dans l'image déployée conforme ; aucun e-mail envoyé (outbound_notification, audit_event et notification_event inchangés). Détail : docs/production.md."
     },
     {
       "id": "D-051-CONFIRMATION-ENCODAGE",
@@ -1600,8 +1606,8 @@
       "kind": "fix",
       "priority": "P3",
       "userImpact": "Sans ce lot, le récapitulatif annonce comme future une fonctionnalité disponible et sa version texte brut est illisible (aucun retour à la ligne).",
-      "status": "pr-ouverte",
-      "statusSince": "2026-12-21",
+      "status": "deploye",
+      "statusSince": "2026-12-22",
       "refs": {
         "decision": "D-051",
         "branches": [
@@ -1612,10 +1618,16 @@
         ],
         "prs": [
           127
+        ],
+        "commits": [
+          "f7c58130",
+          "8e534a01",
+          "a9f84655"
         ]
       },
-      "nextAction": "PR #127 (commune aux deux éléments) : CI puis revue. Fusion et déploiement uniquement sur accord explicite de l'utilisateur.",
-      "lastReviewed": "2026-12-21"
+      "nextAction": "Aucune : déployé le 2026-12-22 (v2026.12.22-prod, OFFICIAL). Premier envoi réel à l'initiative du manager depuis « Gestion des absences ».",
+      "lastReviewed": "2026-12-22",
+      "prodEvidence": "v2026.12.22-prod (a9f8465, OFFICIAL), activée le 2026-12-22 07:16 UTC : GET encoded-preview par l'API publique (compte manager jetable @surgicalhub.internal, supprimé ensuite) → defaultMessage identique au code déployé (4 étapes, lien https://surgicalhub.be, sans « À terme » ni ancienne adresse, sans retour chariot) ; rendu HTML et texte brut dans l'image déployée conforme ; aucun e-mail envoyé (outbound_notification, audit_event et notification_event inchangés). Détail : docs/production.md."
     }
   ]
 }
