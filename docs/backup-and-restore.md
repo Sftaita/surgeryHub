@@ -7,6 +7,10 @@ _Mis en place le : 2026-06-16_
 
 ## D-164 — Nouvelle chaîne de sauvegarde (versionnée, PAS ENCORE INSTALLÉE)
 
+> **Reprise du 2026-12-23** : compatibilité revue, corrections et plan d'installation par phases dans
+> `docs/audits/2026-12-23-d164-reprise-sauvegardes.md`. Rien n'est encore installé : l'ancien
+> système reste seul actif.
+>
 > État au 2026-10-23 : les scripts sont dans le dépôt (`deploy/server/backup/`) et testés, mais
 > **la production utilise toujours les anciens scripts** décrits plus bas (`/home/deploy/scripts`).
 > L'installation se fait en trois étapes, chacune après accord explicite.
@@ -55,7 +59,9 @@ Conséquences pour l'installation :
 | Uploads | `*.tar.gz` en clair | `*.tar.gz.gpg` chiffré |
 | Hors serveur | `rclone sync` : chaque suppression locale efface le Drive | `rclone copy` des seuls fichiers chiffrés vers `…/surgicalhub-chiffre/`, vérifié, avec une rétention distante **indépendante** |
 | Rotation | `find` mal parenthésé : les dumps n'étaient jamais supprimés | dry-run par défaut ; `--apply` refusé sans test de restauration réussi depuis moins de 35 jours |
-| Code, `.env`, images, cache de build | jamais tournés | règles ci-dessous |
+| `.env` | jamais copié hors serveur | copie quotidienne **chiffrée**, hors serveur chiffrée (2026-12-23) |
+| Images, `releases/`, cache de build | jamais tournés | **hors périmètre** depuis le 2026-12-23 : maintenance du stockage BL-133, sans nettoyage global |
+| Code (`backups/code`, `deploy-backups`) | jamais tournés | conservés tant que `ROTATE_CODE=0` (décision du 2026-12-23) |
 
 ### Rétention locale (validée le 2026-10-23)
 
@@ -64,18 +70,20 @@ Conséquences pour l'installation :
 | Dumps quotidiens `all_*` | Tous pendant 14 jours, puis le plus récent de chacune des 8 dernières semaines, puis le plus récent de chacun des 12 derniers mois |
 | Dumps d'avant déploiement `surgicalhub_pre_deploy_*` | Les 10 derniers |
 | Uploads, volume var | 30 jours, jamais moins des 3 plus récentes par volume |
-| Archives de code `src_pre_deploy_*`, `pre_*` | Les 10 dernières |
-| Copies de `.env` (`backups/code`) | Les 10 dernières, toujours en 600 |
-| `deploy-backups/<horodatage>/` (D-163) | Les 10 derniers, plus celui nécessaire à `rollback legacy` tant que les images `rollback-legacy` existent |
-| Images de release (`:<sha>`, `:rollback-*`) | Les 5 plus récentes ; toujours la release active, la précédente, `rollback-legacy`, `:local` et toute image utilisée par un conteneur |
-| Cache de build | Élagué (entrées de plus de 7 jours) seulement au-delà de 8 Go, jamais pendant un build |
+| Copies chiffrées du `.env` (`secrets/`) | 30 jours, jamais moins des 3 plus récentes |
+| Archives de code `src_pre_deploy_*`, `pre_*` | **Conservées** (`ROTATE_CODE=0`, décision du 2026-12-23) ; sinon les 10 dernières |
+| Copies de `.env` (`backups/code`) | **Conservées** (`ROTATE_CODE=0`) ; sinon les 10 dernières ; toujours en 600 |
+| `deploy-backups/<horodatage>/` (D-163) | **Conservés** (`ROTATE_CODE=0`) ; sinon les 10 derniers, plus celui nécessaire à `rollback legacy` |
+| Images de release, `releases/`, `incoming/`, cache de build | **Hors périmètre** (2026-12-23) : maintenance du stockage BL-133, jamais de nettoyage global |
 
 La plus récente sauvegarde de chaque série est toujours conservée. Seuls les fichiers au format
 exact d'une série sont concernés : tout autre fichier est signalé « non géré » et conservé.
 
 ### Rétention hors serveur (validée le 2026-10-23, indépendante de la rétention locale)
 
-Dumps quotidiens : 30 jours, 12 semaines, 24 mois. Uploads et var : 90 jours. Les anciens
+Dumps quotidiens : 30 jours, 12 semaines, 24 mois. Uploads, var et copies du `.env` : 90 jours.
+Archive immuable `…/surgicalhub-chiffre/archive/` (premier dump de chaque mois, dumps d'avant
+déploiement) : jamais tournée. Les anciens
 dossiers en clair du Drive (`…/mysql`, `…/uploads`) ne sont pas touchés : leur sort est une
 décision séparée.
 
@@ -83,15 +91,16 @@ décision séparée.
 
 ```bash
 backup_mysql.sh                   # dump chiffré de toutes les bases ; --pre-deploy <étiquette>
-backup_volumes.sh                 # uploads + surgicalhub_var, chiffrés
-backup_offsite.sh                 # copie vérifiée vers le Drive ; rotation distante en dry-run
+backup_volumes.sh                 # uploads + surgicalhub_var + .env, chiffrés
+backup_offsite.sh                 # copie vérifiée vers le Drive + archive immuable ; rotation distante en dry-run
 backup_offsite.sh --apply-remote-rotation
 rotate_backups.sh                 # DRY-RUN : ce qui serait supprimé et l'espace récupéré
 rotate_backups.sh --list          # … avec la liste détaillée
 rotate_backups.sh --apply         # réel ; exige un test de restauration réussi récent
 restore_test.sh                   # restauration RÉELLE dans un MySQL jetable + JWT + registre + uploads
 restore_test.sh --from-remote     # idem, à partir des copies TÉLÉCHARGÉES depuis le Drive
-install.sh [--apply-scripts|--apply-crontab]   # depuis le poste : diff, puis installation
+check_backups.sh                  # contrôle quotidien en lecture seule : fraîcheur, statuts, tests ; alerte
+install.sh [--apply-scripts|--apply-crontab|--enable-rotation|--retire-old]   # depuis le poste, par phases
 ```
 
 Prérequis : `~/.surgicalhub-backup-passphrase` (600), conservée **aussi hors du serveur**. Sans
@@ -111,63 +120,72 @@ gpg --batch --pinentry-mode loopback --passphrase-file $P -d surgicalhub_var_<ho
 
 ### Mise en service (chaque étape après accord explicite)
 
-L'ancien système (`/home/deploy/scripts/*.sh`, crontab actuelle) **reste actif** jusqu'à l'étape 4,
-et ses scripts ne sont jamais supprimés : retour arrière = restaurer la crontab sauvegardée.
+> **Révision du 2026-12-23.** Le plan d'installation qui fait foi est celui de
+> `docs/audits/2026-12-23-d164-reprise-sauvegardes.md` (§5). Il remplace les étapes rédigées en
+> octobre. Les points qui changent :
+> - marche **en parallèle** de l'ancien système, qui n'est jamais désinstallé ;
+> - sauvegardes chiffrées dans `backups/surgicalhub-chiffre/`, à part des fichiers en clair ;
+> - périmètre limité à SurgicalHub ;
+> - copie chiffrée du `.env` ;
+> - archive immuable chiffrée, qui remplace progressivement `archive_mysql_weekly.sh` ;
+> - alertes et contrôle quotidien (`check_backups.sh`) ;
+> - plus aucun nettoyage d'images ni du cache de build dans ces scripts (BL-133).
 
-**Étape 1 — Passphrase (par l'utilisateur, jamais par l'agent).** Dans **son propre terminal** :
-pas avec le préfixe `!` de Claude Code, dont la sortie arrive dans la conversation.
+Résumé des phases :
 
-```bash
-ssh surgicalhub-prod
-umask 077
-openssl rand -base64 48 > ~/.surgicalhub-backup-passphrase   # rien n'est affiché
-chmod 600 ~/.surgicalhub-backup-passphrase
-less ~/.surgicalhub-backup-passphrase                         # copier dans le gestionnaire de secrets, puis q
-sha256sum ~/.surgicalhub-backup-passphrase | cut -c1-16       # empreinte courte, à noter avec le secret
-```
+1. **Préalables (utilisateur).** La passphrase existe sur le serveur depuis le 2026-10-25. La ranger,
+   avec le `.env` de production et celui du MySQL, dans le gestionnaire de mots de passe (plan §4).
+   Choisir le canal d'alerte.
+2. **Scripts et configuration.** `install.sh`, puis `install.sh --apply-scripts`, puis
+   `~/.config/surgicalhub-backup.conf` (600). La crontab ne change pas.
+3. **Premier cycle manuel**, dans l'ordre :
+   - sauvegardes ;
+   - test de restauration local ;
+   - copie hors serveur ;
+   - test de restauration **depuis le Drive** ;
+   - contrôle quotidien.
+4. **Phase 1** — `install.sh --apply-crontab` : le bloc D-164 est **ajouté**, les anciennes lignes
+   restent actives et les rotations sont en dry-run. Marche en parallèle d'au moins deux semaines.
+5. **Phase 2** — `install.sh --enable-rotation` : rotations réelles des seuls `*.gpg`, refusées sans
+   tests de restauration local et distant réussis.
+6. **Phase 3** — trois actions :
+   - le dump d'avant déploiement passe par la chaîne chiffrée (PR dédiée sur `deploy/remote.sh`) ;
+   - `install.sh --retire-old` commente seulement l'ancien `backup_mysql.sh` et
+     `archive_mysql_weekly.sh` ;
+   - la ligne SurgicalHub est retirée d'`backup_uploads.sh`.
 
-Le secret est rangé dans le gestionnaire de mots de passe (entrée « SurgicalHub — passphrase des
-sauvegardes D-164 », avec l'empreinte courte). Il n'apparaît jamais dans Git, dans un journal, dans
-l'historique du shell ni dans une conversation. L'agent vérifie seulement la présence, les droits
-600 et la taille du fichier. Sans cette passphrase, aucune sauvegarde chiffrée n'est restaurable :
-la copie hors serveur est obligatoire avant l'étape 3.
+   `backup_uploads.sh`, `sync_gdrive.sh` et l'ancien `rotate_backups.sh` servent aussi une autre
+   application : D-164 ne les retire pas.
 
-**Étape 2 — Scripts.** `deploy/server/backup/install.sh` (différences, rien n'est écrit), puis
-`install.sh --apply-scripts` → `/home/deploy/scripts/surgicalhub-backup/` (700). La crontab est
-inchangée et l'ancien système continue.
-
-**Étape 3 — Premier cycle chiffré, manuel, à côté de l'ancien.**
-1. `backup_mysql.sh`, puis `backup_volumes.sh` : premiers `*.gpg`, et `backups/surgicalhub-var/` créé.
-2. `restore_test.sh` : restauration réelle locale, marqueur `.restore-test-ok`.
-3. `backup_offsite.sh` : copie vérifiée vers `…/surgicalhub-chiffre/` ; la rotation distante est
-   en dry-run. Ensuite, contrôle des permissions du nouveau dossier (propriétaire seul).
-4. `restore_test.sh --from-remote` : les dernières sauvegardes sont **téléchargées depuis le Drive**,
-   puis restaurées dans un MySQL jetable sans réseau. Contrôles : lignes, clés JWT appariées,
-   registre, uploads. Marqueur `.restore-test-remote-ok`.
-
-**Étape 4 — Crontab.** `install.sh --apply-crontab` : la crontab est sauvegardée dans
-`backups/cron/crontab_before_d164_*.txt`, puis les 4 anciennes lignes sont remplacées par
-`crontab.proposed`. Le test de restauration devient hebdomadaire, et la rotation reste en dry-run.
-`sync_gdrive.sh` n'est plus lancé : les anciens dossiers en clair du Drive sont **figés**, plus
-rien ne les modifie. Contrôle après une nuit : journal, nouveaux fichiers, copie distante.
-
-**Étape 5 — Rotation réelle.** Nouveau dry-run présenté, puis `--apply` en local, puis
-`--apply-remote-rotation`. Ensuite seulement, la liste des anciens dossiers en clair du Drive
-pouvant être supprimés est présentée, pour décision.
+Retour arrière : recharger la copie de la crontab que chaque phase sauvegarde dans `backups/cron/`.
 
 ### Tests
 
 - `deploy/server/backup/tests/run-in-docker.sh`, sous Linux :
-  - `rotation.sh` (31 contrôles) : grand-père/père/fils, séries, liens symboliques, fichiers non
-    gérés, images protégées, cache de build, refus sans test de restauration, passphrase ;
-  - `offsite.sh` (20 contrôles, faux rclone) : seuls les `*.gpg` sortent (jamais un fichier en
-    clair ni un `.env`), suppressions locales jamais répercutées, aucune rotation si la copie n'est
-    pas vérifiée, rétention distante 30 j / 12 sem. / 24 mois et 90 j. La dernière archive de
-    **chaque** volume d'uploads est vérifiée à distance, et le minimum de 3 archives s'applique par
-    volume (avant le 2026-10-24, seul le volume au nom le plus grand était vérifié).
-- `deploy/server/backup/tests/e2e-docker.sh` (21 contrôles, vrai Docker, tout jetable) : dumps et
-  volumes chiffrés, restauration réelle locale **puis depuis la copie hors serveur sans aucune
-  sauvegarde locale**, refus d'une archive altérée (locale ou distante) et d'une mauvaise passphrase.
+  - `rotation.sh` (33 contrôles) vérifie :
+    - le grand-père/père/fils et les séries ;
+    - les liens symboliques et les fichiers non gérés ;
+    - que les **dumps en clair de l'ancien système ne sont jamais touchés** ;
+    - les copies chiffrées du `.env` ;
+    - que `backups/code` et `deploy-backups` sont conservés par défaut ;
+    - qu'**aucune commande Docker de suppression** n'est émise (ni image, ni cache de build) ;
+    - le refus sans test de restauration, avec un statut d'échec enregistré ;
+    - la passphrase.
+  - `offsite.sh` (24 contrôles, faux rclone) vérifie :
+    - que seuls les `*.gpg` sortent ;
+    - que les copies du `.env` sortent chiffrées ;
+    - l'archive immuable : un dump par mois plus les dumps d'avant déploiement, refus d'écraser,
+      jamais tournée ;
+    - que les suppressions locales ne sont jamais répercutées ;
+    - la rétention distante indépendante, appliquée volume par volume.
+- `deploy/server/backup/tests/e2e-docker.sh` (26 contrôles) tourne sur un vrai Docker, entièrement
+  jetable. Il vérifie :
+  - les dumps, les volumes et le `.env` chiffrés ;
+  - la restauration réelle en local, **puis depuis la copie hors serveur sans aucune sauvegarde
+    locale** ;
+  - le refus d'une archive altérée et d'une mauvaise passphrase ;
+  - `check_backups.sh` au vert, puis en écart quand les sauvegardes ont plus de 26 h ;
+  - l'appel d'`ALERT_CMD` avec un message sans secret.
 
 ---
 

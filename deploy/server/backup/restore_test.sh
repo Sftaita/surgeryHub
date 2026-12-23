@@ -7,7 +7,9 @@
 #     2. dump MySQL restauré dans un MySQL JETABLE (conteneur sans réseau, données en tmpfs),
 #        bases et tables comptées, lignes de tables clés de surgicalhub ;
 #     3. volume surgicalhub_var : clés JWT présentes et appariées, registre des versions lisible ;
-#     4. volume uploads : archive lisible, nombre de fichiers comparé au volume en service.
+#     4. volume uploads : archive lisible, nombre de fichiers comparé au volume en service ;
+#     5. copie chiffrée du .env : déchiffrable, variables attendues présentes (NOMS seulement,
+#        aucune valeur n'est lue ni affichée), identique au .env en service ou non (empreinte).
 # Tout est extrait dans un répertoire temporaire (700) supprimé à la sortie. En cas de succès,
 # écrit le marqueur $BACKUP_ROOT/.restore-test-ok (exigé par « rotate_backups.sh --apply »), ou
 # .restore-test-remote-ok avec --from-remote.
@@ -21,7 +23,7 @@ need_passfile
 T=$(mktemp -d); chmod 700 "$T"
 CT="surgicalhub-restore-test-$$"
 cleanup() { "$DOCKER" rm -f "$CT" > /dev/null 2>&1 || true; rm -rf "$T"; }
-trap cleanup EXIT
+trap 'rc=$?; cleanup; record_status "$rc"' EXIT   # remplace le piège de lib.sh : statut + alerte
 FAIL=0
 ok() { log "OK   $*"; }
 ko() { log "ÉCHEC $*"; FAIL=1; }
@@ -46,8 +48,10 @@ if [ "${1:-}" = --from-remote ]; then
   fetch_latest mysql '^all_[0-9]{8}_[0-9]{6}\.sql\.gz\.gpg$' "$T/remote/mysql"
   fetch_latest surgicalhub-var "^${VAR_VOLUME}_[0-9]{8}_[0-9]{6}\\.tar\\.gz\\.gpg\$" "$T/remote/var"
   for pair in $UPLOAD_VOLUMES; do fetch_latest uploads "^${pair##*:}_[0-9]{8}_[0-9]{6}\\.tar\\.gz\\.gpg\$" "$T/remote/uploads"; done
-  MYSQL_DIR="$T/remote/mysql"; VAR_DIR="$T/remote/var"; UPLOADS_DIR="$T/remote/uploads"
+  for pair in $SECRET_FILES; do fetch_latest secrets "^${pair##*:}_[0-9]{8}_[0-9]{6}\\.gpg\$" "$T/remote/secrets"; done
+  MYSQL_DIR="$T/remote/mysql"; VAR_DIR="$T/remote/var"; UPLOADS_DIR="$T/remote/uploads"; SECRETS_DIR="$T/remote/secrets"
   MARKER="$BACKUP_ROOT/.restore-test-remote-ok"
+  LOG_TAG=restore-test-remote   # statut distinct : status/restore-test-remote.status
   log "test de restauration depuis la copie hors serveur ($REMOTE_BASE)"
 fi
 
@@ -108,6 +112,21 @@ for pair in $UPLOAD_VOLUMES; do
     first=$(decrypt "$f" | tar tzf - | grep -v '/$' | head -1)
     if [ -z "$first" ] || decrypt "$f" | tar xzf - -C "$T" "$first"; then ok "$l : extraction d'un fichier réussie"; else ko "$l : extraction"; fi
   else ko "archive $ua"; fi
+done
+
+# ── 5. fichiers secrets (.env) ──────────────────────────────────────────────
+ENV_REQUIRED_KEYS="${ENV_REQUIRED_KEYS:-APP_SECRET DATABASE_URL JWT_PASSPHRASE}"
+for pair in $SECRET_FILES; do
+  src="${pair%%:*}"; l="${pair##*:}"
+  sa=$(latest "$SECRETS_DIR" "^${l}_[0-9]{8}_[0-9]{6}\\.gpg\$")
+  [ -n "$sa" ] || { ko "aucune copie chiffrée de $l"; continue; }
+  f="$SECRETS_DIR/$sa"
+  if check_sum "$f" && decrypt "$f" > "$T/secret"; then
+    missing=""; for k in $ENV_REQUIRED_KEYS; do grep -qE "^$k=" "$T/secret" || missing="$missing $k"; done
+    if [ -z "$missing" ]; then ok "$sa : déchiffrable, variables attendues présentes"; else ko "$sa : variables absentes :$missing"; fi
+    if [ -f "$src" ] && cmp -s "$T/secret" "$src"; then log "     $l : identique au fichier en service"; else log "     $l : diffère du fichier en service (modifié depuis la copie)"; fi
+  else ko "copie chiffrée $sa"; fi
+  rm -f "$T/secret"
 done
 
 if [ "$FAIL" = 0 ]; then

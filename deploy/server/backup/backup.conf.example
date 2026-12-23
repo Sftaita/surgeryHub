@@ -7,7 +7,19 @@
 
 #BACKUP_ROOT=/home/deploy/backups
 #APP_ROOT=/opt/stack/apps/surgicalhub
+# Sauvegardes chiffrées : arborescence propre, distincte des dumps en clair de l'ancien système.
+#ENC_ROOT=/home/deploy/backups/surgicalhub-chiffre
 #REMOTE_BASE="gdrive:INFORMATIQUE/Base de donnée/surgicalhub-chiffre"
+#REMOTE_ARCHIVE=archive
+
+# Périmètre : SurgicalHub seulement (les autres applications gardent leur propre politique).
+#UPLOAD_VOLUMES="surgicalhub_uploads:surgicalhub"
+#SECRET_FILES="/opt/stack/apps/surgicalhub/.env:surgicalhub_env"
+
+# Alertes : journal système toujours ; en plus, une commande qui reçoit le message (sans secret)
+# sur son entrée standard, et/ou une URL de « battement de cœur » appelée par check_backups.sh.
+#ALERT_CMD='curl -fsS -m 20 --data-binary @- https://ntfy.example/<sujet-privé>'
+#HEARTBEAT_URL=https://hc-ping.example/<identifiant>
 
 # Rétention locale (validée le 2026-10-23)
 #KEEP_DAILY_DAYS=14
@@ -16,12 +28,13 @@
 #KEEP_PRE_DEPLOY=10
 #KEEP_VOLUME_DAYS=30
 #KEEP_VOLUME_MIN=3
+#KEEP_SECRETS_DAYS=30
 #KEEP_CODE=10
 #KEEP_ENV_COPIES=10
 #KEEP_DEPLOY_BACKUPS=10
-#KEEP_RELEASES=5
-#BUILD_CACHE_MAX_GB=8
-#BUILD_CACHE_UNTIL=168h
+# backups/code et deploy-backups : conservés (0) tant qu'aucune décision n'est prise.
+#ROTATE_CODE=0
+# Images, releases/, incoming/, cache de build : hors périmètre (maintenance BL-133).
 
 # Rétention hors serveur (indépendante, validée le 2026-10-23)
 #REMOTE_KEEP_DAILY_DAYS=30
@@ -32,3 +45,8 @@
 # rotate_backups.sh --apply refuse de supprimer si le dernier test de restauration réussi date
 # de plus de N jours.
 #RESTORE_TEST_MAX_AGE_DAYS=35
+
+# check_backups.sh : seuils d'alerte.
+#MAX_AGE_HOURS=26
+#RESTORE_TEST_ALERT_DAYS=8
+#REMOTE_RESTORE_ALERT_DAYS=35

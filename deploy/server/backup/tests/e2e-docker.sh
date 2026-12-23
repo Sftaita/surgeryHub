@@ -20,6 +20,7 @@ ko() { FAIL=$((FAIL + 1)); echo "  FAIL $*"; }
 check() { local l="$1"; shift; if "$@"; then ok "$l"; else ko "$l"; fi; }
 
 export BACKUP_CONF=/dev/null BACKUP_ROOT="$T/b" APP_ROOT="$T/app" BACKUP_LOG="$T/b/backup.log"
+export MYSQL_DIR="$T/b/mysql" UPLOADS_DIR="$T/b/uploads" VAR_DIR="$T/b/surgicalhub-var" SECRETS_DIR="$T/b/secrets" STATUS_DIR="$T/b/status"
 export PASSFILE="$T/pass" MYSQL_ENV_FILE="$T/mysql.env" MYSQL_CONTAINER="$ID-mysql"
 export UPLOAD_VOLUMES="${ID}_uploads:surgicalhub" VAR_VOLUME="${ID}_var"
 export HELPER_IMAGE="${HELPER_IMAGE:-alpine:3.20}" MYSQL_TEST_IMAGE="${MYSQL_TEST_IMAGE:-mysql:8.0}"
@@ -45,7 +46,7 @@ INSERT INTO user VALUES (1,'a@surgicalhub.internal'),(2,'b@surgicalhub.internal'
 INSERT INTO mission VALUES (1,'m1'),(2,'m2');
 INSERT INTO doctrine_migration_versions VALUES ('DoctrineMigrations\\Version20261016110000');
 SQL
-JP=$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n'); echo "JWT_PASSPHRASE=$JP" > "$T/app/.env"
+JP=$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n'); printf 'APP_SECRET=%s\nDATABASE_URL=mysql://test@db/surgicalhub\nJWT_PASSPHRASE=%s\n' "$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')" "$JP" > "$T/app/.env"
 mkdir -p "$T/v/jwt" "$T/v/release" "$T/v/cache/prod" "$T/u/photos"
 (cd "$T/v/jwt" && openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -aes256 -pass "pass:$JP" -out private.pem 2>/dev/null   && openssl pkey -in private.pem -passin "pass:$JP" -pubout -out public.pem)
 echo '{"releases":[{"tag":"v2026.10.21-prod-2","commit":"20aa821"}]}' > "$T/v/release/releases.json"
@@ -60,15 +61,17 @@ D=$(ls "$T/b/mysql" | grep -E '^all_.*\.sql\.gz\.gpg$' | tail -1)
 check "dump chiffré + empreinte, aucun dump en clair" bash -c "[ -n '$D' ] && [ -f '$T/b/mysql/$D.sha256' ] && ! ls '$T/b/mysql' | grep -qE '\.sql\.gz$'"
 check "le dump chiffré n'est pas lisible sans la passphrase" bash -c "! gunzip -t '$T/b/mysql/$D' 2>/dev/null && ! grep -qa 'surgicalhub.internal' '$T/b/mysql/$D'"
 check "backup_volumes.sh" bash -c "bash '$HERE/backup_volumes.sh' > '$T/v.out' 2>&1"
+check "copie chiffrée du .env, illisible sans la passphrase" bash -c "S=\$(ls '$T/b/secrets' | grep -E '^surgicalhub_env_[0-9_]+\.gpg$' | tail -1); [ -n \"\$S\" ] && [ -f '$T/b/secrets/'\$S.sha256 ] && ! grep -qa JWT_PASSPHRASE '$T/b/secrets/'\$S"
 check "archives uploads et var chiffrées" bash -c "ls '$T/b/uploads' | grep -qE '^surgicalhub_.*\.tar\.gz\.gpg$' && ls '$T/b/surgicalhub-var' | grep -qE '^${ID}_var_.*\.tar\.gz\.gpg$'"
 
 echo "== restauration réelle"
 check "restore_test.sh réussi" bash -c "bash '$HERE/restore_test.sh' > '$T/r.out' 2>&1"
-grep -E 'OK|ÉCHEC|lignes|bases' "$T/r.out" | sed 's/^\[[^]]*\] \[restore-test\] /     /'
+grep -E 'OK|ÉCHEC|lignes|bases' "$T/r.out" | sed -E 's/^\[[^]]*\] \[restore-test[a-z-]*\] /     /'
 check "dump restauré : 3 utilisateurs, 2 missions" bash -c "grep -q 'surgicalhub.user : 3 lignes' '$T/r.out' && grep -q 'surgicalhub.mission : 2 lignes' '$T/r.out'"
 check "clés JWT restaurées et appariées" grep -q 'clés JWT restaurées et appariées' "$T/r.out"
 check "registre des versions restauré" grep -q 'registre des versions restauré' "$T/r.out"
 check "cache exclu, 4 uploads lisibles" bash -c "grep -q 'cache Symfony exclu' '$T/r.out' && grep -qE 'lisible : 4 fichiers \(volume en service : 4\)' '$T/r.out'"
+check "copie du .env restaurée : variables attendues présentes, aucune valeur journalisée" bash -c "grep -q 'déchiffrable, variables attendues présentes' '$T/r.out' && ! grep -q \"$JP\" '$T/r.out' '$T/b/backup.log'"
 check "marqueur de test de restauration écrit" test -f "$T/b/.restore-test-ok"
 check "aucun conteneur de test restant" bash -c "! docker ps -a --format '{{.Names}}' | grep -q surgicalhub-restore-test"
 
@@ -85,15 +88,23 @@ check "sauvegardes intactes après les refus : nouveau test réussi" bash -c "ba
 echo "== restauration depuis la copie hors serveur (Drive simulé : tests/rclone-stub.sh)"
 export RCLONE="$HERE/tests/rclone-stub.sh" RSTORE="$T/drive" REMOTE_BASE="gdrive:SH"; mkdir -p "$T/drive"
 check "backup_offsite.sh : copie vérifiée" bash -c "bash '$HERE/backup_offsite.sh' > '$T/off.out' 2>&1"
-mkdir -p "$T/local-aside"; mv "$T/b/mysql" "$T/b/surgicalhub-var" "$T/b/uploads" "$T/local-aside/"   # plus aucune sauvegarde locale
+mkdir -p "$T/local-aside"; mv "$T/b/mysql" "$T/b/surgicalhub-var" "$T/b/uploads" "$T/b/secrets" "$T/local-aside/"   # plus aucune sauvegarde locale
 check "restore_test.sh --from-remote réussi SANS aucune copie locale" bash -c "bash '$HERE/restore_test.sh' --from-remote > '$T/rr.out' 2>&1"
-grep -E 'téléchargé|OK|ÉCHEC|lignes' "$T/rr.out" | sed 's/^\[[^]]*\] \[restore-test\] /     /'
-check "dump, var et uploads téléchargés depuis le Drive" bash -c "[ \$(grep -c 'téléchargé depuis le Drive' '$T/rr.out') = 3 ]"
+grep -E 'téléchargé|OK|ÉCHEC|lignes' "$T/rr.out" | sed -E 's/^\[[^]]*\] \[restore-test[a-z-]*\] /     /'
+check "dump, var, uploads et .env téléchargés depuis le Drive" bash -c "[ \$(grep -c 'téléchargé depuis le Drive' '$T/rr.out') = 4 ]"
 check "données distantes restaurées : 3 utilisateurs, JWT appariées, registre" bash -c "grep -q 'surgicalhub.user : 3 lignes' '$T/rr.out' && grep -q 'clés JWT restaurées et appariées' '$T/rr.out' && grep -q 'registre des versions restauré' '$T/rr.out'"
 check "marqueur distinct .restore-test-remote-ok" test -f "$T/b/.restore-test-remote-ok"
-R=$(ls "$T/drive/SH/mysql" | grep -E 'gpg$' | tail -1); printf '\x00' | dd of="$T/drive/SH/mysql/$R" bs=1 seek=150 conv=notrunc 2>/dev/null
+R=$(ls "$T/drive/SH/mysql" | grep -E 'gpg$' | tail -1); cp "$T/drive/SH/mysql/$R" "$T/remote-orig.gpg"; printf '\x00' | dd of="$T/drive/SH/mysql/$R" bs=1 seek=150 conv=notrunc 2>/dev/null
 rm -f "$T/b/.restore-test-remote-ok"
 check "copie distante altérée : refus, pas de marqueur" bash -c "! bash '$HERE/restore_test.sh' --from-remote > /dev/null 2>&1 && [ ! -f '$T/b/.restore-test-remote-ok' ]"
+
+echo "== contrôle quotidien (check_backups.sh) et alertes"
+cp "$T/remote-orig.gpg" "$T/drive/SH/mysql/$R"; mv "$T/local-aside/"* "$T/b/"
+bash "$HERE/restore_test.sh" --from-remote > /dev/null 2>&1
+bash "$HERE/rotate_backups.sh" > /dev/null 2>&1
+check "tout à jour : contrôle au vert" bash -c "bash '$HERE/check_backups.sh' > '$T/c1.out' 2>&1 && grep -q 'tout est à jour' '$T/c1.out'"
+check "sauvegardes de plus de 26 h : écart signalé, code 1, statut fail" bash -c "! RETENTION_NOW=\$((\$(date +%s) + 3 * 86400)) bash '$HERE/check_backups.sh' > '$T/c2.out' 2>&1 && grep -q 'ÉCART MySQL : dernière sauvegarde' '$T/c2.out' && grep -q '^fail ' '$T/b/status/check.status'"
+check "script en échec : statut fail et ALERT_CMD appelé (message sans secret)" bash -c "rm -f '$T/b/.restore-test-ok'; ! ALERT_CMD='cat > \"$T/alert.txt\"' PASSFILE='$T/absente' bash '$HERE/restore_test.sh' > /dev/null 2>&1; grep -q '^fail ' '$T/b/status/restore-test.status' && grep -q 'restore-test en échec' '$T/alert.txt' && ! grep -q \"$JP\" '$T/alert.txt'"
 
 echo
 echo "Résultat : $PASS réussis, $FAIL échoués"

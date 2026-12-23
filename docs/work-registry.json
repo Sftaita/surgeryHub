@@ -104,7 +104,8 @@
       "refs": {
         "decision": "D-164",
         "branches": [
-          "feat/backup-remote-restore"
+          "feat/backup-remote-restore",
+          "fix/d164-retention-compat"
         ],
         "prs": [
           36,
@@ -119,7 +120,8 @@
           "/home/deploy/scripts/surgicalhub-backup/backup_volumes.sh",
           "/home/deploy/scripts/surgicalhub-backup/backup_offsite.sh",
           "/home/deploy/scripts/surgicalhub-backup/rotate_backups.sh",
-          "/home/deploy/scripts/surgicalhub-backup/restore_test.sh"
+          "/home/deploy/scripts/surgicalhub-backup/restore_test.sh",
+          "/home/deploy/scripts/surgicalhub-backup/check_backups.sh"
         ]
       },
       "pendingOps": [
@@ -133,39 +135,40 @@
         },
         {
           "type": "validation",
-          "status": "en-attente",
-          "description": "Passphrase ~/.surgicalhub-backup-passphrase créée par l'utilisateur dans son propre terminal et rangée hors serveur ; .env de l'application conservé hors serveur",
-          "validation": "utilisateur seul"
+          "status": "fait",
+          "confirmedAt": "2026-12-23",
+          "evidence": "Constat en lecture seule du 2026-12-23 : ~/.surgicalhub-backup-passphrase présent (600, 65 octets, créé le 2026-10-25) ; contenu jamais lu.",
+          "description": "Passphrase ~/.surgicalhub-backup-passphrase créée par l'utilisateur dans son propre terminal."
         },
         {
           "type": "validation",
           "status": "en-attente",
-          "description": "Décider d'adapter archive_mysql_weekly.sh aux *.gpg ou de l'arrêter (sinon copie hebdomadaire de tous les fichiers chiffrés)",
-          "validation": "décision utilisateur"
+          "validation": "utilisateur",
+          "description": "Copie hors du VPS confirmée par l'utilisateur (gestionnaire de mots de passe) : passphrase, .env de production, .env du MySQL partagé ; choix du canal d'alerte (HEARTBEAT_URL et/ou ALERT_CMD) — docs/audits/2026-12-23-d164-reprise-sauvegardes.md §4 et §7."
         },
         {
           "type": "installation-serveur",
           "status": "en-attente",
-          "description": "install.sh --apply-scripts puis premier cycle manuel (dumps chiffrés, restore_test.sh, backup_offsite.sh, restore_test.sh --from-remote)",
-          "validation": "accord explicite par étape",
-          "check": "inventory --server : scripts surgicalhub-backup « conforme »"
+          "description": "Après fusion de la PR de reprise (branche fix/d164-retention-compat) : install.sh --apply-scripts, ~/.config/surgicalhub-backup.conf (600), premier cycle manuel (sauvegardes, restore_test.sh, backup_offsite.sh, restore_test.sh --from-remote, check_backups.sh)."
         },
         {
           "type": "activation-configuration",
           "status": "en-attente",
-          "description": "install.sh --apply-crontab (remplace les 4 anciennes lignes ; arrête les suppressions nocturnes de 30 jours)",
-          "validation": "accord explicite",
-          "check": "inventory --server : crontab de référence mise à jour dans la même PR"
+          "description": "Phase 1 : install.sh --apply-crontab AJOUTE le bloc D-164 à côté de l'ancien système (aucune ligne retirée), rotations en dry-run ; marche en parallèle d'au moins deux semaines avec contrôle quotidien au vert."
         },
         {
-          "type": "validation",
+          "type": "activation-configuration",
           "status": "en-attente",
-          "description": "Rotation réelle locale et distante (suppressions) — non prévue tant que l'utilisateur demande de ne supprimer aucune sauvegarde",
-          "validation": "accord explicite après nouveau dry-run"
+          "description": "Phase 2 : install.sh --enable-rotation (rotations réelles des seuls *.gpg, refusées sans tests de restauration local et distant réussis), sur accord après dry-run présenté."
+        },
+        {
+          "type": "activation-configuration",
+          "status": "en-attente",
+          "description": "Phase 3 : dump d'avant déploiement par la chaîne chiffrée (PR dédiée deploy/remote.sh), puis install.sh --retire-old (commente seulement l'ancien backup_mysql.sh et archive_mysql_weekly.sh), puis retrait de la ligne SurgicalHub de backup_uploads.sh ; backup_uploads.sh, sync_gdrive.sh et l'ancien rotate_backups.sh restent (ils servent une autre application)."
         }
       ],
       "validationNeeded": "Passphrase créée par l'utilisateur, .env conservé hors serveur, décision sur archive hebdomadaire et validations explicites successives pour installation, test de restauration puis crontab.",
-      "nextAction": "Priorité de sécurité séparée (indépendante des déploiements D-156 / D-180). Scripts D-164 fusionnés dans main (PR #38, 7cc1e82, CI Docker 72/72). AUCUN script D-164 installé sur le serveur. Installer seulement après création sécurisée de la passphrase et décision sur archive_mysql_weekly.sh ; premier cycle + restauration locale et Drive vérifiés avant activation crontab. Rotation réelle interdite sans accord. Audit du 2026-12-23 (BL-133, docs/audits/2026-12-23-maintenance-stockage-vps.md §8) : toujours rien d'installé (passphrase présente, scripts, configuration, dossier Drive chiffré et sauvegardes surgicalhub_var absents ; aucun test de restauration). Avant installation, adapter rotate_backups.sh : versions officielles + liste explicite, incoming/, et élagage du cache de build limité à SurgicalHub (le prune global « until » toucherait les autres applications).",
+      "nextAction": "Reprise du 2026-12-23 (PR fix/d164-retention-compat, non fusionnée) : corrections de compatibilité (plus de builder prune global ni d'images dans la rotation, uploads SurgicalHub seulement, arborescence chiffrée séparée, .env chiffré, archive immuable, alertes, installation en parallèle). Prochaine étape : l'utilisateur range passphrase et .env hors du VPS et choisit le canal d'alerte ; puis fusion, installation des scripts et premier cycle manuel (plan §5).",
       "lastReviewed": "2026-12-23"
     },
     {

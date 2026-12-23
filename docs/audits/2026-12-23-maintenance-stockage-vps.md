@@ -48,7 +48,7 @@ Le dépôt étant public, les autres applications hébergées ne sont citées qu
 |---|---|
 | `surgicalhub-php`, `surgicalhub-worker` | `surgicalhub_uploads`, `surgicalhub_var` |
 | `surgicalhub-nginx` | `surgicalhub_uploads` |
-| `mysql` (partagé : bases de SurgicalHub et d'autres applications) | `mysql_data` + configuration montée depuis `/opt/stack/mysql` |
+| `mysql` (partagé ; seul le schéma `surgicalhub` y est peuplé — correction du 2026-12-23, voir `2026-12-23-d164-reprise-sauvegardes.md` §1) | `mysql_data` + configuration montée depuis `/opt/stack/mysql` |
 | `redis`, `portainer` | `redis_data`, `portainer_data` |
 | `traefik` (partagé) | fichiers montés depuis `/opt/stack/traefik` (dont `logs/`) |
 | Autres applications | 25 volumes nommés de leurs projets compose |
@@ -93,7 +93,7 @@ des images utilitaires. Aucune de ces images n'a été touchée.
 
 - Conteneurs `mysql`, `redis`, `traefik`, `phpmyadmin` et `portainer`.
 - Images de base communes : `alpine`, `mariadb`, `postgres`, `nginx`, `axllent/mailpit`.
-- Le dump nocturne `all_*.sql.gz` contient toutes les bases du conteneur `mysql`.
+- Le dump nocturne `all_*.sql.gz` contient toutes les bases du conteneur `mysql` : en pratique `surgicalhub` et les schémas système, les autres schémas étant vides (correction du 2026-12-23).
 - Le dossier `/home/deploy/backups`, avec les sous-dossiers des autres applications.
 - Le cache de build (§4).
 - **Images** : chaque image supprimée avait un seul tag et un identifiant que ne partageait aucune image
@@ -372,7 +372,7 @@ statut « fusionné » pendant le gel des chantiers du 2026-12-12.
   - **perte du `.env` de production** : aucune copie hors serveur ;
   - suppression accidentelle ou malveillante sur le serveur, répercutée sur le Drive par `rclone sync`
     (seule l'archive hebdomadaire immuable protège : dumps manuels et un dump par mois) ;
-  - **confidentialité** : dumps et uploads en clair sur le Drive, y compris les bases des autres applications ;
+  - **confidentialité** : dumps et uploads en clair sur le Drive (dumps : SurgicalHub seulement ; uploads : aussi ceux d'une autre application) ;
   - **restaurabilité jamais prouvée** : aucun test de restauration ;
   - aucune alerte en cas d'échec d'une sauvegarde : il faut lire `backup.log`, dont les lignes sont
     d'ailleurs écrites deux fois.

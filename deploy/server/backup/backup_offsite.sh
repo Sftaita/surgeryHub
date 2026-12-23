@@ -7,7 +7,12 @@
 #   backup_offsite.sh --apply-remote-rotation  copie + vérification + rotation distante réelle
 #
 # Seuls les fichiers *.gpg (et leur .sha256) sortent du serveur : jamais un dump en clair, jamais
-# une copie de .env. Les anciens dossiers en clair (« mysql », « uploads ») ne sont pas touchés.
+# une copie de .env en clair (le .env n'en sort que chiffré). Les anciens dossiers en clair
+# (« mysql », « uploads », « archive-mysql ») ne sont pas touchés.
+#
+# Archive IMMUABLE ($REMOTE_BASE/$REMOTE_ARCHIVE) — remplace archive_mysql_weekly.sh : le premier
+# dump chiffré de chaque mois et chaque dump d'avant déploiement y sont copiés avec --immutable
+# (jamais écrasés) ; aucune rotation de ces scripts n'y supprime quoi que ce soit.
 set -euo pipefail
 LOG_TAG=offsite
 # shellcheck source=lib.sh
@@ -57,4 +62,23 @@ for pair in $UPLOAD_VOLUMES; do
   copy_dir "$UPLOADS_DIR" uploads "^${l}_[0-9]{8}_[0-9]{6}\.tar\.gz\.gpg\$" age "${l}_*"
 done
 copy_dir "$VAR_DIR" surgicalhub-var "^${VAR_VOLUME}_[0-9]{8}_[0-9]{6}\\.tar\\.gz\\.gpg\$" age '*'
+for pair in $SECRET_FILES; do
+  l="${pair##*:}"
+  copy_dir "$SECRETS_DIR" secrets "^${l}_[0-9]{8}_[0-9]{6}\\.gpg\$" age "${l}_*"
+done
+
+# ── Archive immuable ─────────────────────────────────────────────────────────
+if [ -d "$MYSQL_DIR" ]; then
+  list=$(mktemp)
+  { ls -1 "$MYSQL_DIR" | grep -E '^all_[0-9]{8}_[0-9]{6}\.sql\.gz\.gpg$' | LC_ALL=C sort | awk '{ m = substr($0, 5, 6); if (!(m in seen)) { seen[m] = 1; print } }'
+    ls -1 "$MYSQL_DIR" | grep -E '^surgicalhub_pre_deploy_.+\.sql\.gz\.gpg$' || true; } \
+    | while read -r n; do echo "$n"; [ -f "$MYSQL_DIR/$n.sha256" ] && echo "$n.sha256"; done > "$list" || true
+  if [ -s "$list" ]; then
+    if "$RCLONE" copy "$MYSQL_DIR" "$REMOTE_BASE/$REMOTE_ARCHIVE" --files-from "$list" --immutable --log-file "$BACKUP_LOG" --log-level NOTICE \
+       && "$RCLONE" check "$MYSQL_DIR" "$REMOTE_BASE/$REMOTE_ARCHIVE" --one-way --files-from "$list" --log-file "$BACKUP_LOG" --log-level NOTICE; then
+      log "OK archive immuable : $(grep -vc '\.sha256$' "$list") dump(s) présents et vérifiés"
+    else log "ERREUR archive immuable"; rc=1; fi
+  fi
+  rm -f "$list"
+fi
 exit "$rc"
