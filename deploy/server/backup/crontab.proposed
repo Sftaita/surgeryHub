@@ -1,15 +1,17 @@
-# SurgicalHub — tâches de sauvegarde PROPOSÉES (D-164). Ne remplacent les lignes actuelles
-# (backup_mysql, backup_uploads, sync_gdrive, rotate_backups) qu'après accord explicite, via
-# install.sh --apply. S = /home/deploy/scripts/surgicalhub-backup
+# SurgicalHub — tâches de sauvegarde PROPOSÉES (D-164), en UTC. Installées par
+# install.sh --apply-crontab À CÔTÉ des lignes actuelles (marche en parallèle) : l'ancien système
+# n'est arrêté qu'après validation du nouveau (install.sh --retire-old), et seulement pour ses
+# parties propres à SurgicalHub.
+# Horaires choisis pour ne croiser aucune tâche existante (anciennes sauvegardes 03:00–04:00,
+# archive hebdomadaire dimanche 02:30, sauvegardes des autres applications).
 #
-# Phase 1 (à l'installation) : sauvegardes chiffrées + copie hors serveur, rotation en DRY-RUN.
-0 3 * * *   /home/deploy/scripts/surgicalhub-backup/backup_mysql.sh   >> /home/deploy/backups/backup.log 2>&1
-15 3 * * *  /home/deploy/scripts/surgicalhub-backup/backup_volumes.sh >> /home/deploy/backups/backup.log 2>&1
-30 3 * * *  /home/deploy/scripts/surgicalhub-backup/backup_offsite.sh  >> /home/deploy/backups/backup.log 2>&1
-0 4 * * *   /home/deploy/scripts/surgicalhub-backup/rotate_backups.sh  >> /home/deploy/backups/backup.log 2>&1
-# Test de restauration hebdomadaire (dimanche) : prérequis de toute rotation réelle.
-30 4 * * 0  /home/deploy/scripts/surgicalhub-backup/restore_test.sh    >> /home/deploy/backups/backup.log 2>&1
-#
-# Phase 2 (après accord, sur la base des dry-runs) : remplacer les deux lignes suivantes.
-#0 4 * * *  /home/deploy/scripts/surgicalhub-backup/rotate_backups.sh --apply >> /home/deploy/backups/backup.log 2>&1
-#30 3 * * * /home/deploy/scripts/surgicalhub-backup/backup_offsite.sh --apply-remote-rotation >> /home/deploy/backups/backup.log 2>&1
+# Phase 1 : sauvegardes chiffrées + copie hors serveur + archive immuable ; rotations en DRY-RUN.
+10 1 * * *  /home/deploy/scripts/surgicalhub-backup/backup_mysql.sh   >> /home/deploy/backups/backup.log 2>&1
+25 1 * * *  /home/deploy/scripts/surgicalhub-backup/backup_volumes.sh >> /home/deploy/backups/backup.log 2>&1
+40 1 * * *  /home/deploy/scripts/surgicalhub-backup/backup_offsite.sh  >> /home/deploy/backups/backup.log 2>&1
+55 1 * * *  /home/deploy/scripts/surgicalhub-backup/rotate_backups.sh  >> /home/deploy/backups/backup.log 2>&1
+# Test de restauration : local chaque dimanche ; depuis le Drive le premier dimanche du mois.
+30 0 * * 0  /home/deploy/scripts/surgicalhub-backup/restore_test.sh    >> /home/deploy/backups/backup.log 2>&1
+45 0 * * 0  [ "$(date +\%d)" -le 07 ] && /home/deploy/scripts/surgicalhub-backup/restore_test.sh --from-remote >> /home/deploy/backups/backup.log 2>&1
+# Contrôle quotidien (fraîcheur, statuts, tests) avec alerte.
+0 7 * * *   /home/deploy/scripts/surgicalhub-backup/check_backups.sh   >> /home/deploy/backups/backup.log 2>&1
