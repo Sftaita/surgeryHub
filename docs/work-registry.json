@@ -1641,7 +1641,8 @@
       "refs": {
         "branches": [
           "ops/audit-stockage-vps",
-          "ops/bl133-maintenance-stockage"
+          "ops/bl133-maintenance-stockage",
+          "ops/bl133-maintenance-auto"
         ],
         "worktrees": [
           "SurgicalHub-relance-conges"
@@ -1655,7 +1656,8 @@
           "/opt/stack/traefik/logs/access.log"
         ],
         "prs": [
-          129
+          129,
+          130
         ]
       },
       "pendingOps": [
@@ -1669,42 +1671,44 @@
         },
         {
           "type": "validation",
-          "status": "en-attente",
-          "validation": "utilisateur",
+          "status": "fait",
+          "confirmedAt": "2026-12-23",
+          "evidence": "5 volumes orphelins SurgicalHub supprimés par nom à 09:11 UTC après contrôle (aucun conteneur, aucune référence cron/script, étiquettes et dates attendues), 0,54 Go, contenu jamais exporté ; santé identique (docs/audits/2026-12-23-bl133-volumes-cache-maintenance-auto.md §1).",
           "description": "Supprimer les 5 volumes orphelins SurgicalHub (8e9e7f6d4ee7…, d513034b5f27… : MySQL 8 jetables du 2026-10-10 ; src_vendor_data, src_composer_cache, src_redis_data : compose de développement lancé le 2026-10-13), ≈ 0,54 Go, par nom (rapport §5)."
         },
         {
           "type": "validation",
-          "status": "en-attente",
-          "validation": "utilisateur",
+          "status": "fait",
+          "confirmedAt": "2026-12-23",
+          "evidence": "71 entrées de cache propres à SurgicalHub supprimées par identifiant, des feuilles vers les racines, 09:13–09:14 UTC (3,04 Go ; 25 entrées non attribuables conservées) ; cache 25,10 → 22,08 Go, disque 62 % ; santé identique (même rapport §2).",
           "description": "Supprimer par identifiant le cache de build SurgicalHub de moins de 30 jours (≈ 3,4 Go), jamais réutilisé par les builds --no-cache (rapport §4)."
         },
         {
           "type": "validation",
-          "status": "en-attente",
-          "validation": "décision utilisateur",
+          "status": "fait",
+          "confirmedAt": "2026-12-23",
+          "evidence": "Décision de l'utilisateur du 2026-12-23 : conserver pour l'instant 38b4469a, be3e4f19, ae04c57a et rollback-legacy ; liste protégée par défaut du script de maintenance (PROTECTED_RELEASES).",
           "description": "Sort des versions de repli 38b4469a (D-178) et be3e4f19 (D-177) et du legacy (images rollback-legacy, src/, deploy-backups/20261023_053708/) : conserver ou retirer (rollback legacy alors abandonné)."
         },
         {
           "type": "validation",
-          "status": "en-attente",
-          "validation": "utilisateur",
+          "status": "fait",
+          "confirmedAt": "2026-12-23",
+          "evidence": "Décision de l'utilisateur du 2026-12-23 : conserver l'ensemble des sauvegardes de code et de configuration ; ROTATE_CODE=0 par défaut dans la reprise D-164 (branche fix/d164-retention-compat).",
           "description": "backups/code (~0,9 Go récupérables) : règle D-164 (10 archives pre_*, 10 copies de .env), après copie hors serveur du .env de production."
         },
         {
           "type": "activation-configuration",
           "status": "en-attente",
-          "validation": "accord explicite (root pour Traefik)",
-          "description": "Rotation de /opt/stack/traefik/logs/access.log (logrotate hebdomadaire, 8 semaines, copytruncate, sans redémarrage) ; limites de journaux SurgicalHub (logging max-size 10m / max-file 5 dans deploy/production/docker-compose.yml, appliqué à la prochaine activation)."
+          "description": "Rotation des journaux Traefik : installer deploy/server/maintenance/logrotate-traefik en root (administrateur) ; limites de journaux des conteneurs SurgicalHub (docker-compose.yml, 5 × 20 Mo) effectives au prochain déploiement approuvé."
         },
         {
-          "type": "validation",
+          "type": "activation-configuration",
           "status": "en-attente",
-          "validation": "utilisateur",
-          "description": "Politique de rétention automatisée (rapport §6) : adapter par PR le rotate_backups.sh de D-164 (4 releases officielles + liste explicite, incoming/, cache de build limité à SurgicalHub) puis l'installer avec D-164 (BL-061)."
+          "description": "Maintenance automatisée (deploy/server/maintenance, branche ops/bl133-maintenance-auto) : après fusion, install.sh --apply-scripts puis --apply-crontab (phase 1 : rapport hebdomadaire + alerte disque 80 %, lecture seule) ; builder dédié (setup-builder + SURGICALHUB_BUILDER) ; phase 2 (apply mensuel, conditionné au test de restauration D-164) sur accord après deux rapports relus."
         }
       ],
-      "nextAction": "Validations explicites des opérations restantes (rapport du 2026-12-23, §7) ; BL-133 reste ouvert jusqu'à la validation finale de la maintenance. Autres applications : uniquement avec l'accord de leur propriétaire.",
+      "nextAction": "Relire et fusionner (sur accord) la PR de maintenance automatisée ; puis activation étape par étape (rapport du 2026-12-23 suite, §4). Disque à 62 % après les nettoyages du 2026-12-23. Autres applications : uniquement avec l'accord de leur propriétaire.",
       "lastReviewed": "2026-12-23",
       "prodEvidence": "2026-12-23 08:45-08:52 UTC : 17,95 Go libérés sans redémarrage ; release active a9f84655 (v2026.12.22-prod, OFFICIAL) inchangée ; rollback vers aa18f356 vérifié compatible."
     }

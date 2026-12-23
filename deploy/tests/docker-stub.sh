@@ -47,6 +47,7 @@ case "${1:-}" in
   exec)
     if printf '%s\n' "$@" | grep -q "REVISION"; then cat "$(img_file surgicalhub-php:local)"; fi
     exit 0 ;;
+  buildx) [ "${STUB_NO_BUILDER:-0}" = 1 ] && exit 1; exit 0 ;;   # BL-133 : buildx inspect <builder dédié>
   restart) exit 0 ;;
   *) exit 0 ;;
 esac

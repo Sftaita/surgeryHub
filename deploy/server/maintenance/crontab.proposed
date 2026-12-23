@@ -1,0 +1,10 @@
+# SurgicalHub — maintenance du stockage PROPOSÉE (BL-133), en UTC. Rien n'est installé
+# automatiquement : install.sh --apply-crontab, sur accord explicite.
+#
+# Phase 1 : lecture seule — rapport hebdomadaire (lundi) et contrôle quotidien du disque (80 %).
+0 6 * * 1   /home/deploy/scripts/surgicalhub-maintenance/surgicalhub_maintenance.sh report >> /home/deploy/backups/surgicalhub-maintenance/cron.log 2>&1
+15 6 * * *  /home/deploy/scripts/surgicalhub-maintenance/surgicalhub_maintenance.sh disk   >> /home/deploy/backups/surgicalhub-maintenance/cron.log 2>&1
+#
+# Phase 2 (sur accord, après au moins deux rapports relus) : nettoyage mensuel, premier lundi du
+# mois, refusé sans test de restauration D-164 réussi depuis moins de 35 jours.
+#30 6 * * 1 [ "$(date +\%d)" -le 07 ] && /home/deploy/scripts/surgicalhub-maintenance/surgicalhub_maintenance.sh apply >> /home/deploy/backups/surgicalhub-maintenance/cron.log 2>&1

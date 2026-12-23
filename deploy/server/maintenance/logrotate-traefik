@@ -1,0 +1,20 @@
+# Rotation des journaux du proxy Traefik (BL-133) — PROPOSITION, à installer par l'administrateur
+# (root) : sudo install -m 644 -o root -g root logrotate-traefik /etc/logrotate.d/traefik-stack
+# puis contrôle à blanc : sudo logrotate -d /etc/logrotate.d/traefik-stack
+#
+# Traefik est l'infrastructure commune à toutes les applications du serveur : seule la rotation de
+# ses fichiers de journal change ; sa configuration et son conteneur ne sont pas touchés.
+# copytruncate : aucun signal ni redémarrage du proxy (au prix de quelques lignes au plus perdues
+# pendant la copie).
+/opt/stack/traefik/logs/access.log /opt/stack/traefik/logs/traefik.log {
+    daily
+    maxsize 100M
+    rotate 14
+    missingok
+    notifempty
+    compress
+    delaycompress
+    dateext
+    copytruncate
+    su root root
+}
