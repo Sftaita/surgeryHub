@@ -1,5 +1,10 @@
 # Batch 00 — Récurrences : semaines ISO paires / impaires et alternance stricte
 
+> **Historique — remplacé (2026-12-23).** La parité ISO décrite ici (D-0, B00-1, B00-2, ADR D-195) a été
+> **annulée par D-197** (2026-12-17, déployée `v2026.12.20-prod`) : « une semaine sur deux » est une alternance
+> continue depuis une date de référence, sans parité ISO. Ce document reste la trace de l'audit du Batch 00.
+> Référence : `docs/decisions.md` D-197, `docs/planning-v2-free-posts-spec.md` §17.2.
+
 > **Statut : RÉALISÉ — ADR D-195 (fait foi), PR #105 fusionnée, en production depuis
 > `v2026.12.08-prod` (2026-12-08) ; 11 postes classés.** Ce document conserve l'audit de
 > préparation ; les écarts entre la préparation et la réalisation sont listés au §0.

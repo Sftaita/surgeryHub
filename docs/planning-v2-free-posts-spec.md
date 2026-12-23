@@ -17,6 +17,13 @@
 >   globale, verrou par instrumentiste).
 >
 > Base auditée : `origin/main` @ `0e5f22f7` (production v2026.12.05-prod). Rédigé le 2026-12-07.
+>
+> **Actualisation du 2026-12-23 (reprise de D-194, §17).** Font foi, dans cet ordre : D-197
+> (alternance continue, **la parité ISO D-0 / B00-1 / B00-2 est annulée**), D-196 (affiliation obligatoire,
+> conflits futurs bloquants sous toutes les politiques, verrou par instrumentiste, multi-salles D-156
+> encadré), puis ce document. Les deux sont déployées (`v2026.12.20-prod`). Les passages marqués « ⚠️ D-197 »
+> ou « ⚠️ D-196 » ne s'appliquent plus tels quels : voir §17. Plan de reprise et état réel :
+> `docs/audits/2026-12-23-reprise-d194-postes-libres.md`.
 > Références `B/` = `backend/src/`, `F/` = `frontend/src/app/`, `DEC` = `docs/decisions.md`.
 
 ---
@@ -40,6 +47,7 @@
 14. Découpage en batches
 15. Arbitrages (validés / ouverts)
 16. Proposition d'ADR (D-194)
+17. Actualisation du 2026-12-23 (D-196, D-197)
 Annexe A. Incohérences préexistantes relevées pendant l'audit
 
 ---
@@ -460,6 +468,10 @@ Consommateurs :
 | `PlanningConflictDetectionService` (`findConflict`) | Même source — réservation chirurgien, demande chirurgien acceptée |
 | `PlanningGeneratorServiceV2` (preview) | Une requête de plus (préaffectations acceptées des instrumentistes du périmètre, **tous sites**) → ligne `CONFLICT` avec `blockedReason = PREASSIGNMENT_CONFLICT` ; `generate()` rattrapé par `guardInstrumentist()` |
 | Évaluation d'une préaffectation (sélection, envoi, acceptation) | `evaluateRoster(site, start, end, …)` enrichi de la même source |
+
+> ⚠️ D-196 (2026-12-08, déployée le 2026-12-20) : un conflit horaire sur un engagement futur est
+> désormais **bloquant sous toutes les politiques**, `PLANNING_MODIFICATION` comprise (D-091 révisé).
+> L'argument ci-dessous ne justifie donc plus un motif distinct : voir §17.3.
 
 Pourquoi un nouveau motif plutôt que `SCHEDULE_CONFLICT` : `SCHEDULE_CONFLICT` n'est **pas
 bloquant** sous `PLANNING_MODIFICATION` ; or le besoin exige qu'une préaffectation acceptée ne soit
@@ -1147,6 +1159,8 @@ matérialisation quotidienne n'annonce rien.
   Titre (pré-rempli par `title-suggestion`, ex. « Mercredi impair – Delta » ; l'utilisateur le
   modifie librement ; la suggestion ne se réécrit plus après une saisie manuelle) → Instrumentiste
   préaffecté (facultatif, ouvre le sélecteur §12.4).
+- ⚠️ D-197 : presets limités à « Toutes les semaines » et « Une semaine sur deux à partir du <date de
+  référence> » (`ALTERNATING`, `interval` 2, `anchorDate`) ; plus aucun preset pair / impair (§17.2).
 - Résumé live : « Mercredi, semaines impaires, 08:00–18:00, à partir du 6 janvier 2027 — 7 dates dans
   les 13 prochaines semaines. »
 - Sous-titre : « Une plage opératoire récurrente, sans chirurgien attribué. »
@@ -1269,7 +1283,7 @@ livrable, testable et déployable seul. Aucun batch n'est lancé sans validation
 |---|---|---|---|
 | A-B | Architecture B : entité dédiée `FreeSchedulePost`, moteur de récurrence mutualisé, table et module « Salles disponibles » réutilisés | 2026-12-07 | validation du rapport |
 | A-H | Horizon de 13 semaines glissantes, **modalités techniques à valider** (déclencheurs, cron, extension : voir D-9) | 2026-12-07 | idem |
-| **D-0** | **Parité ISO 8601 stricte** ; trois modes distincts (ISO pair, ISO impair, alternance stricte N semaines depuis une date de référence) ; jamais d'inversion après une année de 53 semaines ; postes nominatifs existants et futurs postes libres ; aucune conversion arbitraire d'une récurrence ambiguë ; lot indépendant prioritaire (Batch 00) | 2026-12-07 | décision 1 |
+| **D-0** | **Parité ISO 8601 stricte** ; trois modes distincts (ISO pair, ISO impair, alternance stricte N semaines depuis une date de référence) ; jamais d'inversion après une année de 53 semaines ; postes nominatifs existants et futurs postes libres ; aucune conversion arbitraire d'une récurrence ambiguë ; lot indépendant prioritaire (Batch 00) | 2026-12-07 | décision 1 — **⚠️ Annulé par D-197 (2026-12-17, déployée `v2026.12.20-prod`)** : alternance continue depuis une date de référence, sans parité ISO. |
 | **D-1** | Réservation **immédiate** par un chirurgien autorisé, sans validation manager | 2026-12-07 | validation §3 |
 | R-1 | Une seule réservation effective par occurrence ; une seule mission par réservation ; aucune mission avant réservation | 2026-12-07 | idem |
 | P-1 | Préaffectation distincte d'une mission ; acceptation ou refus explicite ; **acceptation sélective par date** ; préaffectation acceptée bloquante pour les engagements concurrents ; aucune facturation | 2026-12-07 | idem |
@@ -1277,14 +1291,14 @@ livrable, testable et déployable seul. Aucun batch n'est lancé sans validation
 | **D-6a** | **Aucune priorité automatique au chirurgien historiquement titulaire** | 2026-12-07 | idem |
 | **D-8** | **Affiliation hospitalière obligatoire pour tous les instrumentistes**, freelances compris ; le manager décide des sites autorisés ; condition nécessaire, pas suffisante ; plus aucune distinction d'éligibilité freelance / salarié ; transition sans suppression ni annulation (Batch 01) | 2026-12-07 | décision 2 |
 | **D-12** | Sécurisation des affectations en **lot indépendant**, applicable aux missions existantes ; verrou par instrumentiste couvrant **tous** les parcours qui créent un engagement concurrent | 2026-12-07 | validation §5 (modalités : B01-1 à B01-5) |
-| B00-1 | Anciens presets : ancre 2024-01-01 → ISO impaires, 2024-01-08 → ISO paires ; 8 postes actifs + 3 inactifs vérifiés individuellement ; vraies alternances jamais converties ; missions publiées jamais modifiées | 2026-12-07 | Batch 00 — **appliqué en production le 2026-12-08** (D-195) |
-| B00-2 | Réécriture de l'ancre (2027-01-04 / 2027-01-11) pour la compatibilité de repli, documentée et réversible (`--revert`) | 2026-12-07 | Batch 00 — appliqué (D-195) |
-| B01-1 | Tout changement d'horaire futur déclenche la vérification complète (affiliation, compte actif, absences, conflits) ; corrections administratives du passé non bloquées. **Précisé le 2026-12-08 : un conflit horaire sur un engagement futur est bloquant, y compris en mode Modification du planning (révision de D-091)** | 2026-12-07 / 2026-12-08 | Batch 01 (D-196) |
-| B01-2 | Retrait d'affiliation ou suspension : alerte manager, aucune annulation, nouvelles affectations interdites | 2026-12-07 | Batch 01 (D-196) |
-| B01-3 | Mission imprévue réellement prestée : toujours enregistrée, conflit signalé et tracé à l'approbation ; un conflit historique n'est jamais aggravé par une nouvelle affectation | 2026-12-07 / 2026-12-08 | Batch 01 (D-196) |
-| B01-4 | Statuts bloquants : toute mission avec instrumentiste sauf CANCELLED et REJECTED ; mission OPEN sans instrumentiste ne bloque personne | 2026-12-07 | Batch 01 (D-196) |
-| B01-5 | Affiliations définies uniquement par les managers, aucune exemption freelance, aucune affiliation automatique ; sites opérationnels configurés avant activation | 2026-12-07 / 2026-12-08 | Batch 01 (D-196) |
-| B01-UX | Listes de choix : instrumentistes affiliés seulement par défaut (disponibles / indisponibles grisés avec motif) ; option « Afficher les instrumentistes non affiliés » (groupe distinct, non sélectionnable) | 2026-12-08 | Batch 01 (D-196) |
+| B00-1 | Anciens presets : ancre 2024-01-01 → ISO impaires, 2024-01-08 → ISO paires ; 8 postes actifs + 3 inactifs vérifiés individuellement ; vraies alternances jamais converties ; missions publiées jamais modifiées | 2026-12-07 | Batch 00 — **appliqué en production le 2026-12-08** (D-195) — **⚠️ Annulé par D-197 (2026-12-17, déployée `v2026.12.20-prod`)** : alternance continue depuis une date de référence, sans parité ISO. |
+| B00-2 | Réécriture de l'ancre (2027-01-04 / 2027-01-11) pour la compatibilité de repli, documentée et réversible (`--revert`) | 2026-12-07 | Batch 00 — appliqué (D-195) — **⚠️ Annulé par D-197 (2026-12-17, déployée `v2026.12.20-prod`)** : alternance continue depuis une date de référence, sans parité ISO. |
+| B01-1 | Tout changement d'horaire futur déclenche la vérification complète (affiliation, compte actif, absences, conflits) ; corrections administratives du passé non bloquées. **Précisé le 2026-12-08 : un conflit horaire sur un engagement futur est bloquant, y compris en mode Modification du planning (révision de D-091)** | 2026-12-07 / 2026-12-08 | Batch 01 (D-196) — déployé (`v2026.12.20-prod`) |
+| B01-2 | Retrait d'affiliation ou suspension : alerte manager, aucune annulation, nouvelles affectations interdites | 2026-12-07 | Batch 01 (D-196) — déployé (`v2026.12.20-prod`) |
+| B01-3 | Mission imprévue réellement prestée : toujours enregistrée, conflit signalé et tracé à l'approbation ; un conflit historique n'est jamais aggravé par une nouvelle affectation | 2026-12-07 / 2026-12-08 | Batch 01 (D-196) — déployé (`v2026.12.20-prod`) |
+| B01-4 | Statuts bloquants : toute mission avec instrumentiste sauf CANCELLED et REJECTED ; mission OPEN sans instrumentiste ne bloque personne | 2026-12-07 | Batch 01 (D-196) — déployé (`v2026.12.20-prod`) |
+| B01-5 | Affiliations définies uniquement par les managers, aucune exemption freelance, aucune affiliation automatique ; sites opérationnels configurés avant activation | 2026-12-07 / 2026-12-08 | Batch 01 (D-196) — déployé (`v2026.12.20-prod`) |
+| B01-UX | Listes de choix : instrumentistes affiliés seulement par défaut (disponibles / indisponibles grisés avec motif) ; option « Afficher les instrumentistes non affiliés » (groupe distinct, non sélectionnable) | 2026-12-08 | Batch 01 (D-196) — déployé (`v2026.12.20-prod`) |
 
 ### 15.1 Synthèse des décisions restantes
 
@@ -1582,6 +1596,74 @@ proposition et par corrélation, jamais une par occurrence. Textes neutres côt�
 - Transition sans suppression ni annulation automatique (Batch 01).
 
 **Arbitrages ouverts.** §15.1 et §15.2 de `docs/planning-v2-free-posts-spec.md`.
+
+---
+
+## 17. Actualisation du 2026-12-23 — reprise de D-194 après D-196 et D-197
+
+Relecture complète du 2026-12-23 avant la reprise des Batches 02 à 05. Base relue : `origin/main`
+`34b396dc` ; production `a9f84655` (`v2026.12.22-prod`). Ce paragraphe prime sur les passages
+antérieurs qu'il cite. Le reste de la conception (architecture B, modèle de données, machines d'états,
+workflows, API, UX, notifications, matrice de tests) reste la référence. État réel et plan de reprise :
+`docs/audits/2026-12-23-reprise-d194-postes-libres.md`.
+
+### 17.1 État des lots
+
+| Batch | État au 2026-12-23 |
+|---|---|
+| 00 | Livré par D-195 (`v2026.12.08-prod`), puis **corrigé par D-197** (`v2026.12.20-prod`) : `RecurrenceExpander`, moteur unique, est en production et prend une `RecurrenceRule` (pas un `SurgeonSchedulePost`), il est donc réutilisable tel quel pour `FreeSchedulePost`. La parité ISO est abandonnée. |
+| 01 | **Livré** par D-196 (PR #106 `7b37b799`, PR #113 `900b88e1`, `v2026.12.20-prod`) : affiliation obligatoire, `InstrumentistCommitmentReader` avec le point d'extension `InstrumentistCommitmentSource` prévu pour les préaffectations acceptées, `InstrumentistScheduleLock` (ordre : ligne métier puis instrumentistes par id croissant), conflits futurs bloquants partout, multi-salles D-156 encadré. |
+| 02 à 05 | **Aucun code**, sur aucune branche (vérifié sur toutes les branches distantes, locales et les 74 worktrees). |
+
+### 17.2 Récurrences (D-197 remplace D-0, B00-1, B00-2)
+
+- Un poste libre est récurrent `EVERY_WEEK` ou `ALTERNATING`. Cette seconde forme signifie « une semaine sur
+  `interval` (2) comptée depuis `anchorDate` » : c'est la **date de référence** du besoin (« une semaine sur deux
+  à partir du … »), sans rupture au changement d'année.
+- `ISO_EVEN` / `ISO_ODD` sont refusés à l'écriture (`400` D-197) : le formulaire de poste libre ne les propose
+  pas (§12.3). La lecture des anciennes valeurs reste l'affaire de `RecurrenceWeekPatternClassifier`, qui ne
+  concerne que les postes nominatifs.
+- La matrice de tests T3 (§13) devient : alternance continue sur les transitions 52 / 53 semaines, ancre
+  quelconque, test d'équivalence avec le moteur des postes nominatifs.
+
+### 17.3 Engagements et conflits (D-196)
+
+- Depuis D-196, un conflit horaire sur un engagement futur est **bloquant sous toutes les politiques**.
+  Une préaffectation acceptée branchée comme `InstrumentistCommitmentSource` est donc bloquante partout,
+  sans motif d'éligibilité distinct. `PREASSIGNMENT_CONFLICT` (§4.4) devient facultatif. S'il est conservé,
+  il sert seulement à afficher la nature du conflit (`conflict.kind = PREASSIGNMENT`) : à trancher au Batch 04
+  (nouvelle décision D-16).
+- L'ensemble des statuts bloquants est celui de D-196 (B01-4) : toute mission avec instrumentiste sauf
+  `CANCELLED` et `REJECTED`, `DRAFT` compris. Une mission de réservation `DRAFT` avec instrumentiste bloque
+  donc déjà sa personne, ce qui est conforme à §4.6.
+- L'affiliation est obligatoire (D-8 / B01-5) pour toute préaffectation et toute affectation issue d'une réservation.
+- Prestation multi-salles : la réservation d'un poste libre par un chirurgien qui a déjà une salle sur le même
+  site le même jour suit l'exception encadrée D-156 de D-196 Révision 3 (§8.5) : groupe confirmé par un manager.
+  D-7 (§15.2) est à re-valider dans ce cadre.
+
+### 17.4 Numérotation des ADR
+
+D-194 reste réservé à ce chantier (Batches 02 à 05) et sera inséré dans `docs/decisions.md` avec le Batch 02.
+D-197 a été pris par BL-123 (rotations de janvier 2027) : la « prochaine action » de BL-074 qui citait
+« ADR D-197 » est caduque. Prochain numéro libre après D-194 : **D-198**.
+
+### 17.5 Rollback (renforce R-10)
+
+Dans le code actuel, `ReleasedOperatingRoomSlot::$postId` est un `int` non nullable. Une release antérieure qui
+lirait une ligne `FREE_POST` (`post_id` NULL) échouerait donc à l'hydratation : elle ne servirait pas
+simplement une salle mal libellée. Le Batch 02 doit livrer une **release de repli compatible** (D-187),
+préparée comme `ae04c57a` pour D-192. Il faut aussi un filtre `source` explicite dans toutes les requêtes
+existantes des salles disponibles.
+
+### 17.6 Prérequis de données à Edith Cavell (lecture seule, 2026-12-23)
+
+- **0 chirurgien affilié** : `TAKE_OVER` exige l'affiliation du chirurgien au site (D-10 a), donc personne ne
+  pourrait réserver.
+- 1 instrumentiste affiliée, 1 poste nominatif actif.
+- **Aucune version de planning** : avec D-4 (a), une mission de réservation resterait `DRAFT` faute de génération
+  du mois (R-7).
+
+Les affiliations relèvent des managers (B01-5). D-4 doit être tranché en tenant compte de ce cas.
 
 ---
 

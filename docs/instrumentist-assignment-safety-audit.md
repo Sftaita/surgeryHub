@@ -1,5 +1,9 @@
 # Batch 01 — Sécurisation des affectations : affiliations, disponibilité globale, concurrence
 
+> **Implémenté (2026-12-23).** Ce document a préparé le Batch 01, livré par l'ADR **D-196** (PR #106
+> `7b37b799`, PR #113 `900b88e1`) et déployé en `v2026.12.20-prod`. `docs/decisions.md` D-196 fait foi ;
+> voir aussi `docs/planning-v2-free-posts-spec.md` §17.3.
+
 > **Statut : arbitrages B01-1 à B01-5 validés (2026-12-07), complétés le 2026-12-08 (conflit
 > horaire bloquant y compris en mode Modification, exceptions des activités réellement prestées,
 > listes d'instrumentistes affiliés par défaut). Implémentation : PR #106, ADR D-196 (fait foi) —
