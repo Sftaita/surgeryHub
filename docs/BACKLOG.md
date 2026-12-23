@@ -379,6 +379,19 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 - **Prochaine action.** Remplacer par un formatage existant (`"%02d"|format(…)`), avec un test
   qui rend le gabarit.
 
+### BL-133 — Maintenance du stockage du VPS (disque à 82 %)
+- **Module** : infrastructure / exploitation. **Statut** : `TODO` (audit fait, aucun nettoyage autorisé). **Priorité** : P2.
+- **Réf.** Registre `OPS-STOCKAGE-VPS` ; audit `docs/audits/2026-12-22-audit-stockage-vps.md`.
+- **Origine.** Rapport de déploiement `v2026.12.22-prod` : disque à 81-82 % (18 Go libres) ; chantier
+  ouvert à la demande de l'utilisateur le 2026-12-22, audit en lecture seule d'abord.
+- **Constat.** Docker ≈ 90 % de l'espace : 29,3 Go d'images inutilisées (SurgicalHub : 33 SHA de
+  releases + 26 images `rollback-*` d'avant D-163), 25,5 Go de cache de build (3,3 Go libérables seuls),
+  22 volumes orphelins (4,7 Go) ; `backups/code` 1 Go sans rotation ; `access.log` Traefik 166 Mo jamais
+  tourné ; journaux de 38 conteneurs sans limite de taille.
+- **Prochaine action.** Valider le plan de l'audit (§3-§4) étape par étape ; aucune suppression, aucun
+  `prune`, aucun redémarrage ni changement de configuration sans accord explicite ; rien ne touche aux
+  autres applications sans l'accord de leur propriétaire.
+
 ---
 
 ## 4. Évolutions et dette P3
@@ -523,6 +536,7 @@ l'est. Tout élément ouvert du registre doit avoir au moins un lien.
 | `D-197` | BL-123 | livraison |
 | `D-051-RELANCE-ENCODAGE` | BL-131 | livraison |
 | `D-051-CONFIRMATION-ENCODAGE` | BL-132 | livraison |
+| `OPS-STOCKAGE-VPS` | BL-133 | livraison |
 | `D-195` | BL-004 | suite |
 | `D-159-ABSENCES-66-67` | BL-076 | livraison |
 | `D-142-DATA` | BL-077 | livraison |
