@@ -18,6 +18,12 @@ set -euo pipefail
 APP_ROOT="${APP_ROOT:-/opt/stack/apps/surgicalhub}"
 DOCKER="${DOCKER:-docker}"
 BACKUP_MYSQL="${BACKUP_MYSQL:-/home/deploy/scripts/backup_mysql.sh}"
+# BL-133 — builder buildx dédié à SurgicalHub, FACULTATIF : utilisé seulement si
+# SURGICALHUB_BUILDER est défini (environnement, ou ligne SURGICALHUB_BUILDER=<nom> dans
+# ~/.config/surgicalhub-maintenance.conf). Sinon : builder par défaut, comme avant. Son cache est
+# alors isolé de celui des autres applications et élagable seul (deploy/server/maintenance).
+MAINT_CONF="${MAINT_CONF:-$HOME/.config/surgicalhub-maintenance.conf}"
+SURGICALHUB_BUILDER="${SURGICALHUB_BUILDER:-$( [ ! -f "$MAINT_CONF" ] || sed -n 's/^SURGICALHUB_BUILDER=["'"'"']\{0,1\}\([A-Za-z0-9_.-]*\).*/\1/p' "$MAINT_CONF" | tail -1)}"
 PROJECT=surgicalhub
 
 die() { echo "ERREUR : $*" >&2; exit 1; }
@@ -109,8 +115,14 @@ cmd_diff() {
 cmd_build() {
   need_sha "${1:-}"; local sha="$1"
   [ -f "$APP_ROOT/releases/$sha/.release" ] || die "release $sha non préparée (stage)."
-  info "build --no-cache de la release $sha (images :$sha, conteneurs en service inchangés)"
-  IMAGE_TAG="$sha" SURGICALHUB_RELEASE_DIR="./releases/$sha" compose "$sha" build --no-cache \
+  local builder=()
+  if [ -n "$SURGICALHUB_BUILDER" ]; then
+    "$DOCKER" buildx inspect "$SURGICALHUB_BUILDER" > /dev/null 2>&1 \
+      || die "builder dédié « $SURGICALHUB_BUILDER » configuré mais absent : rien n'est construit."
+    builder=(--builder "$SURGICALHUB_BUILDER")
+  fi
+  info "build --no-cache de la release $sha (images :$sha, conteneurs en service inchangés${builder:+, builder ${SURGICALHUB_BUILDER}})"
+  IMAGE_TAG="$sha" SURGICALHUB_RELEASE_DIR="./releases/$sha" compose "$sha" build "${builder[@]}" --no-cache \
     || die "échec du build : rien n'est activé, la version en service est inchangée."
   local rev; rev=$(image_revision "$PROJECT-php:$sha")
   [ "$rev" = "$sha" ] || die "l'image $PROJECT-php:$sha contient REVISION « $rev » ≠ $sha."

@@ -18,6 +18,15 @@
 # conteneurs, de réseaux et de volumes) ; seul le contexte de build change : ./src → release.
 name: surgicalhub
 
+# BL-133 — taille des journaux Docker bornée (json-file : 5 fichiers de 20 Mo au plus par
+# conteneur). Prise en compte à la recréation des conteneurs, donc au prochain déploiement
+# approuvé ; aucun effet sur les autres applications.
+x-logging: &surgicalhub-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   php:
     build:
@@ -26,6 +35,7 @@ services:
     image: surgicalhub-php:${IMAGE_TAG:-local}
     container_name: surgicalhub-php
     restart: unless-stopped
+    logging: *surgicalhub-logging
     env_file: .env
     networks:
       - backend
@@ -43,6 +53,7 @@ services:
     image: surgicalhub-nginx:${IMAGE_TAG:-local}
     container_name: surgicalhub-nginx
     restart: unless-stopped
+    logging: *surgicalhub-logging
     networks:
       - proxy
       - backend
@@ -74,6 +85,7 @@ services:
     image: surgicalhub-php:${IMAGE_TAG:-local}
     container_name: surgicalhub-worker
     restart: unless-stopped
+    logging: *surgicalhub-logging
     env_file: .env
     command: ["php", "-d", "memory_limit=512M", "bin/console", "messenger:consume", "async", "--time-limit=3600", "--memory-limit=256M", "-vv"]
     networks:

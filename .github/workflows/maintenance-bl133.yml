@@ -1,0 +1,30 @@
+name: SurgicalHub storage maintenance BL-133
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'deploy/server/maintenance/**'
+      - 'deploy/remote.sh'
+      - 'deploy/tests/**'
+      - 'deploy/production/docker-compose.yml'
+      - '.github/workflows/maintenance-bl133.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  maintenance-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Storage maintenance tests (fake docker, no real deletion)
+        run: bash deploy/server/maintenance/tests/maintenance.sh
+      - name: Deployment procedure tests D-163 (dedicated builder opt-in)
+        run: |
+          git config --global user.email ci@surgicalhub.test
+          git config --global user.name ci
+          bash deploy/tests/run.sh

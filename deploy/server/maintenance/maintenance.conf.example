@@ -1,0 +1,22 @@
+# SurgicalHub — configuration de la maintenance du stockage (BL-133). À copier en
+# ~/.config/surgicalhub-maintenance.conf (chmod 600) ; toute valeur absente prend le défaut du script.
+
+# Releases conservées : active + précédente + les N dernières versions OFFICIELLES + cette liste
+# (SHA complets ; versions de repli et correctives conservées par décision du 2026-12-23).
+#KEEP_OFFICIAL=4
+#PROTECTED_RELEASES="ae04c57a444bc128df49f224ad50417123ac5458 38b4469a95070427bb7ad284a8594dd01a6c5dbc be3e4f194d4537ab0b30869dfe86007d4ae4fc74"
+
+# Builder buildx dédié. Décommenter cette ligne ACTIVE son usage par deploy/remote.sh (build des
+# releases) : à faire seulement après « surgicalhub_maintenance.sh setup-builder », sur accord.
+#SURGICALHUB_BUILDER=surgicalhub
+#BUILDER_CACHE_UNTIL=720h
+
+# Alertes : journal système toujours ; en plus, une commande qui reçoit le message sur son entrée
+# standard (même canal que les sauvegardes D-164).
+#DISK_ALERT_PCT=80
+#TRAEFIK_LOG_ALERT_MB=500
+#ALERT_CMD='curl -fsS -m 20 --data-binary @- https://ntfy.example/<sujet-privé>'
+
+# Le nettoyage mensuel (apply) exige un test de restauration D-164 réussi depuis moins de N jours.
+#RESTORE_MARKER=/home/deploy/backups/.restore-test-ok
+#RESTORE_TEST_MAX_AGE_DAYS=35

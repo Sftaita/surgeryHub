@@ -379,35 +379,42 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 - **Prochaine action.** Remplacer par un formatage existant (`"%02d"|format(…)`), avec un test
   qui rend le gabarit.
 
-### BL-133 — Maintenance du stockage du VPS (disque à 82 % → 64 %)
-- **Module** : infrastructure / exploitation. **Statut** : `IN_PROGRESS` (nettoyage autorisé fait le
-  2026-12-23 ; reste ouvert jusqu'à la validation finale de la maintenance). **Priorité** : P2.
+### BL-133 — Maintenance du stockage du VPS (disque à 82 % → 62 %)
+- **Module** : infrastructure / exploitation. **Statut** : `IN_PROGRESS` (nettoyages autorisés faits le
+  2026-12-23 ; maintenance automatisée proposée, non activée ; reste ouvert jusqu'à sa validation
+  finale). **Priorité** : P2.
 - **Réf.** Registre `OPS-STOCKAGE-VPS` ; audit `docs/audits/2026-12-22-audit-stockage-vps.md` (PR #129,
-  `dd38eb5f`) ; exécution `docs/audits/2026-12-23-maintenance-stockage-vps.md`.
+  `dd38eb5f`) ; exécution `docs/audits/2026-12-23-maintenance-stockage-vps.md` (PR #130, `34b396dc`) ;
+  suite et automatisation `docs/audits/2026-12-23-bl133-volumes-cache-maintenance-auto.md` (branche
+  `ops/bl133-maintenance-auto`).
 - **Origine.** Rapport de déploiement `v2026.12.22-prod` : disque à 81-82 % (18 Go libres).
 - **Fait le 2026-12-23** (sur autorisation explicite, uniquement SurgicalHub, suppressions par nom ou
   identifiant, contrôle d'éligibilité par ressource, `df` et santé après chaque étape) :
   - 26 images `rollback-<sha>` d'avant D-163 (5,58 Go) ;
   - 52 images de 26 anciennes releases (11,27 Go) ;
   - leurs `releases/` et `incoming/` (0,86 Go) ;
-  - 49 entrées de cache de build nginx SurgicalHub de plus de 30 jours (0,25 Go).
+  - 49 entrées de cache de build nginx SurgicalHub de plus de 30 jours (0,25 Go) ;
+  - les 5 volumes orphelins SurgicalHub (0,54 Go), sans export de leur contenu ;
+  - 71 entrées de cache de build propres à SurgicalHub de moins de 30 jours (3,04 Go ; 0,38 Go non
+    attribuables conservés).
 
-  **Gain total 17,95 Go : 82 % → 64 %, 37,1 Go libres.**
-  - Conservées : la release active `a9f84655` ; les officielles `aa18f356`, `b075c029`, `0e5f22f7`,
-    `fb82cd47` ; la corrective `ae04c57a` ; les replis documentés `38b4469a` (D-178) et `be3e4f19`
-    (D-177) ; `rollback-legacy`.
-  - Après nettoyage, `deploy.sh compat aa18f356` répond « compatible ».
-  - Santé : 41/41 conteneurs identiques ; SurgicalHub 200 / healthz 200 ; mêmes codes HTTP pour les
-    autres applications.
-  - Aucun prune global, aucun volume ni aucune sauvegarde supprimés, aucun redémarrage, aucune configuration modifiée.
-- **Prochaine action.** Validations explicites (rapport du 2026-12-23, §7) :
-  - 5 volumes SurgicalHub orphelins (≈ 0,54 Go) ;
-  - cache de build SurgicalHub de moins de 30 jours (≈ 3,4 Go) ;
-  - sort des replis `38b4469a` / `be3e4f19` et du legacy ;
-  - `backups/code` ;
-  - rotation Traefik (root) et limites de journaux ;
-  - politique automatisée (§6), à intégrer au script de rotation de D-164 (BL-061).
+  **82 % → 62 %, 39,4 Go libres.** Santé identique après chaque étape ; aucun prune global, aucune
+  sauvegarde supprimée, aucun redémarrage, aucune configuration modifiée.
+  - Conservés par décision : la release active `a9f84655` ; les officielles `aa18f356`, `b075c029`,
+    `0e5f22f7`, `fb82cd47` ; la corrective `ae04c57a` ; les replis `38b4469a` (D-178) et `be3e4f19`
+    (D-177) ; `rollback-legacy` ; `backups/code` et `deploy-backups/`.
+- **Prochaine action.** Relire et valider la PR de maintenance automatisée, qui ne s'active pas
+  d'elle-même. Elle couvre :
+  - l'ensemble conservé (active, précédente, 4 officielles, liste protégée) ;
+  - le nettoyage coordonné des images, de `releases/` et d'`incoming/` ;
+  - le builder dédié ;
+  - le rapport hebdomadaire ;
+  - le nettoyage mensuel conditionné au test de restauration D-164 ;
+  - l'alerte à 80 % ;
+  - la rotation Traefik (root) ;
+  - les limites de journaux.
 
+  Activation étape par étape (rapport, §4).
   Les autres applications (images, 17 volumes MariaDB de tests de restauration, cache de build) ne se
   traitent qu'avec l'accord de leur propriétaire.
 
