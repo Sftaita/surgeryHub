@@ -1707,6 +1707,54 @@
       "nextAction": "Validations explicites des opérations restantes (rapport du 2026-12-23, §7) ; BL-133 reste ouvert jusqu'à la validation finale de la maintenance. Autres applications : uniquement avec l'accord de leur propriétaire.",
       "lastReviewed": "2026-12-23",
       "prodEvidence": "2026-12-23 08:45-08:52 UTC : 17,95 Go libérés sans redémarrage ; release active a9f84655 (v2026.12.22-prod, OFFICIAL) inchangée ; rollback vers aa18f356 vérifié compatible."
+    },
+    {
+      "id": "D-194",
+      "title": "Postes libres récurrents sans chirurgien et préaffectation conditionnelle (Batches 02 à 05) — BL-074",
+      "description": "Conception complète (PR #104 : architecture B validée le 2026-12-07, modèle de données, machines d'états, workflows, API, UX, notifications, tests, Batches 00 à 05). Batches 00 (D-195 → D-197) et 01 (D-196) déployés en v2026.12.20-prod. Batches 02 à 05 : aucun code sur aucune branche (audit du 2026-12-23, docs/audits/2026-12-23-reprise-d194-postes-libres.md). Spec actualisée §17 (D-196, D-197).",
+      "kind": "feature",
+      "priority": "P1",
+      "userImpact": "Impossible de créer un poste libre sans chirurgien dans Planning → Configuration → Postes : les plages récurrentes sans titulaire (Cavell, préparation des plannings de janvier 2027) ne peuvent être ni proposées aux chirurgiens ni préparées pour les instrumentistes.",
+      "status": "a-analyser",
+      "statusSince": "2026-12-23",
+      "refs": {
+        "decision": "D-194",
+        "branches": [
+          "docs/planning-v2-free-posts-spec",
+          "docs/d194-reprise-postes-libres"
+        ],
+        "prs": [
+          104
+        ]
+      },
+      "pendingOps": [
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "décision utilisateur",
+          "description": "Arbitrages du Batch 02 : D-7 (un poste libre par salle ; multi-salles via D-156 encadré), D-9 (matérialisation synchrone + commande quotidienne, horizon 13 semaines), D-15 (pas de déplacement d'occurrence)."
+        },
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "décision utilisateur",
+          "description": "Arbitrages du Batch 03 : D-2 (annulation), D-4 (publication ; cas de Cavell sans aucune version de planning), D-6b (pas de priorité 48 h), D-10 (chirurgiens affiliés au site), D-14 (« instrumentiste pressenti : oui / non »)."
+        },
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "managers",
+          "description": "Affilier à Edith Cavell les chirurgiens qui y opèrent (0 chirurgien affilié le 2026-12-23) : sans affiliation, TAKE_OVER refuse toute réservation."
+        },
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "utilisateur",
+          "description": "Lancer l'implémentation du Batch 02 (PR dédiée), puis du Batch 03, chacune avec recette sur copie assainie et release de repli compatible D-187 ; aucune fusion ni aucun déploiement sans accord."
+        }
+      ],
+      "nextAction": "Arbitrages D-7 / D-9 / D-15 puis implémentation du Batch 02 ; D-2 / D-4 / D-6b / D-10 / D-14 et affiliations de Cavell avant le Batch 03 (Cavell utilisable à l'issue du Batch 03).",
+      "lastReviewed": "2026-12-23"
     }
   ]
 }
