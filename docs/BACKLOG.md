@@ -406,8 +406,7 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
   - sort des replis `38b4469a` / `be3e4f19` et du legacy ;
   - `backups/code` ;
   - rotation Traefik (root) et limites de journaux ;
-  - politique automatisée (§6) : script de maintenance propre à BL-133 ; la rotation de D-164 ne
-    touche plus ni images ni cache de build (reprise D-164 du 2026-12-23).
+  - politique automatisée (§6), à intégrer au script de rotation de D-164 (BL-061).
 
   Les autres applications (images, 17 volumes MariaDB de tests de restauration, cache de build) ne se
   traitent qu'avec l'accord de leur propriétaire.
