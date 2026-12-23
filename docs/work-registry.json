@@ -165,8 +165,8 @@
         }
       ],
       "validationNeeded": "Passphrase créée par l'utilisateur, .env conservé hors serveur, décision sur archive hebdomadaire et validations explicites successives pour installation, test de restauration puis crontab.",
-      "nextAction": "Priorité de sécurité séparée (indépendante des déploiements D-156 / D-180). Scripts D-164 fusionnés dans main (PR #38, 7cc1e82, CI Docker 72/72). AUCUN script D-164 installé sur le serveur. Installer seulement après création sécurisée de la passphrase et décision sur archive_mysql_weekly.sh ; premier cycle + restauration locale et Drive vérifiés avant activation crontab. Rotation réelle interdite sans accord.",
-      "lastReviewed": "2026-11-03"
+      "nextAction": "Priorité de sécurité séparée (indépendante des déploiements D-156 / D-180). Scripts D-164 fusionnés dans main (PR #38, 7cc1e82, CI Docker 72/72). AUCUN script D-164 installé sur le serveur. Installer seulement après création sécurisée de la passphrase et décision sur archive_mysql_weekly.sh ; premier cycle + restauration locale et Drive vérifiés avant activation crontab. Rotation réelle interdite sans accord. Audit du 2026-12-23 (BL-133, docs/audits/2026-12-23-maintenance-stockage-vps.md §8) : toujours rien d'installé (passphrase présente, scripts, configuration, dossier Drive chiffré et sauvegardes surgicalhub_var absents ; aucun test de restauration). Avant installation, adapter rotate_backups.sh : versions officielles + liste explicite, incoming/, et élagage du cache de build limité à SurgicalHub (le prune global « until » toucherait les autres applications).",
+      "lastReviewed": "2026-12-23"
     },
     {
       "id": "D-169",
@@ -1631,16 +1631,17 @@
     },
     {
       "id": "OPS-STOCKAGE-VPS",
-      "title": "Maintenance du stockage du VPS (disque à 82 %) — BL-133",
-      "description": "Audit en lecture seule du 2026-12-22 (docs/audits/2026-12-22-audit-stockage-vps.md) : Docker ≈ 90 % de l'espace (29,3 Go d'images inutilisées, 25,5 Go de cache de build, 22 volumes orphelins de 4,7 Go), backups/code 1 Go sans rotation, access.log Traefik non tourné, journaux de conteneurs sans limite. Plan de nettoyage proposé, rien d'exécuté.",
+      "title": "Maintenance du stockage du VPS (disque à 82 % → 64 %) — BL-133",
+      "description": "Audit en lecture seule du 2026-12-22 (docs/audits/2026-12-22-audit-stockage-vps.md, PR #129). Nettoyage autorisé exécuté le 2026-12-23 (docs/audits/2026-12-23-maintenance-stockage-vps.md) : images rollback-<sha>, images, releases/ et incoming/ de 26 anciennes releases, cache de build SurgicalHub de plus de 30 jours. 17,95 Go libérés (82 % → 64 %). Volumes orphelins et legacy inspectés en lecture seule, politique de rétention et audit D-164 rédigés, rien appliqué.",
       "kind": "ops",
       "priority": "P2",
-      "userImpact": "Sans maintenance, le disque (18 Go libres, ~1 Go par build) se remplit : un build ou une sauvegarde nocturne finirait par échouer, pour toutes les applications du VPS.",
+      "userImpact": "Disque à 64 % (37 Go libres). Sans rotation automatisée, chaque déploiement ajoute ~0,43 Go (≈ 4-5 Go par mois au rythme de novembre) : un build ou une sauvegarde nocturne finirait par échouer, pour toutes les applications du VPS.",
       "status": "a-analyser",
-      "statusSince": "2026-12-22",
+      "statusSince": "2026-12-23",
       "refs": {
         "branches": [
-          "ops/audit-stockage-vps"
+          "ops/audit-stockage-vps",
+          "ops/bl133-maintenance-stockage"
         ],
         "worktrees": [
           "SurgicalHub-relance-conges"
@@ -1648,20 +1649,64 @@
         "serverPaths": [
           "/opt/stack/apps/surgicalhub/releases",
           "/opt/stack/apps/surgicalhub/incoming",
+          "/opt/stack/apps/surgicalhub/src",
+          "/opt/stack/apps/surgicalhub/deploy-backups",
           "/home/deploy/backups/code",
           "/opt/stack/traefik/logs/access.log"
+        ],
+        "prs": [
+          129
         ]
       },
       "pendingOps": [
         {
           "type": "validation",
+          "status": "fait",
+          "validation": "utilisateur",
+          "description": "Nettoyage autorisé le 2026-12-23 : images rollback-<sha>, anciennes images SurgicalHub (active + 4 officielles précédentes + ae04c57a + versions de restauration conservées), releases/ et incoming/ selon la même règle, cache de build de plus de 30 jours après analyse du partage.",
+          "confirmedAt": "2026-12-23",
+          "evidence": "df -B1 / : 83 719 168 000 → 65 771 446 272 octets (82 % → 64 %). 26 images rollback-<sha> (−5,58 Go), 52 images de 26 releases (−11,27 Go), 26 releases/ + 26 archives incoming/ (−0,86 Go), 49 entrées de cache de build par identifiant (−0,25 Go) ; 0 refus, 0 échec. Après : deploy.sh status = 8 releases, images REVISION conformes, deploy.sh compat aa18f356 compatible ; 41/41 conteneurs, REVISION a9f84655, healthz 200, codes HTTP identiques. Détail : docs/audits/2026-12-23-maintenance-stockage-vps.md §1-§4."
+        },
+        {
+          "type": "validation",
           "status": "en-attente",
           "validation": "utilisateur",
-          "description": "Valider le plan (audit §3-§4) étape par étape : volumes orphelins (lecture du contenu d'abord), images rollback-<sha>, anciennes releases (SHA conservés), cache de build, backups/code, rotation Traefik et limites de journaux. Aucune suppression, prune, redémarrage ni changement de configuration sans accord explicite ; autres applications uniquement avec l'accord de leur propriétaire."
+          "description": "Supprimer les 5 volumes orphelins SurgicalHub (8e9e7f6d4ee7…, d513034b5f27… : MySQL 8 jetables du 2026-10-10 ; src_vendor_data, src_composer_cache, src_redis_data : compose de développement lancé le 2026-10-13), ≈ 0,54 Go, par nom (rapport §5)."
+        },
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "utilisateur",
+          "description": "Supprimer par identifiant le cache de build SurgicalHub de moins de 30 jours (≈ 3,4 Go), jamais réutilisé par les builds --no-cache (rapport §4)."
+        },
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "décision utilisateur",
+          "description": "Sort des versions de repli 38b4469a (D-178) et be3e4f19 (D-177) et du legacy (images rollback-legacy, src/, deploy-backups/20261023_053708/) : conserver ou retirer (rollback legacy alors abandonné)."
+        },
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "utilisateur",
+          "description": "backups/code (~0,9 Go récupérables) : règle D-164 (10 archives pre_*, 10 copies de .env), après copie hors serveur du .env de production."
+        },
+        {
+          "type": "activation-configuration",
+          "status": "en-attente",
+          "validation": "accord explicite (root pour Traefik)",
+          "description": "Rotation de /opt/stack/traefik/logs/access.log (logrotate hebdomadaire, 8 semaines, copytruncate, sans redémarrage) ; limites de journaux SurgicalHub (logging max-size 10m / max-file 5 dans deploy/production/docker-compose.yml, appliqué à la prochaine activation)."
+        },
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "utilisateur",
+          "description": "Politique de rétention automatisée (rapport §6) : adapter par PR le rotate_backups.sh de D-164 (4 releases officielles + liste explicite, incoming/, cache de build limité à SurgicalHub) puis l'installer avec D-164 (BL-061)."
         }
       ],
-      "nextAction": "Décision de l'utilisateur sur le plan de nettoyage ; exécution étape par étape, chacune avec mesure avant / après.",
-      "lastReviewed": "2026-12-22"
+      "nextAction": "Validations explicites des opérations restantes (rapport du 2026-12-23, §7) ; BL-133 reste ouvert jusqu'à la validation finale de la maintenance. Autres applications : uniquement avec l'accord de leur propriétaire.",
+      "lastReviewed": "2026-12-23",
+      "prodEvidence": "2026-12-23 08:45-08:52 UTC : 17,95 Go libérés sans redémarrage ; release active a9f84655 (v2026.12.22-prod, OFFICIAL) inchangée ; rollback vers aa18f356 vérifié compatible."
     }
   ]
 }

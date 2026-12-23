@@ -379,18 +379,37 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 - **Prochaine action.** Remplacer par un formatage existant (`"%02d"|format(…)`), avec un test
   qui rend le gabarit.
 
-### BL-133 — Maintenance du stockage du VPS (disque à 82 %)
-- **Module** : infrastructure / exploitation. **Statut** : `TODO` (audit fait, aucun nettoyage autorisé). **Priorité** : P2.
-- **Réf.** Registre `OPS-STOCKAGE-VPS` ; audit `docs/audits/2026-12-22-audit-stockage-vps.md`.
-- **Origine.** Rapport de déploiement `v2026.12.22-prod` : disque à 81-82 % (18 Go libres) ; chantier
-  ouvert à la demande de l'utilisateur le 2026-12-22, audit en lecture seule d'abord.
-- **Constat.** Docker ≈ 90 % de l'espace : 29,3 Go d'images inutilisées (SurgicalHub : 33 SHA de
-  releases + 26 images `rollback-*` d'avant D-163), 25,5 Go de cache de build (3,3 Go libérables seuls),
-  22 volumes orphelins (4,7 Go) ; `backups/code` 1 Go sans rotation ; `access.log` Traefik 166 Mo jamais
-  tourné ; journaux de 38 conteneurs sans limite de taille.
-- **Prochaine action.** Valider le plan de l'audit (§3-§4) étape par étape ; aucune suppression, aucun
-  `prune`, aucun redémarrage ni changement de configuration sans accord explicite ; rien ne touche aux
-  autres applications sans l'accord de leur propriétaire.
+### BL-133 — Maintenance du stockage du VPS (disque à 82 % → 64 %)
+- **Module** : infrastructure / exploitation. **Statut** : `IN_PROGRESS` (nettoyage autorisé fait le
+  2026-12-23 ; reste ouvert jusqu'à la validation finale de la maintenance). **Priorité** : P2.
+- **Réf.** Registre `OPS-STOCKAGE-VPS` ; audit `docs/audits/2026-12-22-audit-stockage-vps.md` (PR #129,
+  `dd38eb5f`) ; exécution `docs/audits/2026-12-23-maintenance-stockage-vps.md`.
+- **Origine.** Rapport de déploiement `v2026.12.22-prod` : disque à 81-82 % (18 Go libres).
+- **Fait le 2026-12-23** (sur autorisation explicite, uniquement SurgicalHub, suppressions par nom ou
+  identifiant, contrôle d'éligibilité par ressource, `df` et santé après chaque étape) :
+  - 26 images `rollback-<sha>` d'avant D-163 (5,58 Go) ;
+  - 52 images de 26 anciennes releases (11,27 Go) ;
+  - leurs `releases/` et `incoming/` (0,86 Go) ;
+  - 49 entrées de cache de build nginx SurgicalHub de plus de 30 jours (0,25 Go).
+
+  **Gain total 17,95 Go : 82 % → 64 %, 37,1 Go libres.**
+  - Conservées : la release active `a9f84655` ; les officielles `aa18f356`, `b075c029`, `0e5f22f7`,
+    `fb82cd47` ; la corrective `ae04c57a` ; les replis documentés `38b4469a` (D-178) et `be3e4f19`
+    (D-177) ; `rollback-legacy`.
+  - Après nettoyage, `deploy.sh compat aa18f356` répond « compatible ».
+  - Santé : 41/41 conteneurs identiques ; SurgicalHub 200 / healthz 200 ; mêmes codes HTTP pour les
+    autres applications.
+  - Aucun prune global, aucun volume ni aucune sauvegarde supprimés, aucun redémarrage, aucune configuration modifiée.
+- **Prochaine action.** Validations explicites (rapport du 2026-12-23, §7) :
+  - 5 volumes SurgicalHub orphelins (≈ 0,54 Go) ;
+  - cache de build SurgicalHub de moins de 30 jours (≈ 3,4 Go) ;
+  - sort des replis `38b4469a` / `be3e4f19` et du legacy ;
+  - `backups/code` ;
+  - rotation Traefik (root) et limites de journaux ;
+  - politique automatisée (§6), à intégrer au script de rotation de D-164 (BL-061).
+
+  Les autres applications (images, 17 volumes MariaDB de tests de restauration, cache de build) ne se
+  traitent qu'avec l'accord de leur propriétaire.
 
 ---
 
