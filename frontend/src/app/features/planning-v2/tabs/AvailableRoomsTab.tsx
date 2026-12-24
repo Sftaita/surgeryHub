@@ -59,7 +59,7 @@ export function AvailableRoomsTab() {
   return (
     <Box>
       <Typography sx={{ fontSize: 14, color: planningV2Colors.textMuted, maxWidth: 560, mb: 2 }}>
-        Créneaux opératoires BLOCK réellement libérés par les chirurgiens — visibles ici
+        Créneaux opératoires BLOCK réellement libérés par les chirurgiens, ou proposés par un poste libre — visibles ici
         indépendamment de leur annonce aux chirurgiens (notifications « Salle opératoire disponible »).
       </Typography>
 
@@ -101,7 +101,7 @@ export function AvailableRoomsTab() {
                   <TableCell>Date</TableCell>
                   <TableCell>Établissement</TableCell>
                   <TableCell>Période / horaires</TableCell>
-                  <TableCell>Libérée par</TableCell>
+                  <TableCell>Origine</TableCell>
                   <TableCell>Statut</TableCell>
                   <TableCell>Publiée le</TableCell>
                   <TableCell />
@@ -115,7 +115,12 @@ export function AvailableRoomsTab() {
                     <TableCell>
                       {slot.startTime && slot.endTime ? `${slot.startTime}–${slot.endTime}` : (PERIOD_LABELS[slot.period] ?? slot.period)}
                     </TableCell>
-                    <TableCell>{slot.surgeon?.name ?? "—"}</TableCell>
+                    {/* D-194 — origin decided by the server: a surgeon's released room or a free post's date. */}
+                    <TableCell>
+                      {slot.source === "FREE_POST"
+                        ? `Poste libre — ${slot.freePost?.title ?? "—"}`
+                        : `Libérée par ${slot.surgeon?.name ?? "—"}`}
+                    </TableCell>
                     <TableCell>
                       {slot.status === "CLAIMED" ? (
                         <>

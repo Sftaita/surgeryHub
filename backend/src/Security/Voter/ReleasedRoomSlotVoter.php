@@ -70,6 +70,11 @@ final class ReleasedRoomSlotVoter extends Voter
         if (!in_array('ROLE_SURGEON', $user->getRoles(), true)) {
             return false;
         }
+        // D-194 (Batch 02) — a free-post date is not reservable yet: its reservation (one Mission,
+        // published at once — D-4) is Batch 03.
+        if ($slot->isFreePostOccurrence()) {
+            return false;
+        }
         if ($slot->getSurgeon()?->getId() === $user->getId()) {
             return false;
         }

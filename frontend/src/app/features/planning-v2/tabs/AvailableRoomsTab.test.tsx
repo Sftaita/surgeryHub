@@ -118,3 +118,20 @@ describe("AvailableRoomsTab — D-177", () => {
     expect(historyMock).toHaveBeenCalledWith(14);
   });
 });
+
+describe("AvailableRoomsTab — D-194 origine", () => {
+  it("distingue une salle libérée par un chirurgien d'une date de poste libre", async () => {
+    getRoomsMock.mockResolvedValue({
+      items: [
+        slot({ id: 1, status: "AVAILABLE", operational: undefined, takeoverMission: null, claimedBy: null, source: "ABSENCE_RELEASE", freePost: null }),
+        slot({ id: 2, status: "AVAILABLE", operational: undefined, takeoverMission: null, claimedBy: null, surgeon: null, source: "FREE_POST", freePost: { id: 7, title: "Mercredi – Delta" } }),
+      ],
+      page: 1, limit: 25, total: 2,
+    });
+    renderTab();
+
+    expect(await screen.findByText("Poste libre — Mercredi – Delta")).toBeInTheDocument();
+    expect(screen.getByText("Libérée par Dr Alain Martin")).toBeInTheDocument();
+    expect(screen.getByText("Origine")).toBeInTheDocument();
+  });
+});

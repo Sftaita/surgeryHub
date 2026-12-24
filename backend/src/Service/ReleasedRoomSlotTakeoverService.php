@@ -151,6 +151,13 @@ class ReleasedRoomSlotTakeoverService
             );
         }
 
+        // D-194 (Batch 02) — a free post's date is not reservable yet, by any path (the voter refuses
+        // TAKE_OVER, and a manager accepting a surgeon's request lands here directly). Batch 03 opens
+        // it with the firm reservation rules (D-2) and the immediate publication (D-4).
+        if ($slot->isFreePostOccurrence()) {
+            throw new ReleasedRoomSlotConflictException(ReleasedRoomSlotConflictException::NOT_AVAILABLE, 'Cette salle n\'est pas encore réservable.');
+        }
+
         $site = $slot->getSite();
         if ($site === null || $slot->getOccurrenceDate() < new \DateTimeImmutable('today')) {
             throw new ReleasedRoomSlotConflictException(ReleasedRoomSlotConflictException::NOT_AVAILABLE, 'Cette salle n\'est plus disponible.');

@@ -68,6 +68,9 @@ class ReleasedRoomRequestMatcher
             ->where('s.site = :site')
             ->andWhere('s.occurrenceDate = :day')
             ->andWhere('s.status IN (:statuses)')
+            // D-194 — the D-177 request matching concerns the rooms released by an absence only.
+            ->andWhere('s.source = :absenceSource')
+            ->setParameter('absenceSource', \App\Enum\ReleasedRoomSlotSource::ABSENCE_RELEASE)
             ->setParameter('site', $site)
             ->setParameter('day', $day, Types::DATE_IMMUTABLE)
             ->setParameter('statuses', [ReleasedRoomSlotStatus::AVAILABLE, ReleasedRoomSlotStatus::CLAIMED])

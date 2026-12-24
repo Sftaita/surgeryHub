@@ -1665,6 +1665,52 @@ existantes des salles disponibles.
 
 Les affiliations relèvent des managers (B01-5). D-4 doit être tranché en tenant compte de ce cas.
 
+
+## 18. Actualisation du 2026-12-24 — arbitrages et Batch 02
+
+Ce paragraphe prime sur les §15 et §17 pour les points qu'il cite. L'ADR correspondant est
+`docs/decisions.md` (D-194).
+
+### 18.1 Arbitrages de l'utilisateur
+
+- **D-4 (Batch 03) : publication immédiate.** À la réservation, la mission est créée `OPEN` par
+  `MissionPostDeployService`. Elle est rattachée à la version `ACTIVE` du mois quand celle-ci existe,
+  sinon elle n'a pas de version (cas de Cavell, §17.6). L'option « DRAFT jusqu'à la génération » est
+  abandonnée, et R-7 tombe avec elle.
+- **D-2 (Batch 03) : réservation ferme, annulation validée par un manager.**
+  - Le chirurgien ne peut que demander l'annulation, et cette demande doit être motivée.
+  - En attente de décision, rien ne change : salle réservée, mission active, affectation inchangée.
+  - Si le manager accepte, la mission est annulée par le workflow existant et l'instrumentiste est
+    informée. La salle est remise à disposition ou retirée, au choix du manager.
+  - Avant de confirmer sa réservation, le chirurgien voit un avertissement d'engagement ferme.
+  - Aucune pénalité.
+  - Une note d'analyse sur l'application de cette règle aux reprises D-124 est à produire.
+- **D-7 : plusieurs postes libres peuvent coexister** sur un même site, un même jour et aux mêmes
+  horaires (des salles distinctes). Il n'y a aucune contrainte d'unicité métier.
+- **D-9 : matérialisation idempotente** sur un horizon glissant de 13 semaines. La commande
+  quotidienne `app:free-posts:materialize` n'est activée en production qu'après une autorisation
+  distincte.
+- **D-15 : une date réservée ne se retire jamais en silence** ; elle suit D-2. Le déplacement d'une date
+  (§15.2) reste hors périmètre. Seuls existent le retrait ponctuel et le changement d'horaires d'une
+  date non réservée.
+
+### 18.2 Batch 02 — état (implémenté localement, non fusionné, non déployé)
+
+| Élément | Réalisation |
+|---|---|
+| Modèle | `FreeSchedulePost` (§5.1). Occurrences dans `released_operating_room_slot` (§5.2) : `source`, `free_post_id`, `withdrawn_at`, `withdrawn_reason`, `post_id` nullable, unicité `(free_post_id, occurrence_date)`, statut `WITHDRAWN`. Migration `Version20261224100000`. |
+| Récurrence | `RecurrenceRuleBuilder`, extrait sans changement de `SurgeonSchedulePostService`, avec `RecurrenceExpander` comme moteur unique. |
+| Service | `FreeSchedulePostService` : une synchronisation unique, verrouillée et non destructive (ADR D-194, décision technique 4) ; aperçu (dates, titre proposé, horaires par défaut du site, impact). |
+| API | §8.1 réalisé sous `/api/planning/free-posts…` et `/api/planning/free-post-occurrences/{id}/…` (voir `docs/api.md` §52). |
+| Salles disponibles | Champs additifs `source` et `freePost` ; filtre `source` côté manager ; `WITHDRAWN` exclu par défaut. Côté chirurgien, seule la source `ABSENCE_RELEASE` est visible jusqu'au Batch 03. |
+| UI | Onglet Postes : les deux accordéons exclusifs « Chirurgiens » / « Postes libres » (§12.1), la fiche (§12.2) et le formulaire « Ajouter un poste libre » (§12.3), sans préaffectation. Colonne « Origine » dans l'onglet Salles disponibles (§12.7). |
+| Hors Batch 02 | Réservation par un chirurgien, D-2 et D-4 (Batch 03) ; conversion d'un poste nominatif (Batch 02b) ; préaffectation (Batches 04 et 05) ; release de repli D-187 (§17.5, à préparer avant toute mise en production). |
+
+Écarts assumés par rapport au §12.3 :
+- l'activation et la désactivation ne figurent pas dans le formulaire : ce sont des transitions dédiées de la fiche ;
+- les exceptions se posent date par date dans la fiche.
+
+
 ---
 
 ## Annexe A — Incohérences préexistantes relevées pendant l'audit

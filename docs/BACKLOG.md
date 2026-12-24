@@ -161,24 +161,37 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 ---
 
 ### BL-074 — D-194 : postes libres récurrents sans chirurgien et préaffectation (Batches 02 à 05)
-- **Module** : Planning V2. **Statut** : `TODO` (audit de reprise fait le 2026-12-23 ; implémentation non
-  lancée, en attente des arbitrages). **Priorité** : P1 (priorité fonctionnelle, décision de l'utilisateur du 2026-12-23).
-- **Réf.** Registre `D-194` ; spec `docs/planning-v2-free-posts-spec.md` (PR #104, reprise et actualisée §17) ;
-  audit et plan `docs/audits/2026-12-23-reprise-d194-postes-libres.md`.
-- **Besoin.** Depuis Planning → Configuration → Postes, créer un poste libre récurrent sans chirurgien, par
-  exemple à Cavell, le mercredi matin, toutes les semaines ou une semaine sur deux depuis une date de référence.
-  Il doit apparaître dans « Salles disponibles », être réservé par un chirurgien affilié, et une préaffectation
-  facultative d'une instrumentiste doit être possible. Jamais de faux chirurgien. Jamais de mission avant
-  réservation.
+- **Module** : Planning V2. **Statut** : `IN_PROGRESS` depuis le 2026-12-24. Le Batch 02 est implémenté
+  localement sur la branche `feat/d194-postes-libres`, sans fusion ni déploiement. **Priorité** : P1 (décision
+  de l'utilisateur du 2026-12-23).
+- **Réf.** :
+  - registre `D-194` ;
+  - ADR D-194 (`docs/decisions.md`) ;
+  - spec `docs/planning-v2-free-posts-spec.md` (PR #104, actualisée §17 et §18) ;
+  - audit `docs/audits/2026-12-23-reprise-d194-postes-libres.md`.
+- **Besoin.** Depuis Planning → Configuration → Postes, créer un poste libre récurrent sans chirurgien.
+  Exemple : à Cavell, le mercredi matin, toutes les semaines ou une semaine sur deux depuis une date de
+  référence. Le poste doit :
+  - apparaître dans « Salles disponibles » ;
+  - pouvoir être réservé par un chirurgien affilié ;
+  - permettre, facultativement, de préaffecter une instrumentiste.
+
+  Jamais de faux chirurgien, jamais de mission avant la réservation.
 - **État réel.**
   - Batches 00 (D-195 → D-197) et 01 (D-196) déployés (`v2026.12.20-prod`).
-  - Batches 02 à 05 : **aucun code**, sur aucune branche (74 worktrees vérifiés).
+  - Arbitrages rendus le 2026-12-24 : D-4 (publication immédiate), D-2 (réservation ferme, annulation validée
+    par un manager), D-7, D-9 et D-15 (spec §18.1).
+  - Batch 02 implémenté localement. Ses dates ne sont pas encore visibles par les chirurgiens.
+  - Batches 02b, 03, 04 et 05 : pas encore de code.
 - **Prochaine action.**
-  1. Valider D-7, D-9 et D-15 (Batch 02), puis D-2, D-4, D-6b, D-10 et D-14 (Batch 03).
-  2. Faire affilier par un manager les chirurgiens de Cavell (0 aujourd'hui).
-  3. Implémenter le Batch 02, puis le 03 (Cavell utilisable), puis 02b, 04 et 05.
+  1. Relire le Batch 02 et ouvrir sa PR.
+  2. Préparer la release de repli compatible D-187.
+  3. Batch 03 (réservation, D-2, D-4). Prérequis : les managers affilient à Cavell les chirurgiens qui y
+     opèrent (aucun aujourd'hui).
+  4. Puis les Batches 02b, 04 et 05.
 
-  Chaque batch fait l'objet d'une PR distincte. Aucune fusion ni aucun déploiement sans accord.
+  Chaque batch fait l'objet d'une PR distincte. Aucune fusion, migration de production, activation de cron ni
+  déploiement sans accord explicite.
 
 ## 3. Améliorations P2
 
