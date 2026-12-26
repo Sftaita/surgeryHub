@@ -36,6 +36,13 @@ import type {
   ReleasedRoomSlotListResponse,
   ReleasedRoomSlotCountResponse,
   ReleasedRoomSlotV2,
+  FreeSchedulePostV2,
+  FreePostInput,
+  FreePostImpactV2,
+  FreePostPreviewInput,
+  FreePostPreviewV2,
+  FreePostOccurrenceV2,
+  FreePostStatus,
 } from "./planningV2.types";
 
 /** Same pattern as every other page-local helper in this codebase (no shared util exists). */
@@ -621,5 +628,62 @@ export async function getMyAvailableRoomsCount(params?: {
   period?: ShiftPeriod;
 }): Promise<ReleasedRoomSlotCountResponse> {
   const res = await apiClient.get("/api/me/available-rooms/count", { params });
+  return res.data;
+}
+
+// ── Postes libres (D-194) ────────────────────────────────────────────────────
+
+export async function getFreePosts(params?: { siteId?: number; status?: FreePostStatus }): Promise<{ items: FreeSchedulePostV2[]; horizonEnd: string }> {
+  const res = await apiClient.get("/api/planning/free-posts", { params });
+  return res.data;
+}
+
+export async function getFreePost(id: number): Promise<FreeSchedulePostV2> {
+  const res = await apiClient.get(`/api/planning/free-posts/${id}`);
+  return res.data;
+}
+
+export async function createFreePost(data: FreePostInput): Promise<FreeSchedulePostV2> {
+  const res = await apiClient.post("/api/planning/free-posts", data);
+  return res.data;
+}
+
+export async function updateFreePost(id: number, data: Partial<Omit<FreePostInput, "siteId">>): Promise<FreeSchedulePostV2 & { impact: FreePostImpactV2 }> {
+  const res = await apiClient.patch(`/api/planning/free-posts/${id}`, data);
+  return res.data;
+}
+
+export async function previewFreePost(data: FreePostPreviewInput): Promise<FreePostPreviewV2> {
+  const res = await apiClient.post("/api/planning/free-posts/preview", data);
+  return res.data;
+}
+
+export async function deactivateFreePost(id: number): Promise<FreeSchedulePostV2 & { impact: FreePostImpactV2 }> {
+  const res = await apiClient.post(`/api/planning/free-posts/${id}/deactivate`);
+  return res.data;
+}
+
+export async function reactivateFreePost(id: number): Promise<FreeSchedulePostV2 & { impact: FreePostImpactV2 }> {
+  const res = await apiClient.post(`/api/planning/free-posts/${id}/reactivate`);
+  return res.data;
+}
+
+export async function getFreePostOccurrences(id: number, params?: { from?: string; to?: string }): Promise<{ items: FreePostOccurrenceV2[] }> {
+  const res = await apiClient.get(`/api/planning/free-posts/${id}/occurrences`, { params });
+  return res.data;
+}
+
+export async function withdrawFreePostOccurrence(slotId: number): Promise<FreePostOccurrenceV2> {
+  const res = await apiClient.post(`/api/planning/free-post-occurrences/${slotId}/withdraw`);
+  return res.data;
+}
+
+export async function restoreFreePostOccurrence(slotId: number): Promise<FreePostOccurrenceV2> {
+  const res = await apiClient.post(`/api/planning/free-post-occurrences/${slotId}/restore`);
+  return res.data;
+}
+
+export async function rescheduleFreePostOccurrence(slotId: number, data: { startTime: string; endTime: string }): Promise<FreePostOccurrenceV2> {
+  const res = await apiClient.patch(`/api/planning/free-post-occurrences/${slotId}/schedule`, data);
   return res.data;
 }

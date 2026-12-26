@@ -175,6 +175,9 @@ class ReleasedRoomSlotHistoryService
     public static function operationalState(ReleasedOperatingRoomSlot $slot): array
     {
         $mission = $slot->getTakeoverMission();
+        if ($slot->getStatus() === ReleasedRoomSlotStatus::WITHDRAWN) {
+            return ['state' => 'WITHDRAWN', 'priority' => null, 'nextAutomaticAction' => null]; // D-194
+        }
         if ($slot->getStatus() === ReleasedRoomSlotStatus::AVAILABLE || $mission === null) {
             return ['state' => 'AVAILABLE', 'priority' => null, 'nextAutomaticAction' => null];
         }

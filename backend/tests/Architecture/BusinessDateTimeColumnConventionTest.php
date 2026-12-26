@@ -80,6 +80,14 @@ final class BusinessDateTimeColumnConventionTest extends TestCase
         'App\Entity\ShiftPeriodConfig::endTime' => 'time-of-day only (H:i)',
         'App\Entity\SurgeonSchedulePost::startDate' => 'date-only (Y-m-d)',
         'App\Entity\SurgeonSchedulePost::endDate' => 'date-only (Y-m-d)',
+        // D-194 — free recurring posts.
+        'App\Entity\FreeSchedulePost::startDate' => 'date-only (Y-m-d), parsed with !Y-m-d (D-194)',
+        'App\Entity\FreeSchedulePost::endDate' => 'date-only (Y-m-d), parsed with !Y-m-d (D-194)',
+        'App\Entity\FreeSchedulePost::startTime' => 'time-of-day only (H:i), validated HH:MM, never an offset-bearing instant (D-194)',
+        'App\Entity\FreeSchedulePost::endTime' => 'time-of-day only (H:i), validated HH:MM, never an offset-bearing instant (D-194)',
+        'App\Entity\FreeSchedulePost::createdAt' => 'set from new \DateTimeImmutable() in the constructor (D-194), never client input',
+        'App\Entity\FreeSchedulePost::updatedAt' => 'server-generated (constructor, then Clock::now() on each change, D-194), never client input',
+        'App\Entity\ReleasedOperatingRoomSlot::withdrawnAt' => 'server-generated (Clock::now() when a free-post date is withdrawn, D-194), never client input',
         'App\Entity\WeeklyTemplate::startTime' => 'time-of-day only (H:i)',
         'App\Entity\WeeklyTemplate::endTime' => 'time-of-day only (H:i)',
 

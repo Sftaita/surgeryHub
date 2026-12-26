@@ -45,6 +45,7 @@ use App\Exception\AssignmentRefusalException;
 use App\Exception\IncompatibilityException;
 use App\Exception\EncodingConcurrencyException;
 use Doctrine\ORM\OptimisticLockException;
+use App\Exception\FreePostConflictException;
 use App\Exception\ReleasedRoomSlotConflictException;
 use App\Exception\StatisticsExportException;
 use App\Exception\SurgeonMissionRequestAlreadyReviewedException;
@@ -388,7 +389,7 @@ final class ApiExceptionSubscriber implements EventSubscriberInterface
             $message = $e->getMessage();
             $extra = $e->getExtra();
             $headers = $e->getHeaders();
-        } elseif ($e instanceof ReleasedRoomSlotConflictException) {
+        } elseif ($e instanceof ReleasedRoomSlotConflictException || $e instanceof FreePostConflictException) {
             $status = 409;
             $code = $e->getErrorCode();
             $message = $e->getMessage();

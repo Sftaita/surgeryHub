@@ -3,6 +3,8 @@
 namespace App\Repository;
 
 use App\Entity\ReleasedOperatingRoomSlot;
+use App\Enum\ReleasedRoomSlotSource;
+use App\Enum\ReleasedRoomSlotStatus;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -12,6 +14,12 @@ use Doctrine\Persistence\ManagerRegistry;
  */
 class ReleasedOperatingRoomSlotRepository extends ServiceEntityRepository
 {
+    /**
+     * D-194 — origins a surgeon sees in « Salles disponibles ». Batch 02: the free-post occurrences
+     * are visible to the managers only; they open to the surgeons with their reservation (Batch 03).
+     */
+    public const SURGEON_VISIBLE_SOURCES = [ReleasedRoomSlotSource::ABSENCE_RELEASE];
+
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, ReleasedOperatingRoomSlot::class);
@@ -34,6 +42,7 @@ class ReleasedOperatingRoomSlotRepository extends ServiceEntityRepository
         ?\DateTimeImmutable $dateTo = null,
         ?string $period = null,
         ?int $visibleToSurgeonId = null,
+        ?array $sources = null,
     ): array {
         $itemsQb = $this->createQueryBuilder('s')
             ->leftJoin('s.site', 'site')->addSelect('site')
@@ -46,10 +55,10 @@ class ReleasedOperatingRoomSlotRepository extends ServiceEntityRepository
             ->addOrderBy('s.id', 'ASC')
             ->setMaxResults($limit)
             ->setFirstResult(max($page - 1, 0) * $limit);
-        $this->applyFilters($itemsQb, 's', $siteIds, $siteId, $status, $surgeonId, $includePast, $dateFrom, $dateTo, $period, $visibleToSurgeonId);
+        $this->applyFilters($itemsQb, 's', $siteIds, $siteId, $status, $surgeonId, $includePast, $dateFrom, $dateTo, $period, $visibleToSurgeonId, $sources);
 
         $countQb = $this->createQueryBuilder('s')->select('COUNT(s.id)');
-        $this->applyFilters($countQb, 's', $siteIds, $siteId, $status, $surgeonId, $includePast, $dateFrom, $dateTo, $period, $visibleToSurgeonId);
+        $this->applyFilters($countQb, 's', $siteIds, $siteId, $status, $surgeonId, $includePast, $dateFrom, $dateTo, $period, $visibleToSurgeonId, $sources);
 
         /** @var list<ReleasedOperatingRoomSlot> $items */
         $items = $itemsQb->getQuery()->getResult();
@@ -64,11 +73,11 @@ class ReleasedOperatingRoomSlotRepository extends ServiceEntityRepository
      *
      * @param list<int> $siteIds affiliations du chirurgien
      */
-    public function findVisibleToSurgeon(int $id, array $siteIds, int $surgeonId): ?ReleasedOperatingRoomSlot
+    public function findVisibleToSurgeon(int $id, array $siteIds, int $surgeonId, ?array $sources = null): ?ReleasedOperatingRoomSlot
     {
         $qb = $this->createQueryBuilder('s')
             ->andWhere('s.id = :id')->setParameter('id', $id);
-        $this->applyFilters($qb, 's', $siteIds, null, null, null, false, visibleToSurgeonId: $surgeonId);
+        $this->applyFilters($qb, 's', $siteIds, null, null, null, false, visibleToSurgeonId: $surgeonId, sources: $sources);
 
         /** @var ReleasedOperatingRoomSlot|null $slot */
         $slot = $qb->getQuery()->getOneOrNullResult();
@@ -91,14 +100,18 @@ class ReleasedOperatingRoomSlotRepository extends ServiceEntityRepository
         ?\DateTimeImmutable $dateFrom = null,
         ?\DateTimeImmutable $dateTo = null,
         ?string $period = null,
+        ?array $sources = null,
     ): int {
         $qb = $this->createQueryBuilder('s')->select('COUNT(s.id)');
-        $this->applyFilters($qb, 's', $siteIds, $siteId, $status, $surgeonId, $includePast, $dateFrom, $dateTo, $period);
+        $this->applyFilters($qb, 's', $siteIds, $siteId, $status, $surgeonId, $includePast, $dateFrom, $dateTo, $period, sources: $sources);
 
         return (int) $qb->getQuery()->getSingleScalarResult();
     }
 
-    /** @param list<int>|null $siteIds */
+    /**
+     * @param list<int>|null $siteIds
+     * @param list<ReleasedRoomSlotSource>|null $sources D-194 — origins served (null = every origin)
+     */
     private function applyFilters(
         \Doctrine\ORM\QueryBuilder $qb,
         string $alias,
@@ -111,7 +124,11 @@ class ReleasedOperatingRoomSlotRepository extends ServiceEntityRepository
         ?\DateTimeImmutable $dateTo = null,
         ?string $period = null,
         ?int $visibleToSurgeonId = null,
+        ?array $sources = null,
     ): void {
+        if ($sources !== null) {
+            $qb->andWhere("$alias.source IN (:sources)")->setParameter('sources', array_map(static fn (ReleasedRoomSlotSource $s) => $s->value, $sources));
+        }
         // D-124 — côté chirurgien, une salle reprise par un AUTRE chirurgien n'est plus une
         // « salle disponible » : elle disparaît de sa liste. Il voit toujours les créneaux
         // AVAILABLE, plus ceux qu'il a lui-même repris (état « Salle reprise » + Mission).
@@ -134,6 +151,9 @@ class ReleasedOperatingRoomSlotRepository extends ServiceEntityRepository
         }
         if ($status !== null) {
             $qb->andWhere("$alias.status = :status")->setParameter('status', $status);
+        } else {
+            // D-194 — a withdrawn free-post date is not an available room: listed only on request.
+            $qb->andWhere("$alias.status <> :withdrawnStatus")->setParameter('withdrawnStatus', ReleasedRoomSlotStatus::WITHDRAWN->value);
         }
         if ($surgeonId !== null) {
             $qb->andWhere("$alias.surgeon = :surgeonId")->setParameter('surgeonId', $surgeonId);

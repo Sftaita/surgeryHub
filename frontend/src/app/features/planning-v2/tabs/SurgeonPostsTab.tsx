@@ -8,6 +8,7 @@ import ViewModuleOutlinedIcon from "@mui/icons-material/ViewModuleOutlined";
 import ViewListOutlinedIcon from "@mui/icons-material/ViewListOutlined";
 import ViewSidebarOutlinedIcon from "@mui/icons-material/ViewSidebarOutlined";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { fetchSites } from "../../sites/api/sites.api";
@@ -16,8 +17,9 @@ import { getInstrumentists } from "../../manager-instrumentists/api/instrumentis
 import {
   getSurgeonPosts, createSurgeonPost, updateSurgeonPost,
   deactivateSurgeonPost, reactivateSurgeonPost, extractErrorV2,
+  getFreePosts, createFreePost, updateFreePost,
 } from "../api/planningV2.api";
-import type { SurgeonSchedulePostV2, SurgeonPostInput } from "../api/planningV2.types";
+import type { SurgeonSchedulePostV2, SurgeonPostInput, FreeSchedulePostV2, FreePostInput, FreePostImpactV2 } from "../api/planningV2.types";
 import { formatLongDate, summarizeRecurrence } from "../api/planningV2.types";
 import { useToast } from "../../../ui/toast/useToast";
 import { PostCard } from "../components/PostCard";
@@ -25,10 +27,14 @@ import { PostFormDialog } from "../components/PostFormDialog";
 import type { SearchableOption } from "../components/SearchableSelect";
 import { ExceptionsSheet } from "../components/ExceptionsSheet";
 import { isEndingSoon } from "../api/endingSoon";
-import { PersonAvatar } from "../../../ui/avatar/PersonAvatar";
+import { PersonAvatar, EmptyAvatar } from "../../../ui/avatar/PersonAvatar";
+import { FreePostFormDialog } from "../components/FreePostFormDialog";
+import { FreePostDetail, FREE_POSTS_QUERY_KEY } from "../components/FreePostDetail";
 import { planningV2Colors, planningV2Radii, planningV2Shadows } from "../theme/tokens";
 
 type Layout = "split" | "cards" | "rows";
+/** D-194 — the two mutually exclusive accordions of the « Postes » tab. */
+type Section = "surgeons" | "free";
 
 interface SurgeonGroup {
   id: number;
@@ -49,6 +55,12 @@ export function SurgeonPostsTab() {
   const [preselectedSurgeonId, setPreselectedSurgeonId] = React.useState<number | null>(null);
   const [exceptionsPost, setExceptionsPost] = React.useState<SurgeonSchedulePostV2 | null>(null);
 
+  // D-194 — « Postes libres »: recurring slots without surgeon, listed one by one.
+  const [section, setSection] = React.useState<Section>("surgeons");
+  const [selectedFreePostId, setSelectedFreePostId] = React.useState<number | null>(null);
+  const [freeFormOpen, setFreeFormOpen] = React.useState(false);
+  const [editingFreePost, setEditingFreePost] = React.useState<FreeSchedulePostV2 | null>(null);
+
   const sitesQuery = useQuery({ queryKey: ["sites"], queryFn: fetchSites });
   const surgeonsQuery = useQuery({ queryKey: ["surgeons-list-active"], queryFn: () => getSurgeons({ active: true }) });
   const instrumentistsQuery = useQuery({ queryKey: ["instrumentists-list-active"], queryFn: () => getInstrumentists({ active: true }) });
@@ -56,6 +68,41 @@ export function SurgeonPostsTab() {
     queryKey: ["planning-v2", "surgeon-posts", "all-active"],
     queryFn: () => getSurgeonPosts({ active: true }),
   });
+  const freePostsQuery = useQuery({ queryKey: [...FREE_POSTS_QUERY_KEY, "list"], queryFn: () => getFreePosts() });
+  const freePosts = freePostsQuery.data?.items ?? [];
+  const selectedFreePost = freePosts.find((p) => p.id === selectedFreePostId) ?? null;
+
+  React.useEffect(() => {
+    if (selectedFreePostId === null && freePosts.length > 0) setSelectedFreePostId(freePosts[0].id);
+  }, [freePosts, selectedFreePostId]);
+
+  function invalidateFreePosts() {
+    qc.invalidateQueries({ queryKey: FREE_POSTS_QUERY_KEY });
+    qc.invalidateQueries({ queryKey: ["planning-v2", "available-rooms"] });
+  }
+  const createFreeMutation = useMutation({
+    mutationFn: (input: FreePostInput) => createFreePost(input),
+    onSuccess: (post) => {
+      toast.success(`Poste libre créé · ${post.counters.available} date(s) proposée(s) dans les salles disponibles`);
+      invalidateFreePosts(); setFreeFormOpen(false); setSection("free"); setSelectedFreePostId(post.id);
+    },
+    onError: (err) => toast.error(extractErrorV2(err)),
+  });
+  const updateFreeMutation = useMutation({
+    mutationFn: (input: FreePostInput) => {
+      const { siteId: _siteId, ...changes } = input;
+      return updateFreePost(editingFreePost!.id, changes);
+    },
+    onSuccess: (res) => {
+      toast.success(`Poste libre mis à jour${describeImpact(res.impact)}`);
+      invalidateFreePosts(); setFreeFormOpen(false); setEditingFreePost(null);
+    },
+    onError: (err) => toast.error(extractErrorV2(err)),
+  });
+  function openFreePostForm(post: FreeSchedulePostV2 | null) {
+    setEditingFreePost(post);
+    setFreeFormOpen(true);
+  }
 
   const surgeonOptions: SearchableOption[] = React.useMemo(
     () => (surgeonsQuery.data?.items ?? []).map((s) => ({ id: s.id, label: s.displayName })),
@@ -151,11 +198,10 @@ export function SurgeonPostsTab() {
             }}
           >
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ px: 1, mb: 1 }}>
-              <Typography sx={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: planningV2Colors.textSecondary }}>
-                Chirurgiens · {groups.length}
-              </Typography>
+              <SectionHeader label="Chirurgiens" count={groups.length} expanded={section === "surgeons"} onClick={() => setSection("surgeons")} />
               {layoutSwitcher}
             </Stack>
+            {section === "surgeons" && (<>
             <TextField
               size="small" fullWidth placeholder="Rechercher…"
               value={sidebarQuery} onChange={(e) => setSidebarQuery(e.target.value)}
@@ -195,10 +241,24 @@ export function SurgeonPostsTab() {
                 <Typography sx={{ fontSize: 12.5, color: planningV2Colors.textSecondary, textAlign: "center", py: 3 }}>Aucun résultat</Typography>
               )}
             </Stack>
+            </>)}
+
+            <Box sx={{ px: 1, mt: 1.5, mb: 1 }}>
+              <SectionHeader label="Postes libres" count={freePosts.length} expanded={section === "free"} onClick={() => setSection("free")} />
+            </Box>
+            {section === "free" && (
+              <FreePostList posts={freePosts} selectedId={selectedFreePostId} onSelect={setSelectedFreePostId} onAdd={() => openFreePostForm(null)} loading={freePostsQuery.isLoading} />
+            )}
           </Box>
 
           <Box sx={{ flex: 1, minWidth: 0, overflowY: "auto", p: { xs: 2, md: 4 } }}>
-            {selectedGroup ? (
+            {section === "free" ? (
+              selectedFreePost ? (
+                <FreePostDetail post={selectedFreePost} onEdit={(p) => openFreePostForm(p)} />
+              ) : (
+                <EmptyFreePostsState onAdd={() => openFreePostForm(null)} />
+              )
+            ) : selectedGroup ? (
               <>
                 <Stack direction="row" justifyContent="space-between" alignItems="flex-start" flexWrap="wrap" gap={1.5} sx={{ mb: 2.75 }}>
                   <Stack direction="row" spacing={1.75} alignItems="center">
@@ -245,7 +305,8 @@ export function SurgeonPostsTab() {
             </Stack>
           </Stack>
 
-          {groups.length === 0 ? (
+          <SectionHeader label="Chirurgiens" count={groups.length} expanded={section === "surgeons"} onClick={() => setSection("surgeons")} />
+          {section !== "surgeons" ? null : groups.length === 0 ? (
             <EmptyPostsState onAdd={() => openAddFor(null)} />
           ) : layout === "cards" ? (
             groups.map((g) => (
@@ -308,6 +369,20 @@ export function SurgeonPostsTab() {
               </Box>
             ))
           )}
+
+          <SectionHeader label="Postes libres" count={freePosts.length} expanded={section === "free"} onClick={() => setSection("free")} />
+          {section === "free" && (
+            <Stack direction={{ xs: "column", md: "row" }} spacing={3} alignItems="flex-start">
+              <Box sx={{ width: { xs: "100%", md: 280 }, flex: "none" }}>
+                <FreePostList posts={freePosts} selectedId={selectedFreePostId} onSelect={setSelectedFreePostId} onAdd={() => openFreePostForm(null)} loading={freePostsQuery.isLoading} />
+              </Box>
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                {selectedFreePost
+                  ? <FreePostDetail post={selectedFreePost} onEdit={(p) => openFreePostForm(p)} />
+                  : <EmptyFreePostsState onAdd={() => openFreePostForm(null)} />}
+              </Box>
+            </Stack>
+          )}
         </Stack>
       )}
 
@@ -321,6 +396,15 @@ export function SurgeonPostsTab() {
         instrumentists={instrumentistOptions}
         editingPost={editingPost}
         preselectedSurgeonId={preselectedSurgeonId}
+      />
+
+      <FreePostFormDialog
+        open={freeFormOpen}
+        onClose={() => { setFreeFormOpen(false); setEditingFreePost(null); }}
+        onSubmit={(input) => (editingFreePost ? updateFreeMutation.mutate(input) : createFreeMutation.mutate(input))}
+        submitting={createFreeMutation.isPending || updateFreeMutation.isPending}
+        sites={sitesQuery.data ?? []}
+        editingPost={editingFreePost}
       />
 
       <ExceptionsSheet
@@ -441,4 +525,89 @@ function RowMenu({
 
 function firstName(fullName: string): string {
   return fullName.split(" ")[0] || fullName;
+}
+
+/** D-194 — header of one of the two mutually exclusive accordions (« Chirurgiens » / « Postes libres »). */
+function SectionHeader({ label, count, expanded, onClick }: { label: string; count: number; expanded: boolean; onClick: () => void }) {
+  return (
+    <Box
+      component="button" type="button" onClick={onClick} aria-expanded={expanded}
+      sx={{
+        display: "flex", alignItems: "center", gap: 0.5, border: "none", background: "transparent", p: 0, cursor: "pointer",
+        fontFamily: "inherit", fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase",
+        color: expanded ? planningV2Colors.textTitle : planningV2Colors.textSecondary,
+      }}
+    >
+      <ExpandMoreIcon sx={{ fontSize: 16, transform: expanded ? "none" : "rotate(-90deg)", transition: "transform .15s" }} />
+      {label} · {count}
+    </Box>
+  );
+}
+
+function FreePostList({ posts, selectedId, onSelect, onAdd, loading }: {
+  posts: FreeSchedulePostV2[]; selectedId: number | null; onSelect: (id: number) => void; onAdd: () => void; loading: boolean;
+}) {
+  return (
+    <Stack spacing={0.25}>
+      <Button size="small" startIcon={<AddIcon />} onClick={onAdd} sx={{ justifyContent: "flex-start", textTransform: "none", fontWeight: 600, mb: 0.5 }}>
+        Ajouter un poste libre
+      </Button>
+      {loading && <Box sx={{ display: "flex", justifyContent: "center", py: 2 }}><CircularProgress size={18} /></Box>}
+      {posts.map((p) => {
+        const selected = p.id === selectedId;
+        return (
+          <Box
+            key={p.id} component="button" type="button" onClick={() => onSelect(p.id)} data-testid={`free-post-item-${p.id}`}
+            sx={{
+              display: "flex", alignItems: "center", gap: 1.25, width: "100%", textAlign: "left",
+              border: "none", background: selected ? planningV2Colors.selectedBg : "transparent", opacity: p.status === "ACTIVE" ? 1 : 0.55,
+              borderRadius: planningV2Radii.button, p: 1, cursor: "pointer", fontFamily: "inherit",
+              "&:hover": { background: selected ? planningV2Colors.selectedBg : "#F8FAFC" },
+            }}
+          >
+            <EmptyAvatar size={32} />
+            <Box sx={{ minWidth: 0, flex: 1 }}>
+              <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 600, color: planningV2Colors.textTitle }}>{p.title}</Typography>
+              <Typography noWrap sx={{ fontSize: 11.5, color: planningV2Colors.textSecondary }}>
+                {p.status === "ACTIVE"
+                  ? `${p.counters.available} disponible${p.counters.available > 1 ? "s" : ""} · ${p.counters.reserved} réservée${p.counters.reserved > 1 ? "s" : ""}`
+                  : "Inactif"}
+              </Typography>
+            </Box>
+          </Box>
+        );
+      })}
+      {!loading && posts.length === 0 && (
+        <Typography sx={{ fontSize: 12.5, color: planningV2Colors.textSecondary, textAlign: "center", py: 2 }}>Aucun poste libre</Typography>
+      )}
+    </Stack>
+  );
+}
+
+function EmptyFreePostsState({ onAdd }: { onAdd: () => void }) {
+  return (
+    <Box sx={{ bgcolor: "#fff", border: "1px dashed #DDE2E8", borderRadius: planningV2Radii.cardLg, p: 7, textAlign: "center" }}>
+      <Typography sx={{ fontSize: 15, fontWeight: 700, mb: 1 }}>Aucun poste libre</Typography>
+      <Typography sx={{ fontSize: 13, color: planningV2Colors.textMuted, mb: 2.5 }}>
+        Un poste libre est un créneau récurrent sans chirurgien : ses dates sont proposées dans « Salles disponibles ».
+      </Typography>
+      <Button
+        variant="contained" disableElevation startIcon={<AddIcon />} onClick={onAdd}
+        sx={{ bgcolor: planningV2Colors.brand, textTransform: "none", fontWeight: 600, "&:hover": { bgcolor: planningV2Colors.brandHover } }}
+      >
+        Ajouter un poste libre
+      </Button>
+    </Box>
+  );
+}
+
+function describeImpact(impact: FreePostImpactV2): string {
+  const parts = [
+    impact.created ? `${impact.created} date(s) ajoutée(s)` : null,
+    impact.withdrawn ? `${impact.withdrawn} retirée(s)` : null,
+    impact.restored ? `${impact.restored} remise(s) à disposition` : null,
+    impact.retimed ? `${impact.retimed} aux nouveaux horaires` : null,
+    impact.reservedKept.length ? `${impact.reservedKept.length} réservation(s) conservée(s)` : null,
+  ].filter(Boolean);
+  return parts.length ? ` · ${parts.join(" · ")}` : "";
 }
