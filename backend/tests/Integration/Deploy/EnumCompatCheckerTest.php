@@ -92,6 +92,32 @@ final class EnumCompatCheckerTest extends KernelTestCase
         self::assertSame($before, $this->fingerprint());
     }
 
+    /**
+     * D-194 — remote.sh migrates AFTER activation: the target maps an enum column whose additive
+     * migration has not run yet. Absent from the database, it holds no value: compatible, listed
+     * apart; the check never turns this into « impossible » (which would refuse the activation).
+     */
+    public function test_a_mapped_enum_column_not_yet_migrated_is_reported_absent_not_an_error(): void
+    {
+        $this->db->executeStatement('CREATE TABLE d194_enum_probe (id INT AUTO_INCREMENT NOT NULL, PRIMARY KEY(id))');
+        try {
+            $meta = $this->em->getClassMetadata(\App\Entity\AuditEvent::class);
+            $table = $meta->getTableName();
+            $meta->setPrimaryTable(['name' => 'd194_enum_probe']);
+            try {
+                $absent = [];
+                $problems = surgicalhub_enum_incompatibilities($this->em, $checked, $absent);
+            } finally {
+                $meta->setPrimaryTable(['name' => $table]);
+            }
+            self::assertSame([], array_values(array_filter($problems, fn (array $p) => $p['table'] === 'd194_enum_probe')));
+            self::assertContains('d194_enum_probe.event_type', $absent);
+            self::assertFalse($this->db->isTransactionActive());
+        } finally {
+            $this->db->executeStatement('DROP TABLE d194_enum_probe');
+        }
+    }
+
     public function test_cli_reports_an_error_code_when_the_check_cannot_run(): void
     {
         [$code, $out] = $this->runScript(['DATABASE_URL' => 'mysql://nobody:wrong@127.0.0.1:1/none?serverVersion=8.0.32']);
