@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Box, Button, Chip, Stack, Typography } from "@mui/material";
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import CalendarViewWeekIcon from "@mui/icons-material/CalendarViewWeek";
 
@@ -24,7 +24,12 @@ import { HelpButton } from "../../../features/help/HelpButton";
  * PlanningVersionDetailPage, SpecialtiesPage) were removed entirely, see D-048 errata.
  */
 export default function PlanningV2Page() {
-  const [tab, setTab] = React.useState<PlanningV2TabKey>("posts");
+  // D-194 — `?tab=rooms` (notification « Demande d'annulation d'une salle ») opens the tab directly.
+  const [searchParams] = useSearchParams();
+  const initialTab = searchParams.get("tab");
+  const [tab, setTab] = React.useState<PlanningV2TabKey>(
+    initialTab === "rooms" || initialTab === "generate" || initialTab === "alerts" || initialTab === "settings" ? initialTab : "posts",
+  );
 
   // Light badge count — open alerts only, just to draw attention to the tab. Failure
   // to load is silent here (the Alertes tab itself shows the real error state).

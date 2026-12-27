@@ -4,12 +4,21 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { AvailableRoomsTab } from "./AvailableRoomsTab";
+import { ToastProvider } from "../../../ui/toast/ToastProvider";
 import type { ReleasedRoomSlotV2 } from "../api/planningV2.types";
 
 const getRoomsMock = vi.fn();
+const getRequestsMock = vi.fn();
+const acceptMock = vi.fn();
+const refuseMock = vi.fn();
+const cancelReservationMock = vi.fn();
 vi.mock("../api/planningV2.api", () => ({
   getAvailableRoomsForManager: (...args: unknown[]) => getRoomsMock(...args),
   getAbsenceCommunicationSettings: () => Promise.resolve({ items: [] }),
+  getRoomCancellationRequests: (...args: unknown[]) => getRequestsMock(...args),
+  acceptRoomCancellation: (...args: unknown[]) => acceptMock(...args),
+  refuseRoomCancellation: (...args: unknown[]) => refuseMock(...args),
+  cancelRoomReservation: (...args: unknown[]) => cancelReservationMock(...args),
 }));
 vi.mock("../../manager-surgeons/api/surgeons.api", () => ({
   getSurgeons: () => Promise.resolve({ items: [] }),
@@ -57,13 +66,20 @@ function renderTab() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <AvailableRoomsTab />
+      <ToastProvider>
+        <AvailableRoomsTab />
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }
 
 beforeEach(() => {
   getRoomsMock.mockReset();
+  getRequestsMock.mockReset();
+  getRequestsMock.mockResolvedValue({ items: [] });
+  acceptMock.mockReset();
+  refuseMock.mockReset();
+  cancelReservationMock.mockReset();
   historyMock.mockReset();
   liftMock.mockReset();
 });
@@ -133,5 +149,93 @@ describe("AvailableRoomsTab — D-194 origine", () => {
     expect(await screen.findByText("Poste libre — Mercredi – Delta")).toBeInTheDocument();
     expect(screen.getByText("Libérée par Dr Alain Martin")).toBeInTheDocument();
     expect(screen.getByText("Origine")).toBeInTheDocument();
+  });
+});
+
+describe("AvailableRoomsTab — D-194 Batch 03 (D-2 réservation ferme)", () => {
+  const freePostClaimed = (overrides: Partial<ReleasedRoomSlotV2> = {}) => slot({
+    id: 30, surgeon: null, source: "FREE_POST", freePost: { id: 7, title: "Mercredi – Delta" }, operational: undefined,
+    takeoverMission: { id: 1400, status: "OPEN", instrumentist: { id: 18, name: "Marie Dupont" } },
+    allowedActions: { takeOver: false, release: false, requestCancellation: false, cancelReservation: true },
+    ...overrides,
+  });
+
+  function request(overrides = {}) {
+    return {
+      id: 5, status: "PENDING", reason: "Congrès", requestedBy: { id: 15, name: "Dr Bruno Lambert" }, createdAt: "2026-10-30T09:00:00+00:00",
+      decidedBy: null, decidedAt: null, decisionComment: null, reopenRoom: null,
+      room: { id: 30, status: "CLAIMED", occurrenceDate: "2026-11-04", startTime: "08:00", endTime: "13:00", site: { id: 1, name: "CHIREC - Hôpital Delta" }, freePost: { id: 7, title: "Mercredi – Delta" } },
+      mission: { id: 1400, status: "OPEN", instrumentist: { id: 18, name: "Marie Dupont" } },
+      allowedActions: { decide: true },
+      ...overrides,
+    };
+  }
+
+  it("affiche « Réservée par » et propose l'annulation manager seulement si le serveur la permet", async () => {
+    getRoomsMock.mockResolvedValue({ items: [freePostClaimed(), freePostClaimed({ id: 31, allowedActions: { takeOver: false, release: false, cancelReservation: false } })], page: 1, limit: 25, total: 2 });
+    renderTab();
+
+    expect(await screen.findAllByText(/Réservée par Dr Bruno Lambert/)).toHaveLength(2);
+    expect(screen.getByTestId("cancel-reservation-30")).toBeInTheDocument();
+    expect(screen.queryByTestId("cancel-reservation-31")).not.toBeInTheDocument();
+  });
+
+  it("annulation directe : motif et sort de la salle obligatoires", async () => {
+    getRoomsMock.mockResolvedValue({ items: [freePostClaimed()], page: 1, limit: 25, total: 1 });
+    cancelReservationMock.mockResolvedValue(freePostClaimed({ status: "WITHDRAWN" }));
+    const user = userEvent.setup();
+    renderTab();
+
+    await user.click(await screen.findByTestId("cancel-reservation-30"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Marie Dupont en sera informé/)).toBeInTheDocument();
+    const confirm = within(dialog).getByRole("button", { name: "Annuler la réservation" });
+    expect(confirm).toBeDisabled();
+    await user.type(within(dialog).getByLabelText(/Motif/), "Salle fermée");
+    expect(confirm).toBeDisabled();
+    await user.click(within(dialog).getByLabelText(/Retirer cette date/));
+    expect(confirm).toBeEnabled();
+    await user.click(confirm);
+    await waitFor(() => expect(cancelReservationMock).toHaveBeenCalledWith(30, "Salle fermée", false));
+  });
+
+  it("liste les demandes en attente ; accepter exige le choix du sort de la salle ; refuser garde la réservation", async () => {
+    getRoomsMock.mockResolvedValue({ items: [freePostClaimed({ cancellationRequest: request() as never })], page: 1, limit: 25, total: 1 });
+    getRequestsMock.mockResolvedValue({ items: [request()] });
+    acceptMock.mockResolvedValue(request({ status: "ACCEPTED" }));
+    refuseMock.mockResolvedValue(request({ status: "REFUSED" }));
+    const user = userEvent.setup();
+    renderTab();
+
+    const panel = await screen.findByTestId("room-cancellation-requests");
+    expect(within(panel).getByText(/Motif : Congrès/)).toBeInTheDocument();
+    expect(screen.getByText("Annulation demandée — en attente de décision")).toBeInTheDocument();
+    expect(getRequestsMock).toHaveBeenCalledWith("PENDING");
+
+    await user.click(within(panel).getByRole("button", { name: "Accepter" }));
+    let dialog = await screen.findByRole("dialog");
+    const acceptBtn = within(dialog).getByRole("button", { name: "Accepter et annuler" });
+    expect(acceptBtn).toBeDisabled();
+    await user.click(within(dialog).getByLabelText(/Remettre la salle à disposition/));
+    await user.click(acceptBtn);
+    await waitFor(() => expect(acceptMock).toHaveBeenCalledWith(5, true, ""));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    await user.click(within(await screen.findByTestId("room-cancellation-requests")).getByRole("button", { name: "Refuser" }));
+    dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Commentaire/), "Maintenu");
+    await user.click(within(dialog).getByRole("button", { name: "Refuser la demande" }));
+    await waitFor(() => expect(refuseMock).toHaveBeenCalledWith(5, "Maintenu"));
+  });
+
+  it("filtre par origine côté serveur", async () => {
+    getRoomsMock.mockResolvedValue({ items: [], page: 1, limit: 25, total: 0 });
+    const user = userEvent.setup();
+    renderTab();
+
+    await screen.findByText(/Aucune salle disponible/);
+    await user.click(screen.getByRole("combobox", { name: "Origine" }));
+    await user.click(await screen.findByRole("option", { name: "Postes libres" }));
+    await waitFor(() => expect(getRoomsMock).toHaveBeenLastCalledWith(expect.objectContaining({ source: "FREE_POST" })));
   });
 });

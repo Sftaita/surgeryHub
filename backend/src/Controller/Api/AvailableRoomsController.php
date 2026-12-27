@@ -11,6 +11,8 @@ use App\Enum\ShiftPeriod;
 use App\Repository\ReleasedOperatingRoomSlotRepository;
 use App\Security\Voter\PlanningVoter;
 use App\Security\Voter\ReleasedRoomSlotVoter;
+use App\Entity\RoomReservationCancellationRequest;
+use App\Service\FreePostReservationService;
 use App\Service\ReleasedRoomSlotHistoryService;
 use App\Service\ReleasedRoomSlotTakeoverService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -39,7 +41,52 @@ class AvailableRoomsController extends AbstractController
         private readonly ReleasedOperatingRoomSlotRepository $slots,
         private readonly ReleasedRoomSlotTakeoverService $takeovers,
         private readonly ReleasedRoomSlotHistoryService $history,
+        private readonly FreePostReservationService $reservations,
     ) {
+    }
+
+    /**
+     * D-194 (Batch 03, D-2) — the surgeon who reserved a free-post date asks a manager to cancel it
+     * (`reason` required). Nothing changes until a manager decides. RBAC:
+     * ReleasedRoomSlotVoter::REQUEST_CANCELLATION. 409 FREE_POST_CANCELLATION_PENDING when one
+     * already waits, FREE_POST_MISSION_STARTED when the mission started.
+     */
+    #[Route('/api/available-rooms/{id}/cancellation-request', name: 'api_available_rooms_cancellation_request', methods: ['POST'], requirements: ['id' => '\d+'])]
+    public function requestCancellation(int $id, Request $request, #[CurrentUser] User $currentUser): JsonResponse
+    {
+        $slot = $this->slots->find($id) ?? throw $this->createNotFoundException('Créneau introuvable.');
+        $this->denyAccessUnlessGranted(ReleasedRoomSlotVoter::REQUEST_CANCELLATION, $slot);
+        $body = $this->jsonBody($request);
+        $this->reservations->requestCancellation($slot, $currentUser, is_string($body['reason'] ?? null) ? $body['reason'] : '');
+
+        return $this->json($this->toPayload($slot), 201);
+    }
+
+    /**
+     * D-194 (Batch 03, D-2) — a manager cancels a free-post reservation directly (`reason` required,
+     * `reopenRoom`: the room offered again, or withdrawn). A pending request is accepted with it.
+     * RBAC: ReleasedRoomSlotVoter::CANCEL_RESERVATION.
+     */
+    #[Route('/api/available-rooms/{id}/cancel-reservation', name: 'api_available_rooms_cancel_reservation', methods: ['POST'], requirements: ['id' => '\d+'])]
+    public function cancelReservation(int $id, Request $request, #[CurrentUser] User $currentUser): JsonResponse
+    {
+        $slot = $this->slots->find($id) ?? throw $this->createNotFoundException('Créneau introuvable.');
+        $this->denyAccessUnlessGranted(ReleasedRoomSlotVoter::CANCEL_RESERVATION, $slot);
+        $body = $this->jsonBody($request);
+        if (!is_bool($body['reopenRoom'] ?? null)) {
+            return $this->json(['error' => ['code' => 'VALIDATION_FAILED', 'message' => 'Indiquez si la salle est remise à disposition (reopenRoom).']], 422);
+        }
+        $this->reservations->cancelByManager($slot, $currentUser, is_string($body['reason'] ?? null) ? $body['reason'] : '', $body['reopenRoom']);
+
+        return $this->json($this->toPayload($slot));
+    }
+
+    /** @return array<string, mixed> */
+    private function jsonBody(Request $request): array
+    {
+        $body = json_decode($request->getContent() ?: '{}', true);
+
+        return is_array($body) ? $body : [];
     }
 
     /**
@@ -327,8 +374,33 @@ class AvailableRoomsController extends AbstractController
             // D-177 — priority pending (recipient, deadline, mission starting before it) /
             // pool open / instrumentist confirmed… decided server-side only.
             'operational' => ReleasedRoomSlotHistoryService::operationalState($s),
+            // D-194 (Batch 03, D-2) — the current reservation's latest cancellation request.
+            'cancellationRequest' => self::cancellationRequestPayload($latest = $this->reservations->latestRequest($s)),
             // Le backend tranche : le frontend n'affiche un CTA que si l'action est ici à true.
-            'allowedActions' => $this->takeovers->allowedActions($s),
+            'allowedActions' => $this->takeovers->allowedActions($s) + $this->reservations->allowedActions($s, $latest),
+        ];
+    }
+
+    /** @return array<string, mixed>|null */
+    public static function cancellationRequestPayload(?RoomReservationCancellationRequest $r): ?array
+    {
+        if ($r === null) {
+            return null;
+        }
+
+        return [
+            'id' => $r->getId(),
+            'status' => $r->getStatus()->value,
+            'reason' => $r->getReason(),
+            'requestedBy' => ['id' => $r->getRequestedBy()->getId(), 'name' => $r->getRequestedBy()->getDrName()],
+            'createdAt' => $r->getCreatedAt()->format(\DateTimeInterface::ATOM),
+            'decidedBy' => $r->getDecidedBy() !== null ? [
+                'id' => $r->getDecidedBy()->getId(),
+                'name' => trim(($r->getDecidedBy()->getFirstname() ?? '') . ' ' . ($r->getDecidedBy()->getLastname() ?? '')) ?: $r->getDecidedBy()->getEmail(),
+            ] : null,
+            'decidedAt' => $r->getDecidedAt()?->format(\DateTimeInterface::ATOM),
+            'decisionComment' => $r->getDecisionComment(),
+            'reopenRoom' => $r->getReopenRoom(),
         ];
     }
 

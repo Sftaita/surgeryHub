@@ -131,6 +131,10 @@ class DefaultNotificationPreferenceResolver implements NotificationPreferenceRes
         // manager decision: same urgency as MISSION_OFFER_DECLINED (D-125).
         NotificationType::ASSIGNMENT_REFUSED_BY_SURGEON,
         NotificationType::ASSIGNMENT_REVIEW_REQUESTED,
+        // D-194 (D-2) — a firm reservation: the request awaits a manager decision, and the surgeon
+        // must know whether his room is still his.
+        NotificationType::ROOM_CANCELLATION_REQUESTED,
+        NotificationType::ROOM_CANCELLATION_DECIDED,
         // D-177 — exclusive 48 h priority on a taken-over room: the deadline runs from the
         // offer's creation, so it must not go unnoticed for want of opening the app.
         NotificationType::ROOM_TAKEOVER_MISSION_OFFER,

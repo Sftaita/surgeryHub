@@ -36,6 +36,8 @@ export const NOTIFICATION_TYPE_LABELS: Record<string, string> = {
   MISSION_REASSIGNMENT_NOTICE: "Changement d'instrumentiste sur une mission",
   // D-161 — rubrique dédiée (RoomAvailabilityNotificationsCard), hors liste générique.
   ROOM_SLOT_AVAILABLE: "Salles opératoires disponibles",
+  ROOM_CANCELLATION_REQUESTED: "Demande d'annulation d'une salle réservée",
+  ROOM_CANCELLATION_DECIDED: "Décision sur votre demande d'annulation de salle",
   // H4 (D-130) — absences avant publication (créneau habituel / planning en préparation).
   ABSENCE_OCCURRENCE_CANCELLED: "Absence du chirurgien sur un créneau prévu ou habituel",
   ABSENCE_OCCURRENCE_UNCOVERED: "Absence de votre instrumentiste sur un créneau prévu ou habituel",

@@ -169,6 +169,8 @@ final class MissionLifecycleChangedMessageHandler
             MissionChangeType::ENCODING_REOPENED => $this->handleEncodingCorrectionRequested($message),
             MissionChangeType::ENCODING_TAKEN_OVER => $this->handleEncodingTakenOver($message),
             MissionChangeType::ASSIGNMENT_REVIEW_REQUESTED => $this->handleAssignmentReviewRequested($message),
+            MissionChangeType::ROOM_CANCELLATION_REQUESTED => $this->handleRoomCancellationRequested($message),
+            MissionChangeType::ROOM_CANCELLATION_DECIDED => $this->handleRoomCancellationDecided($message),
             default => $this->logger->info('MissionLifecycleChanged: unhandled changeType — forward-compatible skip', [
                 'changeType' => $message->changeType->value,
                 'missionId'  => $message->missionId,
@@ -972,6 +974,53 @@ final class MissionLifecycleChangedMessageHandler
             $this->notify($manager, NotificationType::ASSIGNMENT_REVIEW_REQUESTED, MissionLifecycleNotificationFactory::ROLE_MANAGER,
                 $mission, $payload, $facts, $message, 'ASSIGNMENT_REVIEW_REQUESTED');
         }
+    }
+
+    // ── ROOM_CANCELLATION_* → firm free-post reservation (D-194, D-2) ──────────
+
+    /** The surgeon asks to cancel his reservation: the operational managers decide. */
+    private function handleRoomCancellationRequested(MissionLifecycleChangedMessage $message): void
+    {
+        $mission = $this->loadMission($message->missionId, 'ROOM_CANCELLATION_REQUESTED');
+        if ($mission === null) {
+            return;
+        }
+        $payload = $this->dispatchPayload($mission, $message) + self::roomCancellationFacts($message);
+
+        foreach ($this->userRepository->findOperationalManagers() as $manager) {
+            $this->notify($manager, NotificationType::ROOM_CANCELLATION_REQUESTED, MissionLifecycleNotificationFactory::ROLE_MANAGER,
+                $mission, $payload, self::roomCancellationFacts($message), $message, 'ROOM_CANCELLATION_REQUESTED');
+        }
+    }
+
+    /** A manager decided on the surgeon's request: the requesting surgeon is told (accepted / refused). */
+    private function handleRoomCancellationDecided(MissionLifecycleChangedMessage $message): void
+    {
+        $mission = $this->loadMission($message->missionId, 'ROOM_CANCELLATION_DECIDED');
+        $requesterId = $message->payload['requestedById'] ?? null;
+        $requester = $requesterId !== null ? $this->em->find(User::class, (int) $requesterId) : null;
+        if ($mission === null || !$requester instanceof User) {
+            return;
+        }
+        $payload = $this->dispatchPayload($mission, $message) + self::roomCancellationFacts($message);
+
+        $this->notify($requester, NotificationType::ROOM_CANCELLATION_DECIDED, MissionLifecycleNotificationFactory::ROLE_SURGEON,
+            $mission, $payload, self::roomCancellationFacts($message), $message, 'ROOM_CANCELLATION_DECIDED');
+    }
+
+    /** @return array<string, mixed> */
+    private static function roomCancellationFacts(MissionLifecycleChangedMessage $message): array
+    {
+        return [
+            'requestId'       => $message->payload['requestId'] ?? null,
+            'roomSlotId'      => $message->payload['roomSlotId'] ?? null,
+            'freePostTitle'   => $message->payload['freePostTitle'] ?? null,
+            'requestReason'   => $message->payload['requestReason'] ?? null,
+            'requestedByName' => $message->payload['requestedByName'] ?? null,
+            'decision'        => $message->payload['decision'] ?? null,
+            'decisionComment' => $message->payload['decisionComment'] ?? null,
+            'reopenRoom'      => $message->payload['reopenRoom'] ?? null,
+        ];
     }
 
     /** @return array<string,mixed> operational mission facts only — no patient data */

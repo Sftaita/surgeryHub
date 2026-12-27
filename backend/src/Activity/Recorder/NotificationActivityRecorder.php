@@ -42,6 +42,8 @@ class NotificationActivityRecorder
         // D-151 — managers only (the instrumentist's own notification stays PLANNING_MISSION_RELEASED).
         'ASSIGNMENT_REFUSED_BY_SURGEON' => "Refus d'affectation par le chirurgien",
         'ASSIGNMENT_REVIEW_REQUESTED'   => 'Intervention demandée sur une affectation',
+        'ROOM_CANCELLATION_REQUESTED'   => "Demande d'annulation d'une salle",
+        'ROOM_CANCELLATION_DECIDED'     => "Décision sur une demande d'annulation de salle",
         'ABSENCE_MISSION_CANCELLED'   => 'Mission annulée (absence)',
         'PLANNING_CHANGE_SUMMARY'     => 'Modification de votre planning',
         // H4 / H5a — every type the dispatcher now carries reads as words in the timeline.

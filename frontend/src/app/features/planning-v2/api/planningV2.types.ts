@@ -733,8 +733,14 @@ export interface ReleasedRoomSlotV2 {
   claimedAt: string | null;
   claimedByMe: boolean;
   takeoverMission: ReleasedRoomTakeoverMission | null;
-  /** D-124 — seule source des CTA : jamais déduit côté client. */
-  allowedActions: { takeOver: boolean; release: boolean };
+  /**
+   * D-124 — seule source des CTA : jamais déduit côté client. D-194 (Batch 03, D-2) — date de poste
+   * libre : `requestCancellation` (le chirurgien qui a réservé), `cancelReservation` (manager) ;
+   * `release` n'y est jamais vrai (réservation ferme).
+   */
+  allowedActions: { takeOver: boolean; release: boolean; requestCancellation?: boolean; cancelReservation?: boolean };
+  /** D-194 (D-2) — dernière demande d'annulation de la réservation en cours (null sinon). */
+  cancellationRequest?: RoomCancellationRequestV2 | null;
   /** D-177 — état opérationnel décidé par le backend (vue manager). */
   operational?: RoomOperationalState;
   /** D-194 — origine de la salle : libérée par un chirurgien, ou date d'un poste libre. */
@@ -745,6 +751,37 @@ export interface ReleasedRoomSlotV2 {
 
 /** D-124 — AVAILABLE ⇄ CLAIMED ; D-194 — WITHDRAWN : date d'un poste libre retirée par le manager. */
 export type ReleasedRoomSlotStatus = "AVAILABLE" | "CLAIMED" | "WITHDRAWN";
+
+/** D-194 (Batch 03, D-2) — demande d'annulation d'une réservation ferme de poste libre. */
+export type RoomCancellationRequestStatus = "PENDING" | "ACCEPTED" | "REFUSED";
+
+export interface RoomCancellationRequestV2 {
+  id: number;
+  status: RoomCancellationRequestStatus;
+  reason: string;
+  requestedBy: { id: number; name: string };
+  createdAt: string;
+  decidedBy: { id: number; name: string } | null;
+  decidedAt: string | null;
+  decisionComment: string | null;
+  /** Acceptée : salle remise à disposition (true) ou retirée (false). */
+  reopenRoom: boolean | null;
+}
+
+/** Vue manager d'une demande : la salle, la mission et l'action permise par le serveur. */
+export interface RoomCancellationRequestItemV2 extends RoomCancellationRequestV2 {
+  room: {
+    id: number;
+    status: ReleasedRoomSlotStatus;
+    occurrenceDate: string;
+    startTime: string | null;
+    endTime: string | null;
+    site: { id: number; name: string } | null;
+    freePost: { id: number; title: string } | null;
+  };
+  mission: { id: number; status: string; instrumentist: { id: number; name: string } | null } | null;
+  allowedActions: { decide: boolean };
+}
 
 /** D-194 — d'où vient une salle disponible. */
 export type ReleasedRoomSlotSource = "ABSENCE_RELEASE" | "FREE_POST";

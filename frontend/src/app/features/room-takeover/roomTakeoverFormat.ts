@@ -68,7 +68,26 @@ export function describeHistoryEvent(e: RoomHistoryEvent): { title: string; deta
         detail: d.roomSlotDecision?.justification ? `Aucune salle libérée retenue : ${d.roomSlotDecision.justification}` : (d.reviewComment ?? null),
       };
     case "ROOM_SLOT_TAKEN_OVER":
+      if (d.source === "FREE_POST") {
+        return { title: `Salle réservée par ${d.takenByName ?? "—"}`, detail: d.freePostTitle ? `Poste libre « ${d.freePostTitle} »` : null };
+      }
       return { title: `Salle reprise par ${d.takenByName ?? "—"}`, detail: d.initialInstrumentistName ? `Instrumentiste habituelle : ${d.initialInstrumentistName}` : "Aucune instrumentiste habituelle identifiée" };
+    // D-194 (Batch 03, D-2) — firm reservation of a free post's date.
+    case "ROOM_SLOT_CANCELLATION_REQUESTED":
+      return { title: `Annulation demandée par ${d.requestedByName ?? "—"}`, detail: d.requestReason ? `Motif : ${d.requestReason}` : null };
+    case "ROOM_SLOT_CANCELLATION_REFUSED":
+      return { title: `Demande d'annulation refusée par ${d.actorName ?? "—"}`, detail: d.decisionComment ?? null };
+    case "ROOM_SLOT_RESERVATION_CANCELLED":
+      return {
+        title: `Réservation annulée par ${d.actorName ?? "—"}`,
+        detail: [d.reason ? `Motif : ${d.reason}` : null, d.reopenRoom ? "salle remise à disposition" : "date retirée"].filter(Boolean).join(" · "),
+      };
+    case "ROOM_SLOT_WITHDRAWN":
+      return { title: "Date retirée", detail: d.actorName ? `par ${d.actorName}` : null };
+    case "ROOM_SLOT_RESTORED":
+      return { title: "Date rétablie", detail: d.actorName ? `par ${d.actorName}` : null };
+    case "ROOM_SLOT_RESCHEDULED":
+      return { title: "Horaire ponctuel modifié", detail: d.fromStartTime ? `${d.fromStartTime}–${d.fromEndTime} → ${d.startTime}–${d.endTime}` : null };
     case "ROOM_SLOT_TAKEOVER_REGULARIZED":
       return { title: "Reprise régularisée administrativement", detail: d.surgeonMissionRequestId ? `Demande #${d.surgeonMissionRequestId}` : null };
     case "ROOM_SLOT_TAKEOVER_REGULARIZATION_REVERTED":

@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  Alert,
   Box,
   Button,
   Dialog,
@@ -8,12 +9,13 @@ import {
   DialogContent,
   DialogTitle,
   Stack,
+  TextField,
   Typography,
 } from "@mui/material";
 import MeetingRoomOutlinedIcon from "@mui/icons-material/MeetingRoomOutlined";
 import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
 
-import { releaseReleasedRoom, takeOverReleasedRoom } from "../planning-v2/api/planningV2.api";
+import { releaseReleasedRoom, requestRoomCancellation, takeOverReleasedRoom } from "../planning-v2/api/planningV2.api";
 import type { ReleasedRoomSlotV2 } from "../planning-v2/api/planningV2.types";
 import { DateTile } from "../../ui/mobile/DateTile";
 import { StatusPill } from "../../ui/mobile/StatusPill";
@@ -42,6 +44,10 @@ function formatLongDate(ymd: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+/** D-194 (D-2) — texte imposé, affiché avant toute réservation d'une date de poste libre. */
+export const FIRM_RESERVATION_WARNING =
+  "La réservation de cette salle constitue un engagement ferme. Toute annulation ultérieure devra être soumise à l'approbation d'un manager.";
+
 function timeLabelOf(slot: ReleasedRoomSlotV2): string {
   return slot.startTime && slot.endTime ? `${slot.startTime}–${slot.endTime}` : (AVAILABLE_ROOM_PERIOD_LABELS[slot.period] ?? slot.period);
 }
@@ -57,7 +63,9 @@ function timeLabelOf(slot: ReleasedRoomSlotV2): string {
 export function ReleasedRoomCard({ slot }: { slot: ReleasedRoomSlotV2 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [confirm, setConfirm] = React.useState<"takeOver" | "release" | null>(null);
+  const [confirm, setConfirm] = React.useState<"takeOver" | "release" | "cancellation" | null>(null);
+  const [reason, setReason] = React.useState("");
+  const isFreePost = slot.source === "FREE_POST";
 
   const refreshServerState = React.useCallback(() => {
     void invalidateOperationalPlanning(queryClient);
@@ -66,7 +74,7 @@ export function ReleasedRoomCard({ slot }: { slot: ReleasedRoomSlotV2 }) {
   const takeOver = useMutation({
     mutationFn: () => takeOverReleasedRoom(slot.id),
     onSuccess: () => {
-      toast.success("Salle reprise — la mission instrumentiste est créée.");
+      toast.success(isFreePost ? "Salle réservée — la mission instrumentiste est créée." : "Salle reprise — la mission instrumentiste est créée.");
     },
     onError: (err) => {
       const e = apiErrorOf(err);
@@ -96,10 +104,28 @@ export function ReleasedRoomCard({ slot }: { slot: ReleasedRoomSlotV2 }) {
     },
   });
 
+  // D-194 (D-2) — the surgeon only ASKS; a manager decides. Nothing changes until then.
+  const cancellation = useMutation({
+    mutationFn: () => requestRoomCancellation(slot.id, reason.trim()),
+    onSuccess: () => {
+      toast.success("Demande d'annulation envoyée — un manager va la traiter. Votre réservation reste ferme d'ici là.");
+      setReason("");
+    },
+    onError: (err) => {
+      toast.error(apiErrorOf(err).message ?? "Impossible d'envoyer la demande d'annulation.");
+    },
+    onSettled: () => {
+      setConfirm(null);
+      refreshServerState();
+    },
+  });
+
   const start = parseYmdToLocalDate(slot.occurrenceDate.slice(0, 10));
   const isClaimed = slot.status === "CLAIMED";
   const mission = slot.takeoverMission;
-  const busy = takeOver.isPending || release.isPending;
+  const busy = takeOver.isPending || release.isPending || cancellation.isPending;
+  const pendingRequest = slot.cancellationRequest?.status === "PENDING" ? slot.cancellationRequest : null;
+  const refusedRequest = slot.cancellationRequest?.status === "REFUSED" ? slot.cancellationRequest : null;
 
   return (
     <Box
@@ -121,13 +147,13 @@ export function ReleasedRoomCard({ slot }: { slot: ReleasedRoomSlotV2 }) {
           <Typography sx={{ fontSize: 15, fontWeight: 700 }} noWrap>
             {slot.site?.name ?? "—"} — {timeLabelOf(slot)}
           </Typography>
-          <Typography sx={{ mt: "3px", fontSize: 13, color: "text.secondary" }} noWrap>
-            {slot.surgeon?.name ?? "—"} absent
-            {isClaimed && !slot.claimedByMe && slot.claimedBy ? ` → Salle reprise par ${slot.claimedBy.name}` : ""}
+          <Typography sx={{ mt: "3px", fontSize: 13, color: "text.secondary" }} noWrap title={isFreePost ? slot.freePost?.title : undefined}>
+            {isFreePost ? `Poste libre — ${slot.freePost?.title ?? "—"}` : `${slot.surgeon?.name ?? "—"} absent`}
+            {isClaimed && !slot.claimedByMe && slot.claimedBy ? ` → ${isFreePost ? "Réservée" : "Salle reprise"} par ${slot.claimedBy.name}` : ""}
           </Typography>
         </Box>
         {isClaimed
-          ? <StatusPill variant="confirmee" label="Salle reprise" />
+          ? <StatusPill variant="confirmee" label={isFreePost ? "Réservée" : "Salle reprise"} />
           : <StatusPill variant="aVenir" label="Disponible" />}
       </Box>
 
@@ -135,8 +161,21 @@ export function ReleasedRoomCard({ slot }: { slot: ReleasedRoomSlotV2 }) {
         <Stack spacing={0.75} data-testid={`released-room-mine-${slot.id}`}>
           <Stack direction="row" spacing={0.75} alignItems="center">
             <CheckCircleOutlineIcon sx={{ fontSize: 18, color: "#2C7D5F" }} />
-            <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>Vous avez repris cette salle</Typography>
+            <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>{isFreePost ? "Vous avez réservé cette salle" : "Vous avez repris cette salle"}</Typography>
           </Stack>
+          {pendingRequest && (
+            <Stack direction="row" spacing={1} alignItems="center" data-testid={`released-room-cancellation-pending-${slot.id}`}>
+              <StatusPill variant="enAttente" label="Annulation demandée" />
+              <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
+                En attente de la décision d'un manager. Votre réservation reste ferme d'ici là.
+              </Typography>
+            </Stack>
+          )}
+          {refusedRequest && (
+            <Typography sx={{ fontSize: 13, color: "text.secondary" }} data-testid={`released-room-cancellation-refused-${slot.id}`}>
+              Votre demande d'annulation a été refusée{refusedRequest.decisionComment ? ` : ${refusedRequest.decisionComment}` : ""}.
+            </Typography>
+          )}
           {mission && (
             <Stack direction="row" spacing={1} alignItems="center">
               <Typography sx={{ fontSize: 13, color: "text.secondary" }}>Mission instrumentiste :</Typography>
@@ -150,8 +189,13 @@ export function ReleasedRoomCard({ slot }: { slot: ReleasedRoomSlotV2 }) {
         </Stack>
       )}
 
-      {(slot.allowedActions.takeOver || slot.allowedActions.release) && (
+      {(slot.allowedActions.takeOver || slot.allowedActions.release || slot.allowedActions.requestCancellation) && (
         <Stack direction="row" justifyContent="flex-end" spacing={1}>
+          {slot.allowedActions.requestCancellation && (
+            <Button size="small" variant="outlined" color="inherit" disabled={busy} onClick={() => setConfirm("cancellation")}>
+              Demander l'annulation
+            </Button>
+          )}
           {slot.allowedActions.release && (
             <Button size="small" variant="outlined" color="inherit" disabled={busy} onClick={() => setConfirm("release")}>
               Libérer la salle
@@ -159,13 +203,62 @@ export function ReleasedRoomCard({ slot }: { slot: ReleasedRoomSlotV2 }) {
           )}
           {slot.allowedActions.takeOver && (
             <Button size="small" variant="contained" disabled={busy} onClick={() => setConfirm("takeOver")}>
-              Reprendre cette salle
+              {isFreePost ? "Réserver cette salle" : "Reprendre cette salle"}
             </Button>
           )}
         </Stack>
       )}
 
-      <Dialog open={confirm === "takeOver"} onClose={() => !busy && setConfirm(null)} maxWidth="xs" fullWidth>
+      <Dialog open={confirm === "takeOver" && isFreePost} onClose={() => !busy && setConfirm(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>Réserver cette salle ?</DialogTitle>
+        <DialogContent>
+          <Stack spacing={0.5} sx={{ mb: 2 }}>
+            <Typography fontWeight={700} sx={{ wordBreak: "break-word" }}>{slot.freePost?.title ?? "Poste libre"}</Typography>
+            <Typography>{slot.site?.name ?? "—"}</Typography>
+            <Typography>{formatLongDate(slot.occurrenceDate)}</Typography>
+            <Typography>{timeLabelOf(slot)}</Typography>
+          </Stack>
+          <Typography sx={{ fontSize: 14 }}>
+            En confirmant, cette salle vous sera réservée et une mission instrumentiste sera créée et proposée aux
+            instrumentistes éligibles du site.
+          </Typography>
+          <Alert severity="warning" sx={{ mt: 2 }} data-testid="firm-reservation-warning">{FIRM_RESERVATION_WARNING}</Alert>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirm(null)} disabled={busy}>Annuler</Button>
+          <Button variant="contained" onClick={() => takeOver.mutate()} disabled={busy}>Confirmer la réservation</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={confirm === "cancellation"} onClose={() => !busy && setConfirm(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>Demander l'annulation ?</DialogTitle>
+        <DialogContent>
+          <Typography sx={{ fontSize: 14 }}>
+            {slot.site?.name ?? "—"} · {formatLongDate(slot.occurrenceDate)} · {timeLabelOf(slot)}
+          </Typography>
+          <Typography sx={{ fontSize: 14, mt: 1.5 }}>
+            Votre réservation est un engagement ferme : un manager décidera de l'annuler ou non. D'ici là, la salle
+            reste réservée et la mission instrumentiste reste active.
+          </Typography>
+          <TextField
+            label="Motif"
+            required
+            multiline
+            minRows={3}
+            fullWidth
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            inputProps={{ maxLength: 1000 }}
+            sx={{ mt: 2 }}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirm(null)} disabled={busy}>Fermer</Button>
+          <Button variant="contained" onClick={() => cancellation.mutate()} disabled={busy || reason.trim() === ""}>Envoyer la demande</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={confirm === "takeOver" && !isFreePost} onClose={() => !busy && setConfirm(null)} maxWidth="xs" fullWidth>
         <DialogTitle>Reprendre cette salle ?</DialogTitle>
         <DialogContent>
           <Stack spacing={0.5} sx={{ mb: 2 }}>

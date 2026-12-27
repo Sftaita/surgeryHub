@@ -88,6 +88,11 @@ use Symfony\Component\Serializer\Attribute\Groups;
             name: 'uniq_slot_free_post_date',
             columns: ['free_post_id', 'occurrence_date'],
         ),
+        // D-194 (Batch 03) — une mission ne porte jamais deux réservations.
+        new ORM\UniqueConstraint(
+            name: 'uniq_slot_takeover_mission',
+            columns: ['takeover_mission_id'],
+        ),
     ],
 )]
 #[ORM\Index(columns: ['surgeon_id'], name: 'idx_slot_surgeon')]
@@ -272,6 +277,26 @@ class ReleasedOperatingRoomSlot
         $this->status = ReleasedRoomSlotStatus::WITHDRAWN;
         $this->withdrawnAt = $at;
         $this->withdrawnReason = $reason;
+        return $this;
+    }
+
+    /**
+     * D-194 (Batch 03, D-2) — CLAIMED → WITHDRAWN : réservation annulée par un manager qui ne remet
+     * pas la salle à disposition. La réservation est close (repreneur et mission effacés, gardés
+     * dans l'audit), la date reste restaurable par le manager.
+     */
+    public function markWithdrawnAfterCancellation(\DateTimeImmutable $at): static
+    {
+        $this->assertFreePost();
+        if ($this->status !== ReleasedRoomSlotStatus::CLAIMED) {
+            throw new \LogicException('Only a CLAIMED free-post occurrence can be withdrawn after a cancellation (D-2).');
+        }
+        $this->claimedBy = null;
+        $this->claimedAt = null;
+        $this->takeoverMission = null;
+        $this->status = ReleasedRoomSlotStatus::WITHDRAWN;
+        $this->withdrawnAt = $at;
+        $this->withdrawnReason = FreePostOccurrenceWithdrawReason::RESERVATION_CANCELLED;
         return $this;
     }
 
