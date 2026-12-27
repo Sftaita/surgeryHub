@@ -151,6 +151,12 @@ class ReleasedRoomSlotTakeoverService
             );
         }
 
+        // D-194 (release de repli) — jamais de reprise d'une date de poste libre, par aucun chemin
+        // (le Voter refuse déjà ; une demande acceptée par un manager arrive directement ici).
+        if ($slot->isFreePostOccurrence()) {
+            throw new ReleasedRoomSlotConflictException(ReleasedRoomSlotConflictException::NOT_AVAILABLE, 'Cette salle n\'est pas disponible dans cette version.');
+        }
+
         $site = $slot->getSite();
         if ($site === null || $slot->getOccurrenceDate() < new \DateTimeImmutable('today')) {
             throw new ReleasedRoomSlotConflictException(ReleasedRoomSlotConflictException::NOT_AVAILABLE, 'Cette salle n\'est plus disponible.');

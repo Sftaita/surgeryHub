@@ -54,6 +54,11 @@ final class ReleasedRoomSlotVoter extends Voter
         }
 
         /** @var ReleasedOperatingRoomSlot $subject */
+        // D-194 (release de repli) — une date de poste libre n'est ni réservable ni libérable ici :
+        // la réservation ferme (D-2) n'existe que dans la release D-194.
+        if ($subject->isFreePostOccurrence()) {
+            return false;
+        }
         if ($subject->getOccurrenceDate() < new \DateTimeImmutable('today')) {
             return false;
         }

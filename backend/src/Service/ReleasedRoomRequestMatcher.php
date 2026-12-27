@@ -68,6 +68,9 @@ class ReleasedRoomRequestMatcher
             ->where('s.site = :site')
             ->andWhere('s.occurrenceDate = :day')
             ->andWhere('s.status IN (:statuses)')
+            // D-194 (release de repli) — jamais une date de poste libre.
+            ->andWhere('s.source = :absenceSource')
+            ->setParameter('absenceSource', \App\Enum\ReleasedRoomSlotSource::ABSENCE_RELEASE)
             ->setParameter('site', $site)
             ->setParameter('day', $day, Types::DATE_IMMUTABLE)
             ->setParameter('statuses', [ReleasedRoomSlotStatus::AVAILABLE, ReleasedRoomSlotStatus::CLAIMED])

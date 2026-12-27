@@ -52,4 +52,9 @@ enum MissionChangeType: string
     // absent, lifted by a manager): the SAME mission is now open to the eligible pool. Handled:
     // pool solicitation (OpenMissionPoolNotifier), the decliner excluded.
     case PRIORITY_ENDED = 'PRIORITY_ENDED';
+    // D-194 (Batch 03, D-2) — firm reservation of a free-post date: the surgeon asks a manager to
+    // cancel it (managers told), then a manager decides (the surgeon told). The cancellation itself
+    // travels as CANCELLED (the instrumentist told by the existing pipeline).
+    case ROOM_CANCELLATION_REQUESTED = 'ROOM_CANCELLATION_REQUESTED';
+    case ROOM_CANCELLATION_DECIDED = 'ROOM_CANCELLATION_DECIDED';
 }

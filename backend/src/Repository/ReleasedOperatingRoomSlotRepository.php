@@ -112,6 +112,9 @@ class ReleasedOperatingRoomSlotRepository extends ServiceEntityRepository
         ?string $period = null,
         ?int $visibleToSurgeonId = null,
     ): void {
+        // D-194 (release de repli, D-187) — seules les salles libérées par absence sont servies :
+        // les dates de postes libres (et leur statut WITHDRAWN) restent en base, intactes, invisibles.
+        $qb->andWhere("$alias.source = :compatSource")->setParameter('compatSource', \App\Enum\ReleasedRoomSlotSource::ABSENCE_RELEASE->value);
         // D-124 — côté chirurgien, une salle reprise par un AUTRE chirurgien n'est plus une
         // « salle disponible » : elle disparaît de sa liste. Il voit toujours les créneaux
         // AVAILABLE, plus ceux qu'il a lui-même repris (état « Salle reprise » + Mission).

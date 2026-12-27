@@ -2,6 +2,7 @@
 
 namespace App\Entity;
 
+use App\Enum\ReleasedRoomSlotSource;
 use App\Enum\ReleasedRoomSlotStatus;
 use App\Enum\ShiftPeriod;
 use App\Repository\ReleasedOperatingRoomSlotRepository;
@@ -94,10 +95,24 @@ class ReleasedOperatingRoomSlot
     #[Groups(['planning:read'])]
     private ?Hospital $site = null;
 
-    /** Identité stable de la récurrence source — survit même si `schedulePost` est mis à NULL. */
-    #[ORM\Column(type: 'integer')]
+    /**
+     * Identité stable de la récurrence source — survit même si `schedulePost` est mis à NULL.
+     * D-194 (release de repli) : NULL pour une date de poste libre (source FREE_POST), que cette
+     * release sait lire mais n'expose jamais.
+     */
+    #[ORM\Column(type: 'integer', nullable: true)]
     #[Groups(['planning:read'])]
-    private int $postId;
+    private ?int $postId = null;
+
+    /**
+     * D-194 (release de repli, D-187) — origine de la ligne. Cette release ne sert QUE les salles
+     * libérées par absence (ABSENCE_RELEASE) : les dates de postes libres (FREE_POST), écrites par
+     * la release D-194, sont lues sans erreur mais jamais listées, comptées, réservées ni libérées
+     * (dépôt, Voter et service de reprise). Les colonnes free_post_id / withdrawn_* ne sont pas
+     * mappées ici : jamais lues, jamais écrites, donc conservées telles quelles.
+     */
+    #[ORM\Column(length: 24, enumType: ReleasedRoomSlotSource::class, options: ['default' => 'ABSENCE_RELEASE'])]
+    private ReleasedRoomSlotSource $source = ReleasedRoomSlotSource::ABSENCE_RELEASE;
 
     /** Jointure de confort uniquement — ON DELETE SET NULL, jamais porteuse d'identité. */
     #[ORM\ManyToOne]
@@ -179,7 +194,12 @@ class ReleasedOperatingRoomSlot
     public function getSite(): ?Hospital { return $this->site; }
     public function setSite(Hospital $site): static { $this->site = $site; return $this; }
 
-    public function getPostId(): int { return $this->postId; }
+    public function getPostId(): ?int { return $this->postId; }
+
+    public function getSource(): ReleasedRoomSlotSource { return $this->source; }
+
+    /** D-194 (repli) — date d'un poste libre : jamais servie par cette release. */
+    public function isFreePostOccurrence(): bool { return $this->source === ReleasedRoomSlotSource::FREE_POST; }
     public function setPostId(int $postId): static { $this->postId = $postId; return $this; }
 
     public function getSchedulePost(): ?SurgeonSchedulePost { return $this->schedulePost; }
