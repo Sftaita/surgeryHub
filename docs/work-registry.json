@@ -1733,7 +1733,9 @@
           "type": "validation",
           "status": "fait",
           "validation": "décision utilisateur",
-          "description": "Arbitrages du 2026-12-24 : D-4 (publication immédiate), D-2 (réservation ferme, annulation validée par un manager), D-7 / D-9 / D-15 validés."
+          "description": "Arbitrages du 2026-12-24 : D-4 (publication immédiate), D-2 (réservation ferme, annulation validée par un manager), D-7 / D-9 / D-15 validés.",
+          "confirmedAt": "2026-12-24",
+          "evidence": "Décisions de l'utilisateur consignées dans l'ADR D-194 (docs/decisions.md, « Décisions de l'utilisateur (2026-12-24) ») et la spec §18.1."
         },
         {
           "type": "validation",
