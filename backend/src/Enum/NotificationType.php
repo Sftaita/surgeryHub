@@ -206,6 +206,15 @@ enum NotificationType: string
     // uniquement si le chirurgien l'active dans ses préférences. 19 caractères (< 32).
     case ROOM_SLOT_AVAILABLE = 'ROOM_SLOT_AVAILABLE';
 
+    // ── Réservation ferme d'un poste libre (D-194, Batch 03, D-2) ─────────────
+    // ROOM_CANCELLATION_REQUESTED → managers opérationnels : un chirurgien demande l'annulation
+    //   motivée de sa réservation ; elle attend leur décision (rien ne change d'ici là).
+    // ROOM_CANCELLATION_DECIDED   → le chirurgien demandeur : demande acceptée (mission annulée)
+    //   ou refusée (réservation maintenue). In-app + push selon préférences, e-mail activé par
+    //   défaut (même urgence que ASSIGNMENT_REVIEW_REQUESTED). 27 et 25 caractères (< 32).
+    case ROOM_CANCELLATION_REQUESTED = 'ROOM_CANCELLATION_REQUESTED';
+    case ROOM_CANCELLATION_DECIDED = 'ROOM_CANCELLATION_DECIDED';
+
     // ── Réaffectation par un manager d'une mission publiée (D-181) ───────────
     // À l'ancienne instrumentiste (mission retirée), à la nouvelle (mission attribuée) et au
     // chirurgien (changement d'instrumentiste) : UNE notification par destinataire et par
@@ -323,12 +332,14 @@ enum NotificationType: string
             self::ABSENCE_SELF_DECLARED, self::ABSENCE_OCCURRENCE_CANCELLED_MGR, self::ABSENCE_OCCURRENCE_RESTORED_MGR,
             self::MISSION_RESTORED_MGR, self::ABSENCE_IMPACT_SUMMARY, self::CATALOGUE_REQUEST_CREATED,
             self::SURGEON_MISSION_REQUEST_CREATED, self::ENCODING_ANOMALY_REPORTED, self::MISSION_DECLARED,
-            self::ENCODING_ESCALATION, self::ASSIGNMENT_REFUSED_BY_SURGEON, self::ASSIGNMENT_REVIEW_REQUESTED => [$m],
+            self::ENCODING_ESCALATION, self::ASSIGNMENT_REFUSED_BY_SURGEON, self::ASSIGNMENT_REVIEW_REQUESTED,
+            self::ROOM_CANCELLATION_REQUESTED => [$m],
 
             self::PLANNING_DEPLOYED_SURGEON, self::SURGEON_POST_COVERED, self::SURGEON_POST_UNCOVERED,
             self::ABSENCE_SURGEON_MISSION_OPENED, self::ABSENCE_OCCURRENCE_UNCOVERED, self::MISSION_UNCOVERED_ESCALATION,
             self::SURGEON_MISSION_OPEN_PUBLISHED, self::SURGEON_MISSION_REQUEST_ACCEPTED, self::SURGEON_MISSION_REQUEST_REJECTED,
-            self::ENCODING_ANOMALY_RESOLVED, self::ENCODING_SUBMITTED, self::ROOM_SLOT_AVAILABLE => [$s],
+            self::ENCODING_ANOMALY_RESOLVED, self::ENCODING_SUBMITTED, self::ROOM_SLOT_AVAILABLE,
+            self::ROOM_CANCELLATION_DECIDED => [$s],
 
             self::PLANNING_DEPLOYED_INSTRUMENTIST, self::OPEN_MISSION_AVAILABLE, self::PLANNING_MISSION_REASSIGNED,
             self::PLANNING_MISSION_RELEASED, self::MISSION_OFFERED, self::MISSION_ASSIGNED_DIRECTLY,

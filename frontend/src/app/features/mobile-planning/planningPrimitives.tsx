@@ -477,6 +477,9 @@ export type AvailableRoomSlotLike = {
   startTime?: string | null;
   endTime?: string | null;
   surgeon?: { name?: string | null } | null;
+  /** D-194 — date d'un poste libre (aucun chirurgien absent). */
+  source?: string;
+  freePost?: { title?: string | null } | null;
 };
 
 export function AvailableRoomRow({ slot, onClick }: { slot: AvailableRoomSlotLike; onClick?: () => void }) {
@@ -508,7 +511,7 @@ export function AvailableRoomRow({ slot, onClick }: { slot: AvailableRoomSlotLik
           {slot.site?.name ?? "—"} — {timeLabel}
         </Typography>
         <Typography sx={{ mt: "3px", fontSize: 13, color: "text.secondary" }} noWrap>
-          Libérée par {slot.surgeon?.name ?? "—"}
+          {slot.source === "FREE_POST" ? `Poste libre — ${slot.freePost?.title ?? "—"}` : `Libérée par ${slot.surgeon?.name ?? "—"}`}
         </Typography>
       </Box>
       <StatusPill variant="aVenir" label="Disponible" />

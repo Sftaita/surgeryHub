@@ -133,7 +133,7 @@ describe("Reprendre une salle — résultat serveur", () => {
 
     expect(await screen.findByText("Vous avez repris cette salle")).toBeInTheDocument();
     expect(takeOverMock).toHaveBeenCalledTimes(1);
-    expect(takeOverMock).toHaveBeenCalledWith(7);
+    expect(takeOverMock).toHaveBeenCalledWith(7, undefined); // absence-released room: no D-2 acknowledgement
     expect(getMyAvailableRoomsMock.mock.calls.length).toBeGreaterThan(callsBefore); // server state refreshed
     const card = screen.getByTestId("available-room-row-7");
     expect(within(card).getByText("Salle reprise")).toBeInTheDocument();

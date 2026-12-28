@@ -15,10 +15,10 @@ use Doctrine\Persistence\ManagerRegistry;
 class ReleasedOperatingRoomSlotRepository extends ServiceEntityRepository
 {
     /**
-     * D-194 — origins a surgeon sees in « Salles disponibles ». Batch 02: the free-post occurrences
-     * are visible to the managers only; they open to the surgeons with their reservation (Batch 03).
+     * D-194 — origins a surgeon sees in « Salles disponibles ». Batch 03: the free-post dates are
+     * reservable by the surgeons affiliated to the site (D-10), like the absence-released rooms.
      */
-    public const SURGEON_VISIBLE_SOURCES = [ReleasedRoomSlotSource::ABSENCE_RELEASE];
+    public const SURGEON_VISIBLE_SOURCES = [ReleasedRoomSlotSource::ABSENCE_RELEASE, ReleasedRoomSlotSource::FREE_POST];
 
     public function __construct(ManagerRegistry $registry)
     {
@@ -49,6 +49,7 @@ class ReleasedOperatingRoomSlotRepository extends ServiceEntityRepository
             ->leftJoin('s.surgeon', 'surgeon')->addSelect('surgeon')
             // D-124 — reprise en cours : chargée d'emblée (jamais un N+1 par ligne).
             ->leftJoin('s.claimedBy', 'claimedBy')->addSelect('claimedBy')
+            ->leftJoin('s.freePost', 'freePost')->addSelect('freePost')
             ->leftJoin('s.takeoverMission', 'takeoverMission')->addSelect('takeoverMission')
             ->leftJoin('takeoverMission.instrumentist', 'takeoverInstrumentist')->addSelect('takeoverInstrumentist')
             ->orderBy('s.occurrenceDate', 'ASC')

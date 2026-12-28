@@ -50,6 +50,7 @@ final class ActivityCoverageTest extends TestCase
         'MaterialItemRequest'                 => 'AuditEvent MATERIAL_ITEM_REQUEST_IGNORED + the MaterialLine / MaterialItem it becomes (governed)',
         'EncodingAnomalyReport'               => 'AuditEvent ENCODING_ANOMALY_REPORTED / _RESOLVED',
         'SurgeonMissionRequest'               => 'AuditEvent SURGEON_MISSION_REQUEST_CREATED / _ACCEPTED / _REJECTED',
+        'RoomReservationCancellationRequest'  => 'AuditEvent ROOM_SLOT_CANCELLATION_REQUESTED / _REFUSED, ROOM_SLOT_RESERVATION_CANCELLED (D-194, D-2)',
         'PlanningVersion'                     => 'ActivityJournal direct — PLANNING_GENERATED / _DEPLOYED / _DRAFT_DELETED / _MODIFICATION_APPLIED (H1)',
         'PlanningDeployment'                  => 'ActivityJournal direct — PLANNING_DEPLOYED (H1)',
         'ReleasedOperatingRoomSlot'           => 'AuditEvent ROOM_SLOT_MADE_AVAILABLE / _TAKEN_OVER / _REOPENED (D-124)',

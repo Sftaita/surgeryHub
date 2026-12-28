@@ -56,7 +56,7 @@ final class NotificationPresenter
         'MISSION_DECLARED', 'MISSION_OFFERED', 'ROOM_TAKEOVER_MISSION_OFFER', 'MISSION_OFFER_DECLINED',
         'CATALOGUE_REQUEST_CREATED', 'SURGEON_MISSION_REQUEST_CREATED', 'PLANNING_ALERT', 'PLANNING_ALERT_RAISED',
         'ENCODING_REMINDER', 'ENCODING_CORRECTION_REQUESTED', 'ENCODING_ESCALATION', 'ENCODING_ANOMALY_REPORTED',
-        'ABSENCE_IMPACT_SUMMARY', 'ASSIGNMENT_REVIEW_REQUESTED',
+        'ABSENCE_IMPACT_SUMMARY', 'ASSIGNMENT_REVIEW_REQUESTED', 'ROOM_CANCELLATION_REQUESTED',
     ];
 
     private const MONTHS = [1 => 'janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -264,6 +264,22 @@ final class NotificationPresenter
                 'body' => self::sentence([($surgeon ? ucfirst($surgeon) : 'Le chirurgien') . " demande votre intervention sur l'affectation de " . (self::str($p, 'instrumentistName') ?? "l'instrumentiste"), $at ? '(mission ' . $at . ')' : null]),
                 'category' => 'mission', 'actionLabel' => 'Voir la mission',
                 'state' => $this->upcomingActionState($mission, $now),
+            ],
+            // D-194 (D-2) — firm reservation of a free-post date.
+            'ROOM_CANCELLATION_REQUESTED' => [
+                'title' => "Demande d'annulation d'une salle",
+                'body' => self::sentence([(self::str($p, 'requestedByName') ?? 'Un chirurgien') . " demande l'annulation de sa réservation"
+                    . (self::str($p, 'freePostTitle') ? ' « ' . self::str($p, 'freePostTitle') . ' »' : ''), $at])
+                    . (self::str($p, 'requestReason') ? ' Motif : ' . self::str($p, 'requestReason') : ''),
+                'category' => 'mission', 'actionLabel' => 'Traiter la demande',
+                'state' => $this->upcomingActionState($mission, $now),
+            ],
+            'ROOM_CANCELLATION_DECIDED' => [
+                'title' => self::str($p, 'decision') === 'ACCEPTED' ? 'Annulation de réservation acceptée' : 'Annulation de réservation refusée',
+                'body' => self::str($p, 'decision') === 'ACCEPTED'
+                    ? self::sentence(["Votre demande d'annulation", $at ? 'pour la salle ' . $at : null, 'a été acceptée']) . ' La mission est annulée.'
+                    : self::sentence(["Votre demande d'annulation", $at ? 'pour la salle ' . $at : null, 'a été refusée']) . ' Votre réservation est maintenue.',
+                'category' => 'mission',
             ],
             'MISSION_REASSIGNMENT_NOTICE' => [
                 'title' => "Changement d'instrumentiste",

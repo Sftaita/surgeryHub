@@ -20,8 +20,8 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
  * création sans chirurgien, occurrences dans « Salles disponibles » (source FREE_POST) et jamais une
  * mission, alternance continue depuis une date de référence (D-197, à travers l'année ISO de 53
  * semaines 2026), matérialisation idempotente, modifications jamais destructives (une date réservée
- * n'est jamais retirée ni re-horodatée), exceptions ponctuelles, transitions dédiées, RBAC, et
- * invisibilité côté chirurgien tant que la réservation (Batch 03) n'est pas livrée.
+ * n'est jamais retirée ni re-horodatée), exceptions ponctuelles, transitions dédiées et RBAC. La
+ * réservation par les chirurgiens (Batch 03) : FreePostReservationFunctionalTest.
  */
 final class FreeSchedulePostFunctionalTest extends WebTestCase
 {
@@ -326,47 +326,6 @@ final class FreeSchedulePostFunctionalTest extends WebTestCase
             $this->api('POST', '/api/planning/free-posts/' . $post['id'] . '/deactivate', null, 403, $token);
             $this->api('POST', '/api/planning/free-post-occurrences/' . $this->firstSlotId($post['id']) . '/withdraw', null, 403, $token);
         }
-    }
-
-    public function test_batch_02_free_post_dates_are_not_yet_visible_nor_reservable_by_surgeons(): void
-    {
-        $post = $this->createPost(['startDate' => (new \DateTimeImmutable('today'))->format('Y-m-d'),
-            'recurrence' => ['frequency' => 'WEEKLY', 'interval' => 1, 'weekdays' => [1, 2, 3, 4, 5], 'anchorDate' => (new \DateTimeImmutable('today'))->format('Y-m-d'), 'weekPattern' => 'EVERY_WEEK']]);
-        [$surgeon, $token] = $this->user('ROLE_SURGEON');
-        $this->db->insert('site_membership', ['site_id' => $this->site->getId(), 'user_id' => $surgeon->getId(), 'site_role' => 'SURGEON', 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
-
-        self::assertSame([], $this->api('GET', '/api/me/available-rooms?limit=100', null, 200, $token)['items']);
-        self::assertSame(0, $this->api('GET', '/api/me/available-rooms/count', null, 200, $token)['count']);
-        $slot = $this->firstSlotId($post['id']);
-        $this->api('GET', '/api/me/available-rooms/' . $slot, null, 404, $token);
-        $this->api('POST', '/api/available-rooms/' . $slot . '/take-over', null, 403, $token);
-        self::assertSame('AVAILABLE', $this->slotStatus($slot));
-    }
-
-    public function test_batch_02_no_path_can_reserve_a_free_post_date_not_even_the_takeover_service_itself(): void
-    {
-        $post = $this->createPost(['startDate' => (new \DateTimeImmutable('today'))->format('Y-m-d'),
-            'recurrence' => ['frequency' => 'WEEKLY', 'interval' => 1, 'weekdays' => [1, 2, 3, 4, 5], 'anchorDate' => (new \DateTimeImmutable('today'))->format('Y-m-d'), 'weekPattern' => 'EVERY_WEEK']]);
-        [$surgeon] = $this->user('ROLE_SURGEON');
-        $slotId = $this->firstSlotId($post['id']);
-        $missionsBefore = (int) $this->db->fetchOne('SELECT COUNT(*) FROM mission');
-
-        // The kernel's current container and entity manager (the client may have rebooted it).
-        $container = static::getContainer();
-        $em = $container->get(EntityManagerInterface::class);
-        $service = $container->get(\App\Service\ReleasedRoomSlotTakeoverService::class);
-        $slot = $em->find(\App\Entity\ReleasedOperatingRoomSlot::class, $slotId);
-        $em->getConnection()->beginTransaction();
-        try {
-            $service->takeOverInTransaction($slot, $em->find(User::class, $surgeon->getId()), $em->find(User::class, $this->manager->getId()));
-            self::fail('A free post date must not be reservable before Batch 03.');
-        } catch (\App\Exception\ReleasedRoomSlotConflictException $e) {
-            self::assertSame('ROOM_SLOT_NOT_AVAILABLE', $e->getErrorCode());
-        } finally {
-            $em->getConnection()->rollBack();
-        }
-        self::assertSame('AVAILABLE', $this->slotStatus($slotId));
-        self::assertSame($missionsBefore, (int) $this->db->fetchOne('SELECT COUNT(*) FROM mission'));
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────

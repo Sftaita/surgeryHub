@@ -74,11 +74,15 @@ class ReleasedRoomSlotTakeoverService
         private readonly ?ReleasedRoomCapacityMatcher $capacity = null,
         // D-177 — always autowired; built on the same collaborators when hand-wired in tests.
         ?RoomTakeoverPriorityService $priorities = null,
+        // D-194 — always autowired; the single recurrence engine (D-197).
+        ?RecurrenceExpander $recurrence = null,
     ) {
         $this->priorities = $priorities ?? new RoomTakeoverPriorityService($em, $eligibility, $audit, $bus, new NullLogger());
+        $this->recurrence = $recurrence ?? new RecurrenceExpander();
     }
 
     private readonly RoomTakeoverPriorityService $priorities;
+    private readonly RecurrenceExpander $recurrence;
 
     /**
      * Actions exposed to the current viewer (`allowedActions` of the API payload) — the only
@@ -113,6 +117,18 @@ class ReleasedRoomSlotTakeoverService
         try {
             $result = $this->takeOverInTransaction($slot, $surgeon, $surgeon);
             $connection->commit();
+        } catch (ReleasedRoomSlotConflictException $e) {
+            $connection->rollBack();
+            // D-194 (Batch 03) — a replayed reservation (double click, retried request) of a free-post
+            // date this surgeon already holds is the same reservation, not a conflict: nothing is
+            // created again, nothing dispatched again. Read under the lock the refused attempt took.
+            if ($e->getErrorCode() === ReleasedRoomSlotConflictException::ALREADY_TAKEN
+                && $slot->isFreePostOccurrence()
+                && $slot->getStatus() === ReleasedRoomSlotStatus::CLAIMED
+                && $slot->getClaimedBy()?->getId() === $surgeon->getId()) {
+                return $slot;
+            }
+            throw $e;
         } catch (\Throwable $e) {
             $connection->rollBack();
             throw $e;
@@ -142,20 +158,23 @@ class ReleasedRoomSlotTakeoverService
 
         if ($slot->getStatus() !== ReleasedRoomSlotStatus::AVAILABLE) {
             $takenBy = $slot->getClaimedBy();
+            // Recette D-194 (A-02) — a free post's date is « réservée », never « reprise ».
+            $verb = $slot->isFreePostOccurrence() ? 'réservée' : 'reprise';
             throw new ReleasedRoomSlotConflictException(
                 ReleasedRoomSlotConflictException::ALREADY_TAKEN,
                 $takenBy !== null
-                    ? sprintf('Cette salle vient d\'être reprise par %s.', $takenBy->getDrName())
-                    : 'Cette salle vient d\'être reprise.',
+                    ? sprintf('Cette salle vient d\'être %s par %s.', $verb, $takenBy->getDrName())
+                    : sprintf('Cette salle vient d\'être %s.', $verb),
                 ['takenBy' => $takenBy !== null ? ['id' => $takenBy->getId(), 'name' => $takenBy->getDrName()] : null],
             );
         }
 
-        // D-194 (Batch 02) — a free post's date is not reservable yet, by any path (the voter refuses
-        // TAKE_OVER, and a manager accepting a surgeon's request lands here directly). Batch 03 opens
-        // it with the firm reservation rules (D-2) and the immediate publication (D-4).
-        if ($slot->isFreePostOccurrence()) {
-            throw new ReleasedRoomSlotConflictException(ReleasedRoomSlotConflictException::NOT_AVAILABLE, 'Cette salle n\'est pas encore réservable.');
+        // D-194 (Batch 03) — a free post's date is reserved by the surgeon himself, after the firm
+        // engagement warning (D-2): never through a surgeon request a manager accepts (D-177 matches
+        // absence-released rooms only; this guards the direct path).
+        $freePost = $slot->isFreePostOccurrence() ? $slot->getFreePost() : null;
+        if ($slot->isFreePostOccurrence() && ($request !== null || $freePost === null)) {
+            throw new ReleasedRoomSlotConflictException(ReleasedRoomSlotConflictException::NOT_AVAILABLE, 'Cette salle se réserve directement depuis « Salles disponibles ».');
         }
 
         $site = $slot->getSite();
@@ -214,14 +233,39 @@ class ReleasedRoomSlotTakeoverService
             );
         }
 
+        // D-194 — a free-post reservation creates a published mission at once (D-4), possibly for a
+        // month not generated yet: the surgeon's other commitments at ANOTHER site are also read
+        // where no published mission exists yet (planning draft, nominative post occurrence).
+        if ($freePost !== null) {
+            $planned = $this->plannedElsewhere($surgeon, $site, $startAt, $endAt);
+            if ($planned !== null) {
+                throw new ReleasedRoomSlotConflictException(
+                    ReleasedRoomSlotConflictException::SURGEON_CONFLICT,
+                    sprintf('Vous êtes déjà prévu à %s sur ce créneau (%s).', $planned['siteName'], $planned['what']),
+                    $planned['extra'],
+                );
+            }
+        }
+
         // D-159 — créneau publié sur un poste depuis remplacé : le poste qui porte aujourd'hui
         // cette capacité donne l'instrumentiste et le type, jamais l'ancien poste.
-        $post = $this->capacity?->effectivePost($slot) ?? $slot->getSchedulePost();
-        $initialInstrumentist = $this->resolveInitialInstrumentist($slot, $originalMission, $post);
-        $type = $request?->getType() ?? $post?->getType() ?? $originalMission?->getType() ?? MissionType::BLOCK;
+        if ($freePost !== null) {
+            // D-194 — no usual instrumentist on a free post: the mission goes to the eligible pool
+            // at once (D-6b, no 48-hour priority), of the free post's type, attached to the ACTIVE
+            // planning version covering this day on this site when there is one (D-4).
+            $post = null;
+            $initialInstrumentist = null;
+            $type = $freePost->getType();
+            $planningVersion = $this->activeVersionFor($site, $startAt);
+        } else {
+            $post = $this->capacity?->effectivePost($slot) ?? $slot->getSchedulePost();
+            $initialInstrumentist = $this->resolveInitialInstrumentist($slot, $originalMission, $post);
+            $type = $request?->getType() ?? $post?->getType() ?? $originalMission?->getType() ?? MissionType::BLOCK;
+            $planningVersion = $originalMission?->getPlanningVersion();
+        }
 
         $mission = $this->postDeploy->createPostDeploy(
-            planningVersion: $originalMission?->getPlanningVersion(),
+            planningVersion: $planningVersion,
             actor: $actor,
             site: $site,
             surgeon: $surgeon,
@@ -646,7 +690,169 @@ class ReleasedRoomSlotTakeoverService
             'siteName'            => $slot->getSite()?->getName(),
             'originalSurgeonId'   => $surgeon?->getId(),
             'originalSurgeonName' => $surgeon?->getDrName(),
+            // D-194 — origin of the room (absence release, or a free post's date).
+            'source'              => $slot->getSource()->value,
+            'freePostId'          => $slot->getFreePost()?->getId(),
+            'freePostTitle'       => $slot->getFreePost()?->getTitle(),
         ];
+    }
+
+    /**
+     * D-194 — the surgeon's planned presence at ANOTHER site overlapping [$startAt, $endAt) that no
+     * published mission shows yet (findConflict() reads those): a DRAFT mission of a planning being
+     * prepared, or an occurrence of one of his active nominative posts for which no mission of that
+     * day at that site exists (month not generated). Exceptions apply (CANCELLED, MOVED,
+     * TIME_OVERRIDE); hours: the exception's, else the site's period configuration. Same site is
+     * never a conflict (D-119 / D-156 double room). Read-only.
+     *
+     * @return array{siteName: string, what: string, extra: array<string, mixed>}|null
+     */
+    private function plannedElsewhere(User $surgeon, Hospital $site, \DateTimeImmutable $startAt, \DateTimeImmutable $endAt): ?array
+    {
+        $day = $this->businessDay($startAt);
+
+        /** @var list<Mission> $sameDay */
+        $sameDay = $this->em->createQueryBuilder()
+            ->select('m')->from(Mission::class, 'm')
+            ->where('m.surgeon = :surgeon')
+            ->andWhere('m.site <> :site')
+            ->andWhere('m.startAt >= :dayStart')
+            ->andWhere('m.startAt <= :dayEnd')
+            ->setParameter('surgeon', $surgeon)
+            ->setParameter('site', $site)
+            ->setParameter('dayStart', $day->setTime(0, 0, 0))
+            ->setParameter('dayEnd', $day->setTime(23, 59, 59))
+            ->getQuery()
+            ->getResult();
+
+        $daySites = [];
+        foreach ($sameDay as $mission) {
+            $daySites[(int) $mission->getSite()?->getId()] = true;
+            if ($mission->getStatus() === MissionStatus::DRAFT && $mission->getStartAt() < $endAt && $mission->getEndAt() > $startAt) {
+                return ['siteName' => $mission->getSite()?->getName() ?? 'un autre site', 'what' => 'planning en préparation', 'extra' => ['conflictMissionId' => $mission->getId()]];
+            }
+        }
+
+        /** @var list<SurgeonSchedulePost> $posts */
+        $posts = $this->em->createQueryBuilder()
+            ->select('p')->from(SurgeonSchedulePost::class, 'p')
+            ->where('p.surgeon = :surgeon')
+            ->andWhere('p.site <> :site')
+            ->andWhere('p.active = true')
+            ->setParameter('surgeon', $surgeon)
+            ->setParameter('site', $site)
+            ->getQuery()
+            ->getResult();
+
+        $date = new \DateTimeImmutable($day->format('Y-m-d'));
+        foreach ($posts as $post) {
+            $postSite = $post->getSite();
+            if ($postSite === null || isset($daySites[(int) $postSite->getId()])) {
+                continue; // a mission of that day at that site exists: findConflict() decided
+            }
+            $interval = $this->postOccurrenceInterval($post, $date);
+            if ($interval !== null && $interval[0] < $endAt && $interval[1] > $startAt) {
+                return ['siteName' => $postSite->getName() ?? 'un autre site', 'what' => 'poste récurrent', 'extra' => ['conflictPostId' => $post->getId()]];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The interval of $post's occurrence falling on $date (its own date, or one MOVED onto it), with
+     * its exceptions applied; null when it does not take place that day or its hours are unknown.
+     *
+     * @return array{0: \DateTimeImmutable, 1: \DateTimeImmutable}|null
+     */
+    private function postOccurrenceInterval(SurgeonSchedulePost $post, \DateTimeImmutable $date): ?array
+    {
+        /** @var list<\App\Entity\PlanningOccurrenceException> $exceptions */
+        $exceptions = $this->em->createQueryBuilder()
+            ->select('e')->from(\App\Entity\PlanningOccurrenceException::class, 'e')
+            ->where('e.post = :post')
+            ->andWhere('e.occurrenceDate = :date OR e.overrideDate = :date')
+            ->setParameter('post', $post)
+            ->setParameter('date', $date, Types::DATE_IMMUTABLE)
+            ->getQuery()
+            ->getResult();
+
+        $ymd = $date->format('Y-m-d');
+        $takesPlace = $this->recurrence->occursOn($post->getRecurrence(), $post->getStartDate(), $post->getEndDate(), $date);
+        $times = null;
+        foreach ($exceptions as $exception) {
+            $own = $exception->getOccurrenceDate()->format('Y-m-d') === $ymd;
+            switch ($exception->getType()) {
+                case \App\Enum\OccurrenceExceptionType::CANCELLED:
+                    if ($own) { $takesPlace = false; }
+                    break;
+                case \App\Enum\OccurrenceExceptionType::MOVED:
+                    if ($own && $exception->getOverrideDate()?->format('Y-m-d') !== $ymd) {
+                        $takesPlace = false;
+                    } elseif ($exception->getOverrideDate()?->format('Y-m-d') === $ymd) {
+                        $takesPlace = true;
+                    }
+                    break;
+                case \App\Enum\OccurrenceExceptionType::TIME_OVERRIDE:
+                    if ($own && $exception->getOverrideStartTime() !== null && $exception->getOverrideEndTime() !== null) {
+                        $times = [$exception->getOverrideStartTime(), $exception->getOverrideEndTime()];
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+        if (!$takesPlace) {
+            return null;
+        }
+        if ($times === null) {
+            $config = $this->em->getRepository(ShiftPeriodConfig::class)->findOneBy(['site' => $post->getSite(), 'period' => $post->getPeriod()]);
+            if ($config === null || !$config->isActive()) {
+                return null;
+            }
+            $times = [$config->getStartTime(), $config->getEndTime()];
+        }
+        $day = $this->businessDay($date);
+        $start = $day->setTime((int) $times[0]->format('H'), (int) $times[0]->format('i'));
+        $end = $day->setTime((int) $times[1]->format('H'), (int) $times[1]->format('i'));
+
+        return $end > $start ? [$start, $end] : null;
+    }
+
+    /**
+     * D-4 — the ACTIVE planning version covering this day on this site: single-site version, or a
+     * group version whose frozen scope includes the site. Null when the month has none (Cavell):
+     * the mission is then a post-deploy mission without provenance, in the operational scope of any
+     * later version all the same (D-125) — never re-created by a generation (no nominative post).
+     */
+    private function activeVersionFor(Hospital $site, \DateTimeImmutable $startAt): ?\App\Entity\PlanningVersion
+    {
+        $day = new \DateTimeImmutable($startAt->format('Y-m-d'));
+        /** @var list<\App\Entity\PlanningVersion> $versions */
+        $versions = $this->em->createQueryBuilder()
+            ->select('v')->from(\App\Entity\PlanningVersion::class, 'v')
+            ->where('v.status = :active')
+            ->andWhere('v.periodStart <= :day')
+            ->andWhere('v.periodEnd >= :day')
+            ->setParameter('active', \App\Enum\PlanningVersionStatus::ACTIVE)
+            ->setParameter('day', $day, Types::DATE_IMMUTABLE)
+            ->orderBy('v.deployedAt', 'DESC')
+            ->addOrderBy('v.id', 'DESC')
+            ->getQuery()
+            ->getResult();
+
+        foreach ($versions as $version) {
+            if ($version->getSite()?->getId() === $site->getId()) {
+                return $version;
+            }
+        }
+        foreach ($versions as $version) {
+            if ($version->getSite() === null && in_array((int) $site->getId(), array_map('intval', $version->getScopeSiteIds() ?? []), true)) {
+                return $version;
+            }
+        }
+
+        return null;
     }
 
     /** D-066 — Mission datetimes must be built from a Brussels-labeled day, never container UTC. */

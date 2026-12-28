@@ -93,6 +93,25 @@ describe("SurgeonAvailableRoomsPage — état par défaut", () => {
     ]);
   });
 
+  it("plus de 100 salles : la suite se charge page par page, jamais tronquée en silence (recette D-194, A-03)", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const page1 = Array.from({ length: 100 }, (_, i) => makeSlot({ id: i + 1 }));
+    const page2 = Array.from({ length: 5 }, (_, i) => makeSlot({ id: 101 + i }));
+    getMyAvailableRoomsMock.mockImplementation((p: { page?: number; dateTo?: string; limit?: number }) => {
+      if (p?.limit === 200) return Promise.resolve({ items: page1, page: 1, limit: 100, total: 105 });
+      return Promise.resolve(p?.page === 2
+        ? { items: page2, page: 2, limit: 100, total: 105 }
+        : { items: page1, page: 1, limit: 100, total: 105 });
+    });
+    renderPage();
+
+    expect(await screen.findAllByTestId(/available-room-row-/)).toHaveLength(100);
+    await user.click(screen.getByRole("button", { name: "Afficher plus de dates (5 restantes)" }));
+    await waitFor(() => expect(screen.getAllByTestId(/available-room-row-/)).toHaveLength(105));
+    expect(screen.getByTestId("available-room-row-105")).toBeInTheDocument();
+    expect(screen.queryByTestId("available-rooms-more")).not.toBeInTheDocument();
+  }, 20000);
+
   it("état vide explicite quand aucune salle ne correspond", async () => {
     renderPage();
     expect(await screen.findByText("Aucune salle disponible pour cette sélection.")).toBeInTheDocument();

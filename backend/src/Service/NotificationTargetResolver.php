@@ -90,6 +90,15 @@ final class NotificationTargetResolver
             return ReleasedRoomAvailabilityNotifier::roomsPath($roomSlotId);
         }
 
+        // D-194 (D-2) — a cancellation request is decided from « Salles disponibles » (managers);
+        // the decision leads the surgeon back to his rooms.
+        if ($type === NotificationType::ROOM_CANCELLATION_REQUESTED && $isManager) {
+            return '/app/m/planning/v2?tab=rooms';
+        }
+        if ($type === NotificationType::ROOM_CANCELLATION_DECIDED && $isSurgeon) {
+            return ReleasedRoomAvailabilityNotifier::roomsPath(null);
+        }
+
         // D-143 — une relance ou un signalement mène directement à l'écran qui permet d'agir :
         // l'encodage pour l'instrumentiste et le chirurgien, le suivi des encodages (tiroir de
         // la mission ouvert) pour le manager.

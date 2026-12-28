@@ -392,6 +392,22 @@ enum AuditEventType: string
     case ROOM_SLOT_RESTORED     = 'ROOM_SLOT_RESTORED';
     case ROOM_SLOT_RESCHEDULED  = 'ROOM_SLOT_RESCHEDULED';
 
+    /**
+     * D-194 (Batch 03, D-2) — réservation ferme d'une occurrence de poste libre. record() sur la
+     * Mission de la réservation. Payload : snapshot de la salle (roomSlotId, freePostId,
+     * freePostTitle, date, horaires, site), requestId, reason, auteur et décideur (noms
+     * snapshotés, R-12).
+     * - ROOM_SLOT_CANCELLATION_REQUESTED : le chirurgien demande l'annulation (motif obligatoire).
+     *   Rien ne change : salle réservée, mission active, affectation inchangée.
+     * - ROOM_SLOT_CANCELLATION_REFUSED   : un manager refuse la demande ; la réservation reste.
+     * - ROOM_SLOT_RESERVATION_CANCELLED  : un manager accepte la demande, ou annule directement ;
+     *   la mission est annulée par MissionPostDeployService::cancel(), la salle est remise à
+     *   disposition ou retirée (`reopenRoom`).
+     */
+    case ROOM_SLOT_CANCELLATION_REQUESTED = 'ROOM_SLOT_CANCELLATION_REQUESTED';
+    case ROOM_SLOT_CANCELLATION_REFUSED   = 'ROOM_SLOT_CANCELLATION_REFUSED';
+    case ROOM_SLOT_RESERVATION_CANCELLED  = 'ROOM_SLOT_RESERVATION_CANCELLED';
+
     // D-147 — journal d'activité manager : regroupement des événements par domaine, pour
     // filtrer le journal. Purement descriptif (aucune règle métier ne s'appuie dessus).
     public const CATEGORY_MISSION         = 'MISSION';

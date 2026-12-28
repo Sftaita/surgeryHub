@@ -15,12 +15,23 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  *                                    modifiée silencieusement (D-15 ; annulation sous contrôle du
  *                                    manager, D-2).
  * - FREE_POST_OCCURRENCE_PAST      — la date est passée.
+ * - FREE_POST_MISSION_STARTED      — Batch 03 (D-2) : la mission de la réservation a commencé (ou
+ *                                    n'est plus active) ; la réservation ne s'annule plus.
+ * - FREE_POST_CANCELLATION_PENDING — une demande d'annulation attend déjà une décision.
+ * - FREE_POST_CANCELLATION_DECIDED — la demande a déjà été traitée (décision concurrente).
+ * - FREE_POST_COMMITMENT_NOT_ACKNOWLEDGED — recette D-194 (A-04) : réservation d'une date de poste
+ *   libre sans l'accusé de l'engagement ferme (D-2) que seul l'écran actuel envoie — un frontend
+ *   ancien (en cache) ne réserve jamais sans avoir montré l'avertissement.
  */
 class FreePostConflictException extends ConflictHttpException
 {
     public const INVALID_TRANSITION = 'FREE_POST_INVALID_TRANSITION';
     public const OCCURRENCE_RESERVED = 'FREE_POST_OCCURRENCE_RESERVED';
     public const OCCURRENCE_PAST = 'FREE_POST_OCCURRENCE_PAST';
+    public const MISSION_STARTED = 'FREE_POST_MISSION_STARTED';
+    public const CANCELLATION_PENDING = 'FREE_POST_CANCELLATION_PENDING';
+    public const CANCELLATION_DECIDED = 'FREE_POST_CANCELLATION_DECIDED';
+    public const COMMITMENT_NOT_ACKNOWLEDGED = 'FREE_POST_COMMITMENT_NOT_ACKNOWLEDGED';
 
     /** @param array<string, mixed> $extra */
     public function __construct(

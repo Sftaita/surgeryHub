@@ -11,10 +11,13 @@ namespace App\Enum;
  * - POST_DEACTIVATED  : le poste a été désactivé (rendue à la réactivation).
  * - POST_CHANGED      : la règle, les dates ou la période du poste ne produisent plus cette date
  *                       (rendue si une modification ultérieure la produit de nouveau).
+ * - RESERVATION_CANCELLED : réservation annulée par un manager (D-2) qui n'a pas remis la salle à
+ *                       disposition (restaurable par le manager).
  */
 enum FreePostOccurrenceWithdrawReason: string
 {
     case MANAGER_EXCEPTION = 'MANAGER_EXCEPTION';
     case POST_DEACTIVATED = 'POST_DEACTIVATED';
     case POST_CHANGED = 'POST_CHANGED';
+    case RESERVATION_CANCELLED = 'RESERVATION_CANCELLED';
 }

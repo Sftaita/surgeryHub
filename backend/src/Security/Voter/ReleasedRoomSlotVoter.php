@@ -32,17 +32,27 @@ use Symfony\Component\Security\Core\Authorization\Voter\Voter;
  *   ou déjà annulée par ailleurs (CANCELLED — la salle doit alors pouvoir être rendue au lieu
  *   de rester bloquée), et soit le repreneur lui-même, soit un manager/admin (même périmètre
  *   que `PlanningVoter::PLANNING_MANAGE`, aucun scoping site pour ce rôle).
+ *
+ * D-194 (Batch 03) — date d'un poste libre (source FREE_POST) : TAKE_OVER = réservation ferme, mêmes
+ *   règles (chirurgien affilié au site, D-10). RELEASE n'existe pas (D-2 : personne ne « libère »
+ *   une réservation ferme) ; à la place :
+ * REQUEST_CANCELLATION : le chirurgien qui a réservé, créneau CLAIMED pas passé, mission encore
+ *   OPEN/ASSIGNED — il demande l'annulation (motif), un manager décide.
+ * CANCEL_RESERVATION : manager/admin, créneau CLAIMED pas passé, mission OPEN/ASSIGNED ou déjà
+ *   annulée par ailleurs — il annule (ou accepte une demande) et choisit le sort de la salle.
  */
 final class ReleasedRoomSlotVoter extends Voter
 {
     public const TAKE_OVER = 'RELEASED_ROOM_SLOT_TAKE_OVER';
     public const RELEASE = 'RELEASED_ROOM_SLOT_RELEASE';
+    public const REQUEST_CANCELLATION = 'RELEASED_ROOM_SLOT_REQUEST_CANCELLATION';
+    public const CANCEL_RESERVATION = 'RELEASED_ROOM_SLOT_CANCEL_RESERVATION';
 
     private const RELEASABLE_MISSION_STATUSES = [MissionStatus::OPEN, MissionStatus::ASSIGNED, MissionStatus::CANCELLED];
 
     protected function supports(string $attribute, mixed $subject): bool
     {
-        return in_array($attribute, [self::TAKE_OVER, self::RELEASE], true)
+        return in_array($attribute, [self::TAKE_OVER, self::RELEASE, self::REQUEST_CANCELLATION, self::CANCEL_RESERVATION], true)
             && $subject instanceof ReleasedOperatingRoomSlot;
     }
 
@@ -60,7 +70,9 @@ final class ReleasedRoomSlotVoter extends Voter
 
         return match ($attribute) {
             self::TAKE_OVER => $this->canTakeOver($subject, $user),
-            self::RELEASE => $this->canRelease($subject, $user),
+            self::RELEASE => !$subject->isFreePostOccurrence() && $this->canRelease($subject, $user),
+            self::REQUEST_CANCELLATION => $this->canRequestCancellation($subject, $user),
+            self::CANCEL_RESERVATION => $this->canCancelReservation($subject, $user),
             default => false,
         };
     }
@@ -68,11 +80,6 @@ final class ReleasedRoomSlotVoter extends Voter
     private function canTakeOver(ReleasedOperatingRoomSlot $slot, User $user): bool
     {
         if (!in_array('ROLE_SURGEON', $user->getRoles(), true)) {
-            return false;
-        }
-        // D-194 (Batch 02) — a free-post date is not reservable yet: its reservation (one Mission,
-        // published at once — D-4) is Batch 03.
-        if ($slot->isFreePostOccurrence()) {
             return false;
         }
         if ($slot->getSurgeon()?->getId() === $user->getId()) {
@@ -90,6 +97,29 @@ final class ReleasedRoomSlotVoter extends Voter
         }
 
         return false;
+    }
+
+    private function canRequestCancellation(ReleasedOperatingRoomSlot $slot, User $user): bool
+    {
+        return $slot->isFreePostOccurrence()
+            && $slot->getStatus() === ReleasedRoomSlotStatus::CLAIMED
+            && in_array('ROLE_SURGEON', $user->getRoles(), true)
+            && $slot->getClaimedBy()?->getId() === $user->getId()
+            && in_array($slot->getTakeoverMission()?->getStatus(), [MissionStatus::OPEN, MissionStatus::ASSIGNED], true);
+    }
+
+    private function canCancelReservation(ReleasedOperatingRoomSlot $slot, User $user): bool
+    {
+        if (!$slot->isFreePostOccurrence() || $slot->getStatus() !== ReleasedRoomSlotStatus::CLAIMED) {
+            return false;
+        }
+        $mission = $slot->getTakeoverMission();
+        if ($mission !== null && !in_array($mission->getStatus(), self::RELEASABLE_MISSION_STATUSES, true)) {
+            return false; // mission already started/encoded: operational reality, never cancelled here
+        }
+        $roles = $user->getRoles();
+
+        return in_array('ROLE_MANAGER', $roles, true) || in_array('ROLE_ADMIN', $roles, true);
     }
 
     private function canRelease(ReleasedOperatingRoomSlot $slot, User $user): bool

@@ -138,6 +138,9 @@ final class AuditEventActivityMapper
         'ROOM_SLOT_WITHDRAWN' => 'Date de poste libre retirée',
         'ROOM_SLOT_RESTORED' => 'Date de poste libre rendue',
         'ROOM_SLOT_RESCHEDULED' => 'Horaire ponctuel d\'un poste libre',
+        'ROOM_SLOT_CANCELLATION_REQUESTED' => 'Annulation de salle demandée',
+        'ROOM_SLOT_CANCELLATION_REFUSED' => 'Annulation de salle refusée',
+        'ROOM_SLOT_RESERVATION_CANCELLED' => 'Réservation de salle annulée',
     ];
 
     private const USER_LABELS = [
@@ -273,7 +276,17 @@ final class AuditEventActivityMapper
             AuditEventType::MISSION_ENCODING_TAKEN_OVER => sprintf("%s a repris l'encodage de %s sur la %s pour le terminer et le valider%s",
                 $who, $p['instrumentistName'] ?? "l'instrumentiste", $m ?? 'mission',
                 ($p['hoursMissing'] ?? false) === true ? ' — heures prestées encore à déclarer' : '') . $site,
-            AuditEventType::ROOM_SLOT_TAKEN_OVER => sprintf('%s a repris la salle du %s', $who, self::dmy($p['occurrenceDate'] ?? null)) . $site,
+            AuditEventType::ROOM_SLOT_TAKEN_OVER => (($p['source'] ?? null) === 'FREE_POST'
+                ? sprintf('%s a réservé le poste libre « %s » du %s', $who, $p['freePostTitle'] ?? '—', self::dmy($p['occurrenceDate'] ?? null))
+                : sprintf('%s a repris la salle du %s', $who, self::dmy($p['occurrenceDate'] ?? null))) . $site,
+            // D-194 (D-2) — firm reservation of a free-post date.
+            AuditEventType::ROOM_SLOT_CANCELLATION_REQUESTED => sprintf('%s demande l\'annulation de sa réservation « %s » du %s (motif : %s)',
+                $who, $p['freePostTitle'] ?? '—', self::dmy($p['occurrenceDate'] ?? null), $p['requestReason'] ?? '—') . $site,
+            AuditEventType::ROOM_SLOT_CANCELLATION_REFUSED => sprintf('%s a refusé l\'annulation demandée par %s pour « %s » du %s',
+                $who, $p['requestedByName'] ?? 'le chirurgien', $p['freePostTitle'] ?? '—', self::dmy($p['occurrenceDate'] ?? null)) . $site,
+            AuditEventType::ROOM_SLOT_RESERVATION_CANCELLED => sprintf('%s a annulé la réservation de %s pour « %s » du %s — salle %s',
+                $who, $p['previousTakenByName'] ?? 'le chirurgien', $p['freePostTitle'] ?? '—', self::dmy($p['occurrenceDate'] ?? null),
+                ($p['reopenRoom'] ?? false) === true ? 'remise à disposition' : 'retirée') . $site,
             // D-194 — exceptions ponctuelles d'un poste libre (aucune mission).
             AuditEventType::ROOM_SLOT_WITHDRAWN => sprintf('%s a retiré la date du %s du poste libre « %s »', $who, self::dmy($p['occurrenceDate'] ?? null), $p['freePostTitle'] ?? '—') . $site,
             AuditEventType::ROOM_SLOT_RESTORED => sprintf('%s a rendu la date du %s du poste libre « %s »', $who, self::dmy($p['occurrenceDate'] ?? null), $p['freePostTitle'] ?? '—') . $site,

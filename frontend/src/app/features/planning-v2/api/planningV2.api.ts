@@ -36,6 +36,7 @@ import type {
   ReleasedRoomSlotListResponse,
   ReleasedRoomSlotCountResponse,
   ReleasedRoomSlotV2,
+  RoomCancellationRequestItemV2,
   FreeSchedulePostV2,
   FreePostInput,
   FreePostImpactV2,
@@ -570,6 +571,8 @@ export async function getAvailableRoomsForManager(params?: {
   dateFrom?: string;
   dateTo?: string;
   period?: ShiftPeriod;
+  /** D-194 — origine : salle libérée par absence ou date de poste libre. */
+  source?: "ABSENCE_RELEASE" | "FREE_POST";
 }): Promise<ReleasedRoomSlotListResponse> {
   const res = await apiClient.get("/api/planning/available-rooms", { params });
   return res.data;
@@ -609,14 +612,44 @@ export async function getMyAvailableRoom(slotId: number): Promise<ReleasedRoomSl
  * crée la Mission OPEN dans la même transaction — jamais deux appels côté client. 409
  * `ROOM_SLOT_ALREADY_TAKEN` (+ `error.takenBy`) si un autre chirurgien l'a prise avant.
  */
-export async function takeOverReleasedRoom(slotId: number): Promise<ReleasedRoomSlotV2> {
-  const res = await apiClient.post(`/api/available-rooms/${slotId}/take-over`);
+export async function takeOverReleasedRoom(slotId: number, opts?: { firmCommitmentAcknowledged?: boolean }): Promise<ReleasedRoomSlotV2> {
+  // D-194 (D-2) — a free post's date is reserved only with the acknowledgement of the firm-commitment
+  // warning the dialog showed (refused by the server otherwise: FREE_POST_COMMITMENT_NOT_ACKNOWLEDGED).
+  const res = await apiClient.post(`/api/available-rooms/${slotId}/take-over`, opts?.firmCommitmentAcknowledged ? { firmCommitmentAcknowledged: true } : undefined);
   return res.data;
 }
 
 /** D-124 — « Libérer la salle » : annule la Mission de reprise et rend le créneau disponible. */
 export async function releaseReleasedRoom(slotId: number): Promise<ReleasedRoomSlotV2> {
   const res = await apiClient.post(`/api/available-rooms/${slotId}/release`);
+  return res.data;
+}
+
+/** D-194 (Batch 03, D-2) — le chirurgien demande l'annulation motivée de sa réservation ferme. */
+export async function requestRoomCancellation(slotId: number, reason: string): Promise<ReleasedRoomSlotV2> {
+  const res = await apiClient.post(`/api/available-rooms/${slotId}/cancellation-request`, { reason });
+  return res.data;
+}
+
+/** D-194 (D-2) — un manager annule directement une réservation ; il choisit le sort de la salle. */
+export async function cancelRoomReservation(slotId: number, reason: string, reopenRoom: boolean): Promise<ReleasedRoomSlotV2> {
+  const res = await apiClient.post(`/api/available-rooms/${slotId}/cancel-reservation`, { reason, reopenRoom });
+  return res.data;
+}
+
+/** D-194 (D-2) — demandes d'annulation (managers) ; PENDING par défaut. */
+export async function getRoomCancellationRequests(status: "PENDING" | "ALL" = "PENDING"): Promise<{ items: RoomCancellationRequestItemV2[] }> {
+  const res = await apiClient.get(`/api/planning/room-cancellation-requests`, { params: { status } });
+  return res.data;
+}
+
+export async function acceptRoomCancellation(id: number, reopenRoom: boolean, comment?: string): Promise<RoomCancellationRequestItemV2> {
+  const res = await apiClient.post(`/api/planning/room-cancellation-requests/${id}/accept`, { reopenRoom, comment: comment || null });
+  return res.data;
+}
+
+export async function refuseRoomCancellation(id: number, comment?: string): Promise<RoomCancellationRequestItemV2> {
+  const res = await apiClient.post(`/api/planning/room-cancellation-requests/${id}/refuse`, { comment: comment || null });
   return res.data;
 }
 

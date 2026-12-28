@@ -18261,8 +18261,9 @@ mission publiée, exception, absence, désactivation / réactivation, autres mod
 
 ## D-194 — Postes libres récurrents sans chirurgien (Batch 02) ; décisions du 2026-12-24
 
-**Statut** : Batch 02 implémenté localement (branche `feat/d194-postes-libres`), **non fusionné, non
-déployé**. Conception : `docs/planning-v2-free-posts-spec.md` (PR #104), actualisée §17 (2026-12-23)
+**Statut** : Batch 02 en PR #134 (branche `feat/d194-postes-libres`) ; Batch 03 en PR #135 (branche
+`feat/d194-batch03-reservation`, section « Batch 03 » ci-dessous) ; release de repli prête (branche
+`rollback/d194-compat`). **Rien n'est fusionné ni déployé**. Conception : `docs/planning-v2-free-posts-spec.md` (PR #104), actualisée §17 (2026-12-23)
 et §18 (2026-12-24). Audit de reprise : `docs/audits/2026-12-23-reprise-d194-postes-libres.md`.
 
 ### Contexte
@@ -18370,3 +18371,139 @@ les managers. Aucune affiliation n'est jamais créée automatiquement.
   - invisibilité côté chirurgien.
 - `FreePostMaterializationConcurrencyTest` : deux connexions MySQL distinctes ; la matérialisation est sérialisée et ne crée jamais de doublon ; l'unicité est assurée par la base.
 - Frontend : `FreePostFormDialog.test.tsx`, `SurgeonPostsTab.test.tsx` (accordéons exclusifs, actions permises par le serveur), `AvailableRoomsTab.test.tsx` (origine).
+
+### Batch 03 — réservation ferme d'une date de poste libre (2026-12-27)
+
+Le Batch 03 ouvre aux chirurgiens les trois points fermés au Batch 02 (décision 6), avec D-2 et D-4.
+Contrat : `docs/api.md` §53.
+
+1. **Visibilité.** `SURGEON_VISIBLE_SOURCES` vaut `[ABSENCE_RELEASE, FREE_POST]`. Un chirurgien voit les
+   dates des sites où il est affilié (`SiteMembership`), jamais le passé. Aucune affiliation n'est créée
+   automatiquement, et aucune notification n'annonce une nouvelle date de poste libre.
+2. **Réservation (D-4).** Elle réutilise la reprise D-124 (`ReleasedRoomSlotTakeoverService::takeOverInTransaction`) :
+   - verrou `PESSIMISTIC_WRITE` sur la date ;
+   - **une seule réservation par date**, et **une seule mission par réservation** (UNIQUE
+     `takeover_mission_id`, migration `Version20261226100000`, additive) ;
+   - mission `OPEN` au pool, publiée aussitôt, sans priorité 48 h ;
+   - rattachement à la version `ACTIVE` du mois si elle existe, sans version sinon ;
+   - **aucune mission avant réservation** ;
+   - rejeu idempotent par le même chirurgien.
+
+   Contrôles :
+   - absence du chirurgien ;
+   - conflit sur un autre site (missions, brouillons, postes nominatifs non générés) ;
+   - double salle sur le même site permise (D-119, D-156 inchangé).
+
+   Une demande D-177 n'est jamais rapprochée d'une date de poste libre.
+3. **Réservation ferme (D-2).** L'avertissement validé est affiché avant la confirmation. Le serveur exige
+   `firmCommitmentAcknowledged: true` (`409 FREE_POST_COMMITMENT_NOT_ACKNOWLEDGED` sinon), si bien qu'un frontend
+   en cache, antérieur au Batch 03, ne peut pas réserver sans l'avoir montré.
+   - `release` est refusé sur une date de poste libre.
+   - Le chirurgien dépose une demande motivée (`RoomReservationCancellationRequest`, UNIQUE `pending_slot_id` :
+     une seule demande en attente par date).
+   - Tant que la demande est en attente, rien ne change.
+   - Le manager accepte : la mission est annulée par le workflow existant, l'instrumentiste est prévenue, et
+     la date est remise à disposition ou retirée (`RESERVATION_CANCELLED`).
+   - Le manager refuse : rien ne change.
+   - Le manager peut aussi annuler directement.
+   - Une mission commencée ne s'annule plus.
+
+   Audit : `ROOM_SLOT_CANCELLATION_REQUESTED`, `_REFUSED` et `ROOM_SLOT_RESERVATION_CANCELLED`. Notifications :
+   `ROOM_CANCELLATION_REQUESTED` (managers) et `ROOM_CANCELLATION_DECIDED` (chirurgien).
+4. **RBAC** : `ReleasedRoomSlotVoter::REQUEST_CANCELLATION` / `CANCEL_RESERVATION` ; `PlanningVoter::PLANNING_MANAGE`
+   pour les décisions.
+
+#### Correctifs issus de la recette navigateur (2026-12-27/28)
+
+| ID | Défaut | Correctif |
+|---|---|---|
+| A-01 | Un double clic sur « Créer le poste libre » créait deux postes. | Garde de soumission synchrone dans `FreePostFormDialog`. |
+| A-02 | Le conflit de réservation parlait de « reprise ». | Message « Cette salle vient d'être réservée par Dr X. » pour une date de poste libre. |
+| A-03 | La liste « Salles disponibles » du chirurgien était tronquée à 100 sans le dire. | Chargement par pages (« Afficher plus de dates »). |
+| A-04 | Un frontend ancien en cache réservait sans l'avertissement D-2. | Accusé `firmCommitmentAcknowledged` exigé par le serveur. |
+| A-05 | La matérialisation retirait (`POST_CHANGED`) des dates publiées au-delà de l'horizon du jour (exécution avec une horloge en avance, horizon raccourci). | Une date existante est jugée d'après la règle, jamais d'après l'horizon ; la création reste bornée à l'horizon. |
+
+Chaque correctif a son test, qui échoue sans lui.
+
+#### Retour arrière (D-187) — procédure testée en recette
+
+La release de repli `rollback/d194-compat` (`c61f91c1`, base production `34b396dc`) :
+- embarque les deux migrations D-194 ;
+- sait lire toutes les données D-194 (`post_id` NULL, `source`, `WITHDRAWN`, nouvelles valeurs d'énumération) ;
+- ne sert jamais une date `FREE_POST` et refuse toute action dessus.
+
+**Elle n'est jamais fusionnée.** Ordre de mise en production :
+1. sauvegarde vérifiée ;
+2. release de repli, qui active le code puis exécute les migrations aussitôt ;
+3. release D-194.
+
+En cas de retour arrière, bascule vers la release de repli : `deploy/rollback/enum-compat.php` doit répondre
+« compatible ».
+- **Ne jamais exécuter `migrations:migrate prev` / `down()`** : il supprime les lignes `FREE_POST`.
+- **Ne jamais revenir directement à la production antérieure** : le contrôle répond `exit 3` dès qu'une
+  valeur `WITHDRAWN` existe.
+
+Constats :
+- **F-1** : une colonne mappée pas encore migrée comptait comme une erreur. Corrigé dans `enum-compat.php` :
+  elle est « absente ».
+- **F-2** : entre l'activation et la migration, des `500` brefs sont possibles. Fenêtre de quelques
+  secondes, à exécuter hors activité.
+
+Recette sur MySQL réel, avec des données D-194 riches (postes, réservations, demandes en attente,
+annulations, dates retirées) :
+- feature → repli : aucune ligne perdue, modifiée ou dupliquée ;
+- le repli masque les postes libres ;
+- le flux D-124 fonctionne ;
+- une mission issue d'un poste libre reste exploitable ;
+- repli → feature : 0 migration, données intactes, matérialisation sans doublon ;
+- une demande ouverte avant le repli est décidée après la réinstallation.
+
+#### Recette complémentaire (2026-12-28)
+
+Sur MySQL réel, dans le navigateur, avec des missions passées obtenues en vieillissant des données
+fictives :
+- une mission issue d'un poste libre se traite comme une autre : heures, interventions, matériel,
+  validation, valorisation, verrouillage, facture firme, « Mes heures » ;
+- une date non réservée ne produit ni heures, ni ligne financière, ni facture ;
+- le planning personnel, le mode Modification du planning et D-177 sont inchangés.
+
+Deux constats :
+- **O-3 corrigé.** Hors ligne, la réservation ferme restait en attente sans message, puis partait
+  seule au retour du réseau, même après que le chirurgien avait quitté l'écran. Le serveur revérifiait
+  tout sous verrou, mais l'engagement pouvait partir longtemps après la confirmation.
+  `networkMode: "always"` sur la réservation, la libération et la demande d'annulation : hors ligne,
+  la requête échoue tout de suite avec un message clair, et rien ne part ensuite.
+- **A-06 ouvert (BL-138).** Le retrait de l'affiliation d'un chirurgien garde ses réservations et
+  missions, mais ne lève aucune alerte. Le chirurgien ne voit plus ses réservations du site. Côté
+  instrumentiste, D-196 lève déjà l'alerte. À arbitrer.
+
+Plan de mise en production et du cron : `docs/deploy-plan-d194.md`.
+
+#### Analyse (non implémentée) : étendre D-2 aux reprises D-124
+
+Aujourd'hui, le repreneur d'une salle libérée par absence la libère seul
+(`ReleasedRoomSlotTakeoverService::release`) : la mission est annulée, l'instrumentiste prévenue, la salle
+redevient `AVAILABLE`.
+
+Si D-2 était étendue aux reprises D-124 :
+- `ReleasedRoomSlotVoter::RELEASE` serait refusé au chirurgien pour `ABSENCE_RELEASE` aussi ;
+- `REQUEST_CANCELLATION` et `CANCEL_RESERVATION` cesseraient d'exiger `isFreePostOccurrence()` ;
+- la table des demandes est déjà indépendante de la source : aucune migration nécessaire ;
+- l'écran chirurgien remplacerait « Libérer » par « Demander l'annulation », et l'avertissement serait
+  affiché à la reprise.
+
+Points à arbitrer :
+1. **Toutes les reprises, ou seulement à l'approche de la date ?** Une reprise libérée longtemps à l'avance
+   pèse peu.
+2. **Sort des reprises existantes** : elles ont été prises sans avertissement d'engagement ferme.
+3. **Notification « salle disponible » à la remise à disposition** (D-161) : à garder si le manager remet la
+   salle.
+4. **Charge manager** : chaque désistement devient une décision.
+
+Recommandation : ne rien changer avant un retour d'usage des postes libres en production.
+
+#### Hors Batch 03
+
+- Conversion d'un poste nominatif (Batch 02b).
+- Préaffectation (Batches 04 et 05).
+- Activation du cron `app:free-posts:materialize` (autorisation distincte, D-9).

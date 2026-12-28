@@ -160,6 +160,33 @@ class MissionLifecycleNotificationFactory
                 sprintf("Dr %s demande votre intervention sur une affectation (mission du %s, %s).", self::name($mission->getSurgeon()) ?? '', $day, $site),
                 'ASSIGNMENT_REVIEW_REQUESTED',
             ],
+            // D-194 (D-2) — firm reservation of a free-post date.
+            $type === NotificationType::ROOM_CANCELLATION_REQUESTED => [
+                "Demande d'annulation d'une réservation de salle",
+                sprintf("%s demande l'annulation de sa réservation « %s » du %s à %s, à %s. Motif : %s. La réservation reste ferme tant que vous n'avez pas décidé.",
+                    $facts['requestedByName'] ?? 'Un chirurgien', $facts['freePostTitle'] ?? 'poste libre', $day, $hour, $site, $facts['requestReason'] ?? '—'),
+                "Demande d'annulation",
+                sprintf("%s demande l'annulation de sa salle du %s (%s).", $facts['requestedByName'] ?? 'Un chirurgien', $day, $site),
+                'ROOM_CANCELLATION_REQUESTED',
+            ],
+            $type === NotificationType::ROOM_CANCELLATION_DECIDED && ($facts['decision'] ?? null) === 'ACCEPTED' => [
+                "Annulation de votre réservation acceptée",
+                sprintf("Votre demande d'annulation de la salle « %s » du %s à %s, à %s, a été acceptée. La mission est annulée.%s",
+                    $facts['freePostTitle'] ?? 'poste libre', $day, $hour, $site,
+                    ($facts['decisionComment'] ?? null) !== null ? ' Commentaire : ' . $facts['decisionComment'] : ''),
+                'Annulation acceptée',
+                sprintf("Votre salle du %s à %s est annulée.", $day, $site),
+                'ROOM_CANCELLATION_DECIDED',
+            ],
+            $type === NotificationType::ROOM_CANCELLATION_DECIDED => [
+                "Annulation de votre réservation refusée",
+                sprintf("Votre demande d'annulation de la salle « %s » du %s à %s, à %s, a été refusée : votre réservation est maintenue.%s",
+                    $facts['freePostTitle'] ?? 'poste libre', $day, $hour, $site,
+                    ($facts['decisionComment'] ?? null) !== null ? ' Commentaire : ' . $facts['decisionComment'] : ''),
+                'Annulation refusée',
+                sprintf("Votre réservation du %s à %s est maintenue.", $day, $site),
+                'ROOM_CANCELLATION_DECIDED',
+            ],
             $type === NotificationType::SURGEON_POST_COVERED => [
                 'Votre mission est couverte',
                 sprintf('%s a pris en charge votre mission.', $facts['instrumentistName'] ?? 'Une instrumentiste'),

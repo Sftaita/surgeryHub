@@ -182,6 +182,8 @@ final class BusinessDateTimeColumnConventionTest extends TestCase
         'App\Entity\OutboundNotificationAttempt::createdAt' => 'set from new \DateTimeImmutable() in OutboundNotificationAttempt::initializeCreatedAt() (PrePersist), never client input',
 
         // Lot 5 (D-099) — SurgeonMissionRequestService::accept()/reject().
+        'App\Entity\RoomReservationCancellationRequest::createdAt' => 'Clock::now() passed to the constructor by FreePostReservationService (D-194, D-2), never client input',
+        'App\Entity\RoomReservationCancellationRequest::decidedAt' => 'server-generated (Clock::now() when a manager decides, FreePostReservationService), never client input',
         'App\Entity\SurgeonMissionRequest::reviewedAt' => 'set from new \DateTimeImmutable() in SurgeonMissionRequestService::accept()/reject(), never client input',
 
         // Lot 6 (D-100) — EncodingAnomalyReportService::resolve().

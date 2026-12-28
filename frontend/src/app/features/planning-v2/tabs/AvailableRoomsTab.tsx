@@ -1,7 +1,7 @@
 import * as React from "react";
 import {
   Alert, Box, Button, CircularProgress, MenuItem, Select, Stack, Table, TableBody,
-  TableCell, TableHead, TableRow, TablePagination, Typography,
+  TableCell, TableHead, TableRow, TablePagination, TextField, Typography,
 } from "@mui/material";
 
 import { getAvailableRoomsForManager, getAbsenceCommunicationSettings } from "../api/planningV2.api";
@@ -11,6 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { planningV2Colors } from "../theme/tokens";
 import { LiftPriorityDialog, ReleasedRoomHistoryDrawer, RoomOperationalStatus } from "../../room-takeover/RoomTakeoverComponents";
 import type { ReleasedRoomSlotV2 } from "../api/planningV2.types";
+import { CancelReservationDialog, RoomCancellationRequestsPanel } from "../components/RoomCancellationDialogs";
 
 const PERIOD_LABELS: Record<string, string> = { MATIN: "Matin", APRES_MIDI: "Après-midi", JOURNEE: "Journée" };
 
@@ -31,14 +32,22 @@ export function AvailableRoomsTab() {
   const [limit, setLimit] = React.useState(25);
   const [historySlotId, setHistorySlotId] = React.useState<number | null>(null);
   const [liftTarget, setLiftTarget] = React.useState<ReleasedRoomSlotV2 | null>(null);
+  const [cancelTarget, setCancelTarget] = React.useState<ReleasedRoomSlotV2 | null>(null);
+  // D-194 — origin and date filters (server-side).
+  const [source, setSource] = React.useState<"" | "ABSENCE_RELEASE" | "FREE_POST">("");
+  const [dateFrom, setDateFrom] = React.useState("");
+  const [dateTo, setDateTo] = React.useState("");
 
-  React.useEffect(() => { setPage(0); }, [siteId, surgeonId]);
+  React.useEffect(() => { setPage(0); }, [siteId, surgeonId, source, dateFrom, dateTo]);
 
   const query = useQuery({
-    queryKey: ["planning-v2", "available-rooms", { siteId, surgeonId, page, limit }],
+    queryKey: ["planning-v2", "available-rooms", { siteId, surgeonId, source, dateFrom, dateTo, page, limit }],
     queryFn: () => getAvailableRoomsForManager({
       siteId: siteId === "" ? undefined : siteId,
       surgeonId: surgeonId === "" ? undefined : surgeonId,
+      source: source === "" ? undefined : source,
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined,
       page: page + 1,
       limit,
     }),
@@ -82,7 +91,22 @@ export function AvailableRoomsTab() {
             <MenuItem key={s.id} value={s.id}>{s.displayName}</MenuItem>
           ))}
         </Select>
+        <Select
+          size="small" displayEmpty value={source} onChange={(e) => setSource(e.target.value as typeof source)}
+          sx={{ minWidth: 190, fontSize: 13.5 }} inputProps={{ "aria-label": "Origine" }}
+        >
+          <MenuItem value="">Toutes les origines</MenuItem>
+          <MenuItem value="ABSENCE_RELEASE">Libérées par absence</MenuItem>
+          <MenuItem value="FREE_POST">Postes libres</MenuItem>
+        </Select>
+        <TextField size="small" type="date" label="Du" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)}
+          InputLabelProps={{ shrink: true }} sx={{ width: 160 }} />
+        <TextField size="small" type="date" label="Au" value={dateTo} onChange={(e) => setDateTo(e.target.value)}
+          InputLabelProps={{ shrink: true }} sx={{ width: 160 }} />
       </Stack>
+
+      {/* D-194 (D-2) — pending cancellation requests of firm free-post reservations. */}
+      <RoomCancellationRequestsPanel />
 
       {query.isError && <Alert severity="error" sx={{ mb: 2 }}>Impossible de charger les salles disponibles.</Alert>}
 
@@ -124,18 +148,33 @@ export function AvailableRoomsTab() {
                     <TableCell>
                       {slot.status === "CLAIMED" ? (
                         <>
-                          Reprise par {slot.claimedBy?.name ?? "—"}
+                          {slot.source === "FREE_POST" ? "Réservée" : "Reprise"} par {slot.claimedBy?.name ?? "—"}
+                          {slot.cancellationRequest?.status === "PENDING" && (
+                            <Typography component="span" sx={{ display: "block", fontSize: 12.5, color: planningV2Colors.warnFg }}>
+                              Annulation demandée — en attente de décision
+                            </Typography>
+                          )}
+                          {slot.takeoverMission?.status === "CANCELLED" && (
+                            <Typography component="span" sx={{ display: "block", fontSize: 12.5, color: planningV2Colors.critFg }}>
+                              Mission annulée
+                            </Typography>
+                          )}
                           {slot.operational && (
                             <RoomOperationalStatus operational={slot.operational} instrumentistName={slot.takeoverMission?.instrumentist?.name} />
                           )}
                         </>
-                      ) : "Disponible"}
+                      ) : slot.status === "WITHDRAWN" ? "Retirée" : "Disponible"}
                     </TableCell>
                     <TableCell>{new Date(slot.createdAt).toLocaleString("fr-BE")}</TableCell>
                     <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
                       {slot.operational?.state === "PRIORITY_PENDING" && slot.takeoverMission && (
                         <Button size="small" color="warning" onClick={() => setLiftTarget(slot)} data-testid={`lift-priority-${slot.id}`}>
                           Lever la priorité
+                        </Button>
+                      )}
+                      {slot.allowedActions.cancelReservation && (
+                        <Button size="small" color="error" onClick={() => setCancelTarget(slot)} data-testid={`cancel-reservation-${slot.id}`}>
+                          Annuler la réservation
                         </Button>
                       )}
                       <Button size="small" onClick={() => setHistorySlotId(slot.id)} data-testid={`room-history-${slot.id}`}>Historique</Button>
@@ -158,6 +197,7 @@ export function AvailableRoomsTab() {
       )}
 
       <ReleasedRoomHistoryDrawer slotId={historySlotId} onClose={() => setHistorySlotId(null)} />
+      <CancelReservationDialog slot={cancelTarget} onClose={() => setCancelTarget(null)} />
       <LiftPriorityDialog
         open={liftTarget !== null}
         missionId={liftTarget?.takeoverMission?.id ?? null}
