@@ -19,6 +19,7 @@ final class FrenchLabels
         'REASSIGNMENT_REQUIRED' => 'réassignation requise', 'OCCURRENCE_CANCELLED' => 'occurrence annulée',
         'INSTRUMENTIST_INACTIVE' => 'instrumentiste inactive',
         'SITE_AFFILIATION_REMOVED' => 'instrumentiste non affiliée au site',
+        'SURGEON_UNAFFILIATED' => 'chirurgien non affilié au site',
     ];
 
     /** "1, 5" or [1, 5] → "lundi et vendredi" */

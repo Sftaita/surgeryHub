@@ -26,6 +26,7 @@ class SurgeonServiceManager
         private readonly UserRepository $users,
         private readonly ?UserAuditService $userAudit = null,
         private readonly ?\Symfony\Bundle\SecurityBundle\Security $security = null,
+        private readonly ?\App\Service\Availability\InstrumentistAuthorizationChangeReaction $authorizationReaction = null,
     ) {}
 
     public function createSurgeon(CreateSurgeonRequest $dto): User
@@ -173,10 +174,17 @@ class SurgeonServiceManager
             throw new ConflictHttpException('Cannot remove the last site of a surgeon — at least one site is required.');
         }
 
+        $site = $membership->getSite();
         $surgeon->removeSiteMembership($membership);
         $this->audit(static fn (UserAuditService $a, User $actor) => $a->userSiteRemoved($actor, $surgeon, (string) $membership->getSite()?->getName()));
         $this->em->remove($membership);
         $this->em->flush();
+
+        // BL-138 — his future engagements there (reserved rooms included) stay as they are and
+        // become manager alerts, like an instrumentist's (D-196): never cancelled, never unassigned.
+        if ($site !== null) {
+            $this->authorizationReaction?->onSiteMembershipRemoved($surgeon, $site);
+        }
     }
 
     private function buildPlanningTitle(Mission $mission): string

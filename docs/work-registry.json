@@ -1711,7 +1711,7 @@
     {
       "id": "D-194",
       "title": "Postes libres récurrents sans chirurgien et préaffectation conditionnelle (Batches 02 à 05) — BL-074",
-      "description": "Conception complète (PR #104 : architecture B validée le 2026-12-07). Batches 00 (D-195 → D-197) et 01 (D-196) déployés en v2026.12.20-prod. Arbitrages du 2026-12-24 : D-4 publication immédiate, D-2 réservation ferme avec annulation validée par un manager, D-7 / D-9 / D-15 validés (spec §18.1). Batch 02 (postes libres) en PR #134 ; Batch 03 (réservation ferme, D-2, D-4) en PR #135 ; release de repli D-187 sur rollback/d194-compat (jamais fusionnée). Recette navigateur exhaustive du 2026-12-27/28 (anomalies A-01 à A-05 corrigées et retestées, retour arrière testé sur données riches), puis recette complémentaire du 2026-12-28 (encodage, facturation, affiliations, planning, D-177) ; correctif O-3 dans #135 ; A-06 à arbitrer (BL-138). Plan de mise en production et du cron : docs/deploy-plan-d194.md. Rien n'est fusionné ni déployé. ADR D-194 dans docs/decisions.md.",
+      "description": "Conception complète (PR #104 : architecture B validée le 2026-12-07). Batches 00 (D-195 → D-197) et 01 (D-196) déployés en v2026.12.20-prod. Arbitrages du 2026-12-24 : D-4 publication immédiate, D-2 réservation ferme avec annulation validée par un manager, D-7 / D-9 / D-15 validés (spec §18.1). Batch 02 (postes libres) en PR #134 ; Batch 03 (réservation ferme, D-2, D-4) en PR #135 ; release de repli D-187 sur rollback/d194-compat (jamais fusionnée, a30d375a). Recette navigateur exhaustive du 2026-12-27/28 (anomalies A-01 à A-05 corrigées et retestées, retour arrière testé sur données riches), puis recette complémentaire du 2026-12-28 (encodage, facturation, affiliations, planning, D-177) ; correctif O-3 dans #135 ; A-06 (BL-138) corrigé dans la PR dédiée #136, livrée avec les Batches 02 et 03, repli actualisé (a30d375a). Plan de mise en production et du cron : docs/deploy-plan-d194.md. Rien n'est fusionné ni déployé. ADR D-194 dans docs/decisions.md.",
       "kind": "feature",
       "priority": "P1",
       "userImpact": "Impossible de créer un poste libre sans chirurgien dans Planning → Configuration → Postes : les plages récurrentes sans titulaire (Cavell, préparation des plannings de janvier 2027) ne peuvent être ni proposées aux chirurgiens ni préparées pour les instrumentistes.",
@@ -1766,7 +1766,37 @@
           "description": "Batch 02b (conversion), 04 et 05 (préaffectation) : une PR par batch. Extension de D-2 aux reprises D-124 analysée (ADR D-194), non implémentée : à arbitrer."
         }
       ],
-      "nextAction": "Décider la fusion des PR Batch 02 et Batch 03 ; puis mise en production dans l'ordre release de repli → release D-194 (accord explicite) ; affiliation des chirurgiens de Cavell par les managers.",
+      "nextAction": "Décider la fusion des PR #134, #135 puis #136 (BL-138) ; puis mise en production dans l’ordre release de repli (a30d375a) → release D-194, fenêtre de maintenance courte (accord explicite) ; affiliation des chirurgiens de Cavell par les managers.",
+      "lastReviewed": "2026-12-28"
+    },
+    {
+      "id": "BL-138-AFFILIATION-CHIRURGIEN",
+      "title": "Retrait de l’affiliation d’un chirurgien : engagements maintenus, alerte manager (A-06) — BL-138",
+      "description": "Décision de l’utilisateur du 2026-12-28 : PR dédiée, livrée avec les Batches 02 et 03 de D-194. Le retrait de l’affiliation d’un chirurgien à un site lève une alerte SURGEON_UNAFFILIATED par engagement futur (circuit D-196 : PlanningAlert, PlanningAlertRaisedMessage), ne supprime ni n’annule rien, laisse au chirurgien la vue de ses réservations et la demande d’annulation D-2, masque les salles libres du site et refuse toute nouvelle réservation. Aucune migration. Release de repli D-187 actualisée (rollback/d194-compat a30d375a). Tests backend et frontend verts ; recette navigateur B-00 à B-13 et repli RB-01 à RB-04 PASS. ADR : docs/decisions.md, D-194 § BL-138.",
+      "kind": "fix",
+      "priority": "P1",
+      "userImpact": "Quand un manager retirait l’affiliation d’un chirurgien à un site, aucun manager n’était alerté de ses engagements futurs, et le chirurgien ne voyait plus ses réservations de ce site ni ne pouvait en demander l’annulation.",
+      "status": "pr-ouverte",
+      "statusSince": "2026-12-28",
+      "refs": {
+        "decision": "D-194",
+        "branches": [
+          "fix/bl138-retrait-affiliation-chirurgien",
+          "rollback/d194-compat"
+        ],
+        "prs": [
+          136
+        ]
+      },
+      "pendingOps": [
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "utilisateur",
+          "description": "Décision de fusion de la PR #136 après #134 et #135 ; mise en production avec D-194, aucune fusion ni aucun déploiement sans accord explicite."
+        }
+      ],
+      "nextAction": "Décider la fusion de #136 après #134 et #135 ; mise en production avec D-194 (docs/deploy-plan-d194.md).",
       "lastReviewed": "2026-12-28"
     }
   ]

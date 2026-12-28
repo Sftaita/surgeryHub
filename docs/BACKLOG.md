@@ -4,9 +4,10 @@
 > Planning V2). Créé par l'audit global du 2026-12-12 (`docs/audits/2026-12-12-audit-global.md`).
 > Règles de tenue : `CLAUDE.md` § « Gouvernance du backlog ».
 >
-> - **Mise à jour du 2026-12-28 (D-194, PR #135)** : recette complémentaire ; correctif O-3 dans
->   #135 ; O-1, O-2, O-4 et une observation de recette notés (BL-134 à BL-137) ; A-06 à arbitrer
->   (BL-138) ; extension de D-2 aux reprises D-124 proposée (BL-139).
+> - **Mise à jour du 2026-12-28 (D-194, PR #135 et #136)** : recette complémentaire ; correctif O-3
+>   dans #135 ; O-1, O-2, O-4 et une observation de recette notés (BL-134 à BL-137) ; extension de D-2
+>   aux reprises D-124 proposée (BL-139). A-06 (BL-138) arbitré par l'utilisateur et corrigé dans la PR
+>   dédiée #136 ; release de repli actualisée (`a30d375a`).
 > - **Mise à jour du 2026-12-22 (`v2026.12.22-prod`)** : BL-131 et BL-132 (relances congés, PR #127)
 >   déployés et clos.
 > - **Mise à jour du 2026-12-20 (`v2026.12.20-prod`)** : BL-123 (P0) et BL-124 clos et déployés ;
@@ -190,17 +191,36 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
     personnel, modification du planning, D-177.
   - Correctif O-3 dans #135 : hors ligne, une réservation ferme échoue tout de suite avec un message ; elle ne
     part jamais d'elle-même au retour du réseau.
-  - Release de repli `rollback/d194-compat` (`c61f91c1`) prête, jamais fusionnée.
+  - BL-138 (A-06, retrait d'affiliation d'un chirurgien) corrigé dans la PR dédiée #136, empilée sur #135.
+  - Release de repli `rollback/d194-compat` (`a30d375a`, lit aussi les alertes BL-138) prête, jamais fusionnée.
   - Plan de mise en production et du cron : `docs/deploy-plan-d194.md`.
   - Batches 02b, 04 et 05 : pas encore de code.
 - **Prochaine action.**
-  1. Arbitrer A-06 (BL-138).
-  2. Sur accord : fusionner #134 puis #135, puis mettre en production selon `docs/deploy-plan-d194.md`.
-  3. Sur accord distinct : activer le cron `app:free-posts:materialize`.
-  4. Puis les Batches 02b, 04 et 05.
+  1. Sur accord : fusionner #134, #135 puis #136 (BL-138), puis mettre en production selon
+     `docs/deploy-plan-d194.md` (fenêtre de maintenance courte).
+  2. Sur accord distinct : activer le cron `app:free-posts:materialize` (alerte d'échec comprise).
+  3. Puis les Batches 02b, 04 et 05.
 
   Chaque batch fait l'objet d'une PR distincte. Aucune fusion, migration de production, activation de cron ni
   déploiement sans accord explicite.
+
+### BL-138 — Retrait de l'affiliation d'un chirurgien : engagements maintenus, alerte manager (A-06)
+- **Module** : Planning V2 / affiliations. **Statut** : `IN_PROGRESS` (PR #136 ouverte, rien fusionné).
+  **Priorité** : P1.
+- **Constat (recette D-194 C-10, 2026-12-28).** Le retrait de l'affiliation d'un chirurgien gardait ses
+  missions et réservations, mais ne levait aucune alerte. Le chirurgien ne voyait plus ses réservations
+  du site et ne pouvait plus en demander l'annulation. Antérieur à D-194 pour ses autres missions.
+- **Décision de l'utilisateur (2026-12-28).** PR dédiée, livrée avec les Batches 02 et 03. Règles :
+  aucune nouvelle réservation, les engagements sont conservés et restent visibles, l'annulation passe
+  par D-2, une alerte part aux managers, rien n'est annulé automatiquement. Réutiliser le mécanisme
+  D-196.
+- **État réel.**
+  - PR #136 `fix/bl138-retrait-affiliation-chirurgien`, base #135. Alerte `SURGEON_UNAFFILIATED` par le
+    circuit D-196, aucune migration. ADR : `decisions.md`, D-194 § « BL-138 ».
+  - Tests backend et frontend verts. Recette navigateur B-00 à B-13 PASS ; B-11 a échoué à cause du
+    script et sa vérification corrigée est PASS.
+  - Release de repli `a30d375a` : repli rejoué, RB-01 à RB-04 PASS.
+- **Prochaine action.** Sur accord : fusion après #135, puis mise en production avec D-194 (BL-074).
 
 ## 3. Améliorations P2
 
@@ -504,7 +524,6 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 | BL-083 | Push | D-175 : test réel sur un appareil dédié, puis décision d'activer `PUSH_AUTO_RENEW_*` (à `0` aujourd'hui) | P3 | Décision sur mesures | `config/services.yaml:18-19` | Ne pas activer sans mesure |
 | BL-084 | Recettes | Réserves de recette utilisateur non closes : D-157 (suivi des refresh), D-156 (prestation 426/427), D-171 (#1079 « Terminer et valider »), D-179, D-180, STATS-RECETTES-DEPENSES, NOTIFICATION-CENTER, UX-MANAGER-MOBILE | P3 | Retours de l'utilisateur | registre, `pendingOps` | Faire confirmer ou clore chaque réserve |
 | BL-085 | API | Routes sans documentation ni appel frontend : `POST /api/missions/{id}/instrumentist-rating` et `/surgeon-rating` (`RatingController.php:28,41`), `GET /api/instrumentists/with-rates` (`InstrumentistController.php:415`), `POST /api/exports/surgeon-activity` (`ExportController.php:25`), `POST /api/sites/{id}/photo` (`SiteController.php:165`), `POST /api/missions/{id}/encoding/start` | P3 | Décision : documenter ou retirer | contrôleurs cités | Décision |
-| BL-138 | Planning V2 / affiliations | **A-06 (recette D-194 C-10, 2026-12-28)** : le retrait de l'affiliation d'un chirurgien à un site (page Chirurgiens, `SurgeonServiceManager::deleteSiteMembership`) garde ses missions et réservations (correct), mais **ne lève aucune alerte** au manager. Le chirurgien ne voit plus ses réservations de poste libre du site et ne peut plus en demander l'annulation. Antérieur à D-194 pour ses autres missions (postes nominatifs, D-124). Côté instrumentiste, D-196 lève déjà `SITE_AFFILIATION_REMOVED` (C-11) | P1 | Décision : sémantique d'alerte propre au chirurgien (libellé, actions). Une nouvelle valeur d'énumération impose de mettre à jour la release de repli D-187 | recette C-10, C-10b, C-11 ; `InstrumentistAuthorizationChangeReaction::onSiteMembershipRemoved` | Choisir : PR distincte avant la mise en production D-194, ou ajout à #135. Jamais d'annulation automatique |
 
 ---
 
@@ -598,6 +617,7 @@ l'est. Tout élément ouvert du registre doit avoir au moins un lien.
 | `D-164` | BL-061 | livraison |
 | `D-196` | BL-060 | livraison |
 | `D-194` | BL-074 | livraison |
+| `BL-138-AFFILIATION-CHIRURGIEN` | BL-138 | livraison |
 | `D-193` | BL-062 | livraison |
 | `D-195` | BL-093 | livraison |
 | `D-197` | BL-123 | livraison |
@@ -657,4 +677,4 @@ l'est. Tout élément ouvert du registre doit avoir au moins un lien.
 | #98 | BL-047 (à clore) |
 | #97 | BL-020 |
 
-PR ouvertes : #104 → BL-074. Le 2026-12-13 : #120 et #119 fusionnées ; #90, #92, #94, #99 et #102 consolidées dans #121 (BL-026) et fermées.
+PR ouvertes : #104, #134, #135 → BL-074 ; #136 → BL-138. Le 2026-12-13 : #120 et #119 fusionnées ; #90, #92, #94, #99 et #102 consolidées dans #121 (BL-026) et fermées.
