@@ -1711,7 +1711,7 @@
     {
       "id": "D-194",
       "title": "Postes libres récurrents sans chirurgien et préaffectation conditionnelle (Batches 02 à 05) — BL-074",
-      "description": "Conception complète (PR #104 : architecture B validée le 2026-12-07). Batches 00 (D-195 → D-197) et 01 (D-196) déployés en v2026.12.20-prod. Arbitrages du 2026-12-24 : D-4 publication immédiate, D-2 réservation ferme avec annulation validée par un manager, D-7 / D-9 / D-15 validés (spec §18.1). Batch 02 (postes libres) en PR #134 ; Batch 03 (réservation ferme, D-2, D-4) en PR #135 ; release de repli D-187 sur rollback/d194-compat (jamais fusionnée, a30d375a). Recette navigateur exhaustive du 2026-12-27/28 (anomalies A-01 à A-05 corrigées et retestées, retour arrière testé sur données riches), puis recette complémentaire du 2026-12-28 (encodage, facturation, affiliations, planning, D-177) ; correctif O-3 dans #135 ; A-06 (BL-138) corrigé dans la PR dédiée #136, livrée avec les Batches 02 et 03, repli actualisé (a30d375a). Plan de mise en production et du cron : docs/deploy-plan-d194.md. Rien n'est fusionné ni déployé. ADR D-194 dans docs/decisions.md.",
+      "description": "Conception complète (PR #104 : architecture B validée le 2026-12-07). Batches 00 (D-195 → D-197) et 01 (D-196) déployés en v2026.12.20-prod. Arbitrages du 2026-12-24 : D-4 publication immédiate, D-2 réservation ferme avec annulation validée par un manager, D-7 / D-9 / D-15 validés (spec §18.1). Batch 02 (postes libres) en PR #134 ; Batch 03 (réservation ferme, D-2, D-4) en PR #135 ; release de repli D-187 sur rollback/d194-compat (jamais fusionnée, a30d375a). Recette navigateur exhaustive du 2026-12-27/28 (anomalies A-01 à A-05 corrigées et retestées, retour arrière testé sur données riches), puis recette complémentaire du 2026-12-28 (encodage, facturation, affiliations, planning, D-177) ; correctif O-3 dans #135 ; A-06 (BL-138) corrigé dans la PR dédiée #136, livrée avec les Batches 02 et 03, repli actualisé (a30d375a). Plan de mise en production et du cron : docs/deploy-plan-d194.md. Rien n'est fusionné ni déployé. ADR D-194 dans docs/decisions.md. Batches 02 et 03 et BL-138 déployés le 2026-12-28 (v2026.12.28-prod, 962d4f54) ; cron app:free-posts:materialize activé le même jour ; Batches 02b, 04 et 05 restants.",
       "kind": "feature",
       "priority": "P1",
       "userImpact": "Impossible de créer un poste libre sans chirurgien dans Planning → Configuration → Postes : les plages récurrentes sans titulaire (Cavell, préparation des plannings de janvier 2027) ne peuvent être ni proposées aux chirurgiens ni préparées pour les instrumentistes.",
@@ -1729,7 +1729,17 @@
         "prs": [
           104,
           134,
-          135
+          135,
+          136
+        ],
+        "commits": [
+          "7feb395a",
+          "17d64673",
+          "962d4f54"
+        ],
+        "migrations": [
+          "Version20261224100000",
+          "Version20261226100000"
         ]
       },
       "pendingOps": [
@@ -1743,15 +1753,19 @@
         },
         {
           "type": "validation",
-          "status": "en-attente",
+          "status": "fait",
           "validation": "utilisateur",
-          "description": "Relecture et décision de fusion des PR Batch 02 (#134) et Batch 03 (#135) ; aucune fusion ni aucun déploiement sans accord explicite."
+          "description": "Fusion des PR #134, #135 et #136, autorisée par l’utilisateur le 2026-12-28.",
+          "confirmedAt": "2026-12-28",
+          "evidence": "PR #134 (60350046), #135 (608c39e3), #136 (962d4f54) fusionnées ; CI verte (backend, inventory, frontend) sur chaque tête."
         },
         {
           "type": "activation-configuration",
-          "status": "en-attente",
+          "status": "fait",
           "validation": "utilisateur",
-          "description": "Mise en production sur accord : sauvegarde vérifiée, release de repli rollback/d194-compat (activation puis migrations Version20261224100000 et Version20261226100000 aussitôt), puis release D-194. Ne jamais exécuter down() (supprime les lignes FREE_POST). Activation du cron app:free-posts:materialize sur autorisation distincte (D-9)."
+          "description": "Mise en production : sauvegarde vérifiée, release de repli a30d375a activée puis migrations Version20261224100000 et Version20261226100000, puis release D-194 ; cron app:free-posts:materialize activé (00:20 Europe/Brussels).",
+          "confirmedAt": "2026-12-28",
+          "evidence": "docs/production.md, ligne v2026.12.28-prod et section « Tâche planifiée — postes libres (D-194) » ; app:release:show OFFICIAL v2026.12.28-prod ; crontab -l | grep -c free_posts_materialize.sh = 1."
         },
         {
           "type": "validation",
@@ -1764,9 +1778,21 @@
           "status": "en-attente",
           "validation": "utilisateur",
           "description": "Batch 02b (conversion), 04 et 05 (préaffectation) : une PR par batch. Extension de D-2 aux reprises D-124 analysée (ADR D-194), non implémentée : à arbitrer."
+        },
+        {
+          "type": "activation-configuration",
+          "status": "en-attente",
+          "validation": "utilisateur",
+          "description": "Adresse du destinataire de l’alerte e-mail d’échec du cron (ALERT_TO dans /home/deploy/.config/surgicalhub-cron-alert.conf, hors dépôt) : à fournir par l’utilisateur ; expéditeur notifications@surgicalhub.be déjà renseigné."
+        },
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "utilisateur",
+          "description": "Validation fonctionnelle de la mise en production du 2026-12-28 avec des comptes réels (aucun compte de test créé en production, consigne « aucune donnée fictive »)."
         }
       ],
-      "nextAction": "Décider la fusion des PR #134, #135 puis #136 (BL-138) ; puis mise en production dans l’ordre release de repli (a30d375a) → release D-194, fenêtre de maintenance courte (accord explicite) ; affiliation des chirurgiens de Cavell par les managers.",
+      "nextAction": "Valider la mise en production du 2026-12-28 ; fournir le destinataire de l’alerte e-mail du cron ; affiliation des chirurgiens de Cavell par les managers ; puis, sur accord, les Batches 02b, 04 et 05.",
       "lastReviewed": "2026-12-28"
     },
     {
@@ -1776,7 +1802,7 @@
       "kind": "fix",
       "priority": "P1",
       "userImpact": "Quand un manager retirait l’affiliation d’un chirurgien à un site, aucun manager n’était alerté de ses engagements futurs, et le chirurgien ne voyait plus ses réservations de ce site ni ne pouvait en demander l’annulation.",
-      "status": "pr-ouverte",
+      "status": "deploye",
       "statusSince": "2026-12-28",
       "refs": {
         "decision": "D-194",
@@ -1786,18 +1812,24 @@
         ],
         "prs": [
           136
+        ],
+        "commits": [
+          "962d4f54"
         ]
       },
       "pendingOps": [
         {
           "type": "validation",
-          "status": "en-attente",
+          "status": "fait",
           "validation": "utilisateur",
-          "description": "Décision de fusion de la PR #136 après #134 et #135 ; mise en production avec D-194, aucune fusion ni aucun déploiement sans accord explicite."
+          "description": "Fusion de #136 après #134 et #135 et mise en production avec D-194, autorisées par l’utilisateur le 2026-12-28.",
+          "confirmedAt": "2026-12-28",
+          "evidence": "PR #136 fusionnée (962d4f54) ; v2026.12.28-prod OFFICIAL ; docs/production.md, ligne v2026.12.28-prod."
         }
       ],
-      "nextAction": "Décider la fusion de #136 après #134 et #135 ; mise en production avec D-194 (docs/deploy-plan-d194.md).",
-      "lastReviewed": "2026-12-28"
+      "nextAction": "Aucune : déployé le 2026-12-28 (v2026.12.28-prod).",
+      "lastReviewed": "2026-12-28",
+      "prodEvidence": "v2026.12.28-prod (962d4f54, OFFICIAL) : release active ; merge de #136, arbre identique à la tête testée 6902d1cf ; app:release:show OFFICIAL."
     }
   ]
 }

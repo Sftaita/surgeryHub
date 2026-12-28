@@ -51,3 +51,7 @@ CRON_TZ=UTC
 
 # D-177 — expiration des priorités de reprise de salle (filet de sécurité, 2026-10-31)
 */5 * * * * /home/deploy/scripts/room_takeover_expire_priorities.sh >> /home/deploy/logs/room-takeover-expire-priorities.log 2>&1
+
+# D-194 — prolongation quotidienne de l horizon des postes libres, 00:20 Europe/Brussels. Ce cron ignore CRON_TZ :
+# lancé à 22:20 et 23:20 UTC, le script ne s exécute qu au passage de 00:xx Bruxelles. RETIRER avant tout repli.
+20 22,23 * * * /home/deploy/scripts/free_posts_materialize.sh >> /home/deploy/logs/free-posts-materialize.log 2>&1
