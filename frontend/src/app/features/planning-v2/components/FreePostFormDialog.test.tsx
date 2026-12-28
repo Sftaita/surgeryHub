@@ -83,6 +83,18 @@ describe("FreePostFormDialog — D-194", () => {
     expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("surgeonId");
   }, 15000);
 
+  it("double clic sur « Créer le poste libre » : une seule création (recette D-194, A-01)", async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderDialog();
+    const siteLabel = screen.getByText("Site");
+    await user.click(within(siteLabel.closest("div")!).getByRole("combobox"));
+    await user.click(await screen.findByText("Delta"));
+    await waitFor(() => expect(screen.getByLabelText("Titre du poste")).toHaveValue("Lundi – Delta"));
+
+    await user.dblClick(screen.getByRole("button", { name: "Créer le poste libre" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  }, 15000);
+
   it("modifie un poste : site figé, date de référence conservée, et réservations conservées annoncées avant d'enregistrer", async () => {
     previewMock.mockImplementation(() => Promise.resolve(preview({
       referenceDate: "2026-12-23",

@@ -506,9 +506,19 @@ class FreeSchedulePostService
      */
     private function plan(FreeSchedulePost $post, array $existing, ?array $previousHours, \DateTimeImmutable $today): array
     {
+        // Recette D-194 (A-05) — a date already published beyond today's horizon (a run with the clock
+        // ahead, a shorter horizon in a later release) is judged against the rule, never withdrawn only for
+        // lying past the horizon: the rule is read up to the last existing date, creation stays bounded.
+        $horizonEnd = self::horizonEnd($today);
+        $until = $horizonEnd;
+        foreach ($existing as $slot) {
+            if ($slot->getOccurrenceDate() > $until) {
+                $until = $slot->getOccurrenceDate();
+            }
+        }
         $target = [];
         if ($post->isActive()) {
-            foreach ($this->expander->occurrences($post->getRecurrence(), $post->getStartDate(), $post->getEndDate(), $today, self::horizonEnd($today)) as $date) {
+            foreach ($this->expander->occurrences($post->getRecurrence(), $post->getStartDate(), $post->getEndDate(), $today, $until) as $date) {
                 $target[$date->format('Y-m-d')] = $date;
             }
         }
@@ -541,7 +551,7 @@ class FreeSchedulePostService
             }
         }
         foreach ($target as $key => $date) {
-            if (!isset($byDate[$key])) {
+            if (!isset($byDate[$key]) && $date <= $horizonEnd) {
                 $create[] = $date;
             }
         }

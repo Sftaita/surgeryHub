@@ -159,8 +159,15 @@ export function FreePostFormDialog({ open, onClose, onSubmit, submitting, sites,
   const canSubmit = title.trim() !== "" && siteId !== null && recurrenceComplete && availablePeriods.length > 0
     && !previewQuery.isError && startTime !== "" && endTime !== "";
 
+  // Recette D-194 (A-01) — a double click fired two creations before `submitting` re-rendered the
+  // button disabled: one submission per opening, released when the request ends.
+  const inFlight = React.useRef(false);
+  React.useEffect(() => { if (!submitting) inFlight.current = false; }, [submitting]);
+  React.useEffect(() => { inFlight.current = false; }, [open]);
+
   function handleSubmit() {
-    if (!canSubmit) return;
+    if (!canSubmit || submitting || inFlight.current) return;
+    inFlight.current = true;
     onSubmit({
       title: title.trim(),
       siteId: siteId as number,

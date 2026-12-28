@@ -152,6 +152,30 @@ final class FreeSchedulePostFunctionalTest extends WebTestCase
             'SELECT COUNT(*) FROM (SELECT occurrence_date FROM released_operating_room_slot WHERE free_post_id = ? GROUP BY occurrence_date HAVING COUNT(*) > 1) d', [$post['id']]));
     }
 
+    public function test_a_date_published_past_todays_horizon_stays_available_while_the_rule_produces_it(): void
+    {
+        // Recette D-194 (A-05) — a run with the clock three weeks ahead (skewed host) published dates past
+        // today's horizon; the next normal run must not withdraw them for that reason alone.
+        Clock::set(new MockClock('2026-12-21 10:00:00', 'Europe/Brussels'));
+        $post = $this->createPost(['recurrence' => $this->weekly([3])]);
+        Clock::set(new MockClock('2027-01-11 06:00:00', 'Europe/Brussels'));
+        $this->runMaterialize();
+        $ahead = $this->dates($post['id']);
+        self::assertSame('2027-04-07', end($ahead));
+
+        Clock::set(new MockClock('2026-12-21 12:00:00', 'Europe/Brussels'));
+        $this->runMaterialize();
+        self::assertSame($ahead, $this->dates($post['id']), 'nothing created twice, nothing deleted');
+        self::assertSame(0, (int) $this->db->fetchOne("SELECT COUNT(*) FROM released_operating_room_slot WHERE free_post_id = ? AND status <> 'AVAILABLE'", [$post['id']]));
+
+        // The rule still decides beyond the horizon: an end date before them withdraws them (never deleted).
+        $updated = $this->api('PATCH', '/api/planning/free-posts/' . $post['id'], ['endDate' => '2027-03-17']);
+        self::assertSame(3, $updated['impact']['withdrawn']);
+        self::assertSame(['WITHDRAWN', 'POST_CHANGED'], $this->statusAndReason($this->slotId($post['id'], '2027-04-07')));
+        self::assertSame(['AVAILABLE', null], $this->statusAndReason($this->slotId($post['id'], '2027-03-17')));
+        self::assertSame($ahead, $this->dates($post['id']));
+    }
+
     // ── Modifications jamais destructives ────────────────────────────────────
 
     public function test_changing_the_recurrence_withdraws_unreserved_dates_keeps_reserved_ones_and_can_be_undone(): void
