@@ -5,6 +5,7 @@ namespace App\Controller\Api;
 use App\Entity\Mission;
 use App\Entity\ReleasedOperatingRoomSlot;
 use App\Entity\User;
+use App\Enum\ReleasedRoomSlotSource;
 use App\Enum\ReleasedRoomSlotStatus;
 use App\Enum\ShiftPeriod;
 use App\Repository\ReleasedOperatingRoomSlotRepository;
@@ -89,6 +90,7 @@ class AvailableRoomsController extends AbstractController
             dateFrom: $f['dateFrom'],
             dateTo: $f['dateTo'],
             period: $f['period'],
+            sources: $f['source'] !== null ? [$f['source']] : null,
         );
 
         return $this->json([
@@ -141,6 +143,7 @@ class AvailableRoomsController extends AbstractController
             dateTo: $f['dateTo'],
             period: $f['period'],
             visibleToSurgeonId: $currentUser->getId(),
+            sources: ReleasedOperatingRoomSlotRepository::SURGEON_VISIBLE_SOURCES,
         );
 
         return $this->json([
@@ -165,7 +168,7 @@ class AvailableRoomsController extends AbstractController
             throw $this->createAccessDeniedException();
         }
 
-        $slot = $this->slots->findVisibleToSurgeon($id, $this->affiliatedSiteIds($currentUser), (int) $currentUser->getId());
+        $slot = $this->slots->findVisibleToSurgeon($id, $this->affiliatedSiteIds($currentUser), (int) $currentUser->getId(), ReleasedOperatingRoomSlotRepository::SURGEON_VISIBLE_SOURCES);
         if ($slot === null) {
             return $this->json(['error' => ['code' => 'ROOM_SLOT_UNAVAILABLE', 'message' => 'Cette salle n\'est plus disponible.']], 404);
         }
@@ -199,6 +202,7 @@ class AvailableRoomsController extends AbstractController
             dateFrom: $f['dateFrom'],
             dateTo: $f['dateTo'],
             period: $f['period'],
+            sources: ReleasedOperatingRoomSlotRepository::SURGEON_VISIBLE_SOURCES,
         );
 
         return $this->json(['count' => $count]);
@@ -219,7 +223,7 @@ class AvailableRoomsController extends AbstractController
     }
 
     /**
-     * @return array{siteId: ?int, status: ?string, surgeonId: ?int, includePast: bool, page: int, limit: int, dateFrom: ?\DateTimeImmutable, dateTo: ?\DateTimeImmutable, period: ?string}|JsonResponse
+     * @return array{siteId: ?int, status: ?string, surgeonId: ?int, includePast: bool, page: int, limit: int, dateFrom: ?\DateTimeImmutable, dateTo: ?\DateTimeImmutable, period: ?string, source: ?ReleasedRoomSlotSource}|JsonResponse
      */
     private function parseFilters(Request $request, bool $allowSurgeonFilter, bool $allowIncludePast): array|JsonResponse
     {
@@ -251,6 +255,16 @@ class AvailableRoomsController extends AbstractController
             }
         }
 
+        // D-194 — origin filter (managers: ABSENCE_RELEASE or FREE_POST).
+        $source = null;
+        $rawSource = $request->query->getString('source', '');
+        if ($rawSource !== '') {
+            $source = ReleasedRoomSlotSource::tryFrom($rawSource);
+            if ($source === null) {
+                return $this->json(['error' => ['message' => 'source invalide.']], 400);
+            }
+        }
+
         $period = null;
         $rawPeriod = $request->query->getString('period', '');
         if ($rawPeriod !== '') {
@@ -270,6 +284,7 @@ class AvailableRoomsController extends AbstractController
             'dateFrom' => $dateFrom,
             'dateTo' => $dateTo,
             'period' => $period,
+            'source' => $source,
         ];
     }
 
@@ -281,6 +296,12 @@ class AvailableRoomsController extends AbstractController
 
         return [
             'id' => $s->getId(),
+            // D-194 — origin: a room released by an absence, or a date of a free recurring post.
+            'source' => $s->getSource()->value,
+            'freePost' => $s->getFreePost() !== null ? [
+                'id' => $s->getFreePost()->getId(),
+                'title' => $s->getFreePost()->getTitle(),
+            ] : null,
             'site' => $s->getSite() !== null ? [
                 'id' => $s->getSite()->getId(),
                 'name' => $s->getSite()->getName(),

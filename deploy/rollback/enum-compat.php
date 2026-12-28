@@ -17,6 +17,11 @@
  *
  * Volontairement autonome (aucune classe du dépôt) : il doit fonctionner avec le code d'une release
  * antérieure à son écriture.
+ *
+ * D-194 — une table ou une colonne que la cible mappe mais qui n'existe pas encore en base (release
+ * dont la migration additive s'exécute APRÈS l'activation, remote.sh `migrate`) ne contient aucune
+ * valeur : elle est déclarée « absente » et comptée à part, jamais en erreur. Toute autre erreur reste
+ * un contrôle impossible (fail-closed).
  */
 
 use Doctrine\DBAL\Connection;
@@ -26,7 +31,7 @@ use Doctrine\ORM\Mapping\ClassMetadata;
 /**
  * @return list<array{table: string, column: string, enum: string, value: string, rows: int}>
  */
-function surgicalhub_enum_incompatibilities(EntityManagerInterface $em, ?int &$checkedColumns = null): array
+function surgicalhub_enum_incompatibilities(EntityManagerInterface $em, ?int &$checkedColumns = null, ?array &$absentColumns = null): array
 {
     $connection = $em->getConnection();
     $platform = $connection->getDatabasePlatform();
@@ -49,6 +54,19 @@ function surgicalhub_enum_incompatibilities(EntityManagerInterface $em, ?int &$c
         }
     }
     ksort($columns);
+
+    // Columns that exist in the database now (lower-cased), per table: a mapped column missing here
+    // holds no value yet (its migration runs after activation) — nothing the target could misread.
+    $existing = [];
+    $schema = $connection->createSchemaManager();
+    $absentColumns = [];
+    foreach ($columns as $key => $c) {
+        $existing[$c['table']] ??= array_map('strtolower', array_keys($schema->listTableColumns($c['table'])));
+        if (!in_array(strtolower($c['column']), $existing[$c['table']], true)) {
+            $absentColumns[] = $key;
+            unset($columns[$key]);
+        }
+    }
     $checkedColumns = count($columns);
 
     $problems = [];
@@ -113,10 +131,13 @@ function surgicalhub_read_only(Connection $connection, callable $read): void
 }
 
 /** @param list<array{table: string, column: string, enum: string, value: string, rows: int}> $problems */
-function surgicalhub_enum_report(array $problems, int $checkedColumns): int
+function surgicalhub_enum_report(array $problems, int $checkedColumns, array $absentColumns = []): int
 {
     if ($problems === []) {
         echo "compatible : {$checkedColumns} colonne(s) d'énumération vérifiée(s), toutes les valeurs sont connues de cette release.\n";
+        if ($absentColumns !== []) {
+            echo '  colonne(s) mappée(s) absente(s) de la base (migration à venir, aucune valeur) : ' . implode(', ', $absentColumns) . "\n";
+        }
         return 0;
     }
     echo "INCOMPATIBLE : cette release ne sait pas lire " . count($problems) . " valeur(s) présente(s) en base :\n";
@@ -136,8 +157,9 @@ if (PHP_SAPI === 'cli' && isset($argv[0]) && realpath($argv[0]) === __FILE__) {
         $kernel = new App\Kernel($_SERVER['APP_ENV'] ?? $_ENV['APP_ENV'] ?? 'prod', false);
         $kernel->boot();
         $checked = 0;
-        $problems = surgicalhub_enum_incompatibilities($kernel->getContainer()->get('doctrine')->getManager(), $checked);
-        exit(surgicalhub_enum_report($problems, $checked));
+        $absent = [];
+        $problems = surgicalhub_enum_incompatibilities($kernel->getContainer()->get('doctrine')->getManager(), $checked, $absent);
+        exit(surgicalhub_enum_report($problems, $checked, $absent));
     } catch (Throwable $e) {
         fwrite(STDERR, 'contrôle de compatibilité impossible : ' . $e::class . ' — ' . $e->getMessage() . "\n");
         exit(1);

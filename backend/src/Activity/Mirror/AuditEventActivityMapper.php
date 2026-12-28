@@ -135,6 +135,9 @@ final class AuditEventActivityMapper
         'ROOM_SLOT_MADE_AVAILABLE' => 'Salle libérée',
         'ROOM_SLOT_TAKEN_OVER' => 'Salle reprise',
         'ROOM_SLOT_REOPENED' => 'Salle de nouveau disponible',
+        'ROOM_SLOT_WITHDRAWN' => 'Date de poste libre retirée',
+        'ROOM_SLOT_RESTORED' => 'Date de poste libre rendue',
+        'ROOM_SLOT_RESCHEDULED' => 'Horaire ponctuel d\'un poste libre',
     ];
 
     private const USER_LABELS = [
@@ -271,6 +274,11 @@ final class AuditEventActivityMapper
                 $who, $p['instrumentistName'] ?? "l'instrumentiste", $m ?? 'mission',
                 ($p['hoursMissing'] ?? false) === true ? ' — heures prestées encore à déclarer' : '') . $site,
             AuditEventType::ROOM_SLOT_TAKEN_OVER => sprintf('%s a repris la salle du %s', $who, self::dmy($p['occurrenceDate'] ?? null)) . $site,
+            // D-194 — exceptions ponctuelles d'un poste libre (aucune mission).
+            AuditEventType::ROOM_SLOT_WITHDRAWN => sprintf('%s a retiré la date du %s du poste libre « %s »', $who, self::dmy($p['occurrenceDate'] ?? null), $p['freePostTitle'] ?? '—') . $site,
+            AuditEventType::ROOM_SLOT_RESTORED => sprintf('%s a rendu la date du %s du poste libre « %s »', $who, self::dmy($p['occurrenceDate'] ?? null), $p['freePostTitle'] ?? '—') . $site,
+            AuditEventType::ROOM_SLOT_RESCHEDULED => sprintf('%s a changé l\'horaire du %s du poste libre « %s » : %s–%s → %s–%s', $who, self::dmy($p['occurrenceDate'] ?? null), $p['freePostTitle'] ?? '—',
+                $p['fromStartTime'] ?? '?', $p['fromEndTime'] ?? '?', $p['startTime'] ?? '?', $p['endTime'] ?? '?') . $site,
             AuditEventType::PLANNING_OCCURRENCE_CANCELLED_DUE_TO_SURGEON_ABSENCE => sprintf('Occurrence du %s de %s neutralisée%s',
                 self::dmy($p['occurrenceDate'] ?? null), $p['surgeonName'] ?? 'un chirurgien', $cause),
             // H5b (D-132) — readable sentences (§29) for the manual DRAFT work, pricing,

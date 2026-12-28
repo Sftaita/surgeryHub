@@ -737,10 +737,17 @@ export interface ReleasedRoomSlotV2 {
   allowedActions: { takeOver: boolean; release: boolean };
   /** D-177 — état opérationnel décidé par le backend (vue manager). */
   operational?: RoomOperationalState;
+  /** D-194 — origine de la salle : libérée par un chirurgien, ou date d'un poste libre. */
+  source?: ReleasedRoomSlotSource;
+  /** D-194 — le poste libre d'origine (null pour une salle libérée par absence). */
+  freePost?: { id: number; title: string } | null;
 }
 
-/** D-124 — AVAILABLE ⇄ CLAIMED (« Reprendre une salle libérée »). */
-export type ReleasedRoomSlotStatus = "AVAILABLE" | "CLAIMED";
+/** D-124 — AVAILABLE ⇄ CLAIMED ; D-194 — WITHDRAWN : date d'un poste libre retirée par le manager. */
+export type ReleasedRoomSlotStatus = "AVAILABLE" | "CLAIMED" | "WITHDRAWN";
+
+/** D-194 — d'où vient une salle disponible. */
+export type ReleasedRoomSlotSource = "ABSENCE_RELEASE" | "FREE_POST";
 
 /** D-124 — Mission OPEN créée pour le chirurgien qui a repris la salle. */
 export interface ReleasedRoomTakeoverMission {
@@ -759,4 +766,92 @@ export interface ReleasedRoomSlotListResponse {
 /** Intégration planning chirurgien (revue 2026-09-07) — badge CTA, `GET /api/me/available-rooms/count`. */
 export interface ReleasedRoomSlotCountResponse {
   count: number;
+}
+
+// ── Postes libres (D-194) ────────────────────────────────────────────────────
+
+/**
+ * D-194 — un créneau récurrent sans chirurgien : ses dates deviennent des salles disponibles
+ * (jamais des missions avant une réservation). Tout ce qui est affiché vient du serveur
+ * (compteurs, prochaine date, actions permises).
+ */
+export type FreePostStatus = "ACTIVE" | "INACTIVE";
+
+export interface FreeSchedulePostV2 {
+  id: number;
+  title: string;
+  site: SiteRefV2;
+  type: MissionType;
+  period: ShiftPeriod;
+  startTime: string; // HH:MM
+  endTime: string; // HH:MM
+  startDate: string;
+  endDate: string | null;
+  status: FreePostStatus;
+  recurrence: RecurrenceRuleV2;
+  counters: { available: number; reserved: number; withdrawn: number; nextAvailable: string | null };
+  /** Fin de l'horizon glissant (13 semaines) des dates matérialisées. */
+  horizonEnd: string;
+  createdAt: string;
+  createdBy: { id: number; name: string } | null;
+  allowedActions: { edit: boolean; deactivate: boolean; reactivate: boolean };
+}
+
+export interface FreePostInput {
+  title: string;
+  siteId: number;
+  period: ShiftPeriod;
+  startTime?: string | null;
+  endTime?: string | null;
+  startDate: string;
+  endDate?: string | null;
+  recurrence: SurgeonPostInput["recurrence"];
+}
+
+/** D-194 — conséquences d'une modification sur les dates déjà matérialisées (calculées par le serveur). */
+export interface FreePostImpactV2 {
+  created: number;
+  withdrawn: number;
+  restored: number;
+  retimed: number;
+  /** Dates réservées que la nouvelle configuration ne produit plus : conservées telles quelles. */
+  reservedKept: Array<{ date: string; reservedBy: string | null }>;
+  horizonEnd: string;
+}
+
+export interface FreePostPreviewInput {
+  postId?: number;
+  siteId?: number | null;
+  period?: ShiftPeriod;
+  startTime?: string | null;
+  endTime?: string | null;
+  startDate: string;
+  endDate?: string | null;
+  recurrence: SurgeonPostInput["recurrence"];
+}
+
+export interface FreePostPreviewV2 {
+  occurrences: string[];
+  horizonEnd: string;
+  occurrencesInHorizon: number;
+  referenceDate: string | null;
+  suggestedTitle: string | null;
+  defaultHours: { startTime: string; endTime: string } | null;
+  impact: FreePostImpactV2 | null;
+}
+
+export type FreePostWithdrawnReason = "MANAGER_EXCEPTION" | "POST_DEACTIVATED" | "POST_CHANGED";
+
+export interface FreePostOccurrenceV2 {
+  id: number;
+  occurrenceDate: string;
+  period: ShiftPeriod;
+  startTime: string | null;
+  endTime: string | null;
+  status: ReleasedRoomSlotStatus;
+  withdrawnReason: FreePostWithdrawnReason | null;
+  reservedBy: { id: number; name: string } | null;
+  reservedAt: string | null;
+  mission: { id: number; status: string } | null;
+  allowedActions: { withdraw: boolean; restore: boolean; reschedule: boolean };
 }

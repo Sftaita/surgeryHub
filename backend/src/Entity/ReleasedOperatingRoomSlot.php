@@ -2,6 +2,8 @@
 
 namespace App\Entity;
 
+use App\Enum\FreePostOccurrenceWithdrawReason;
+use App\Enum\ReleasedRoomSlotSource;
 use App\Enum\ReleasedRoomSlotStatus;
 use App\Enum\ShiftPeriod;
 use App\Repository\ReleasedOperatingRoomSlotRepository;
@@ -63,14 +65,30 @@ use Symfony\Component\Serializer\Attribute\Groups;
  * reprises successives vit exclusivement dans `AuditEvent`. La ligne n'est toujours jamais
  * supprimée, et l'identité du créneau (site/post/date/période/horaires/chirurgien libérant)
  * n'est jamais modifiée.
+ *
+ * **D-194 — postes libres (2026-12-24).** Une seconde origine partage ce module (`source`) :
+ * l'occurrence d'un poste libre récurrent (`FreeSchedulePost`, source FREE_POST), sans chirurgien
+ * libérant, sans absence, sans poste nominatif (`postId` NULL — l'UNIQUE historique tolère plusieurs
+ * NULL) ; son identité est `(free_post_id, occurrence_date)` (UNIQUE). Matérialisée par
+ * `FreeSchedulePostService` sur un horizon glissant, elle seule peut être retirée (WITHDRAWN) puis
+ * restaurée, ou recevoir un horaire ponctuel, et seulement tant qu'elle n'est pas réservée. Les
+ * lignes ABSENCE_RELEASE gardent exactement leurs règles (non-rétractation comprise) : toute
+ * méthode propre aux postes libres refuse une autre source.
  */
 #[ORM\Entity(repositoryClass: ReleasedOperatingRoomSlotRepository::class)]
 #[ORM\Table(
     name: 'released_operating_room_slot',
-    uniqueConstraints: [new ORM\UniqueConstraint(
-        name: 'uniq_slot_site_post_occurrence',
-        columns: ['site_id', 'post_id', 'occurrence_date'],
-    )],
+    uniqueConstraints: [
+        new ORM\UniqueConstraint(
+            name: 'uniq_slot_site_post_occurrence',
+            columns: ['site_id', 'post_id', 'occurrence_date'],
+        ),
+        // D-194 — identité d'une occurrence de poste libre.
+        new ORM\UniqueConstraint(
+            name: 'uniq_slot_free_post_date',
+            columns: ['free_post_id', 'occurrence_date'],
+        ),
+    ],
 )]
 #[ORM\Index(columns: ['surgeon_id'], name: 'idx_slot_surgeon')]
 #[ORM\Index(columns: ['site_id', 'status', 'occurrence_date'], name: 'idx_slot_site_status_date')]
@@ -94,10 +112,31 @@ class ReleasedOperatingRoomSlot
     #[Groups(['planning:read'])]
     private ?Hospital $site = null;
 
-    /** Identité stable de la récurrence source — survit même si `schedulePost` est mis à NULL. */
-    #[ORM\Column(type: 'integer')]
+    /**
+     * Identité stable de la récurrence source — survit même si `schedulePost` est mis à NULL.
+     * D-194 — NULL pour une occurrence de poste libre (source FREE_POST), jamais pour une salle
+     * libérée par absence.
+     */
+    #[ORM\Column(type: 'integer', nullable: true)]
     #[Groups(['planning:read'])]
-    private int $postId;
+    private ?int $postId = null;
+
+    /** D-194 — origine de la ligne (absence ou poste libre). */
+    #[ORM\Column(enumType: ReleasedRoomSlotSource::class, length: 24, options: ['default' => 'ABSENCE_RELEASE'])]
+    #[Groups(['planning:read'])]
+    private ReleasedRoomSlotSource $source = ReleasedRoomSlotSource::ABSENCE_RELEASE;
+
+    /** D-194 — le poste libre dont c'est une occurrence (source FREE_POST). ON DELETE RESTRICT : jamais d'effacement silencieux. */
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(name: 'free_post_id', nullable: true, onDelete: 'RESTRICT')]
+    private ?FreeSchedulePost $freePost = null;
+
+    /** D-194 — retrait d'une occurrence de poste libre (WITHDRAWN) : quand et pourquoi. */
+    #[ORM\Column(type: 'datetime_immutable', nullable: true)]
+    private ?\DateTimeImmutable $withdrawnAt = null;
+
+    #[ORM\Column(enumType: FreePostOccurrenceWithdrawReason::class, length: 32, nullable: true)]
+    private ?FreePostOccurrenceWithdrawReason $withdrawnReason = null;
 
     /** Jointure de confort uniquement — ON DELETE SET NULL, jamais porteuse d'identité. */
     #[ORM\ManyToOne]
@@ -179,7 +218,7 @@ class ReleasedOperatingRoomSlot
     public function getSite(): ?Hospital { return $this->site; }
     public function setSite(Hospital $site): static { $this->site = $site; return $this; }
 
-    public function getPostId(): int { return $this->postId; }
+    public function getPostId(): ?int { return $this->postId; }
     public function setPostId(int $postId): static { $this->postId = $postId; return $this; }
 
     public function getSchedulePost(): ?SurgeonSchedulePost { return $this->schedulePost; }
@@ -214,6 +253,59 @@ class ReleasedOperatingRoomSlot
 
     public function getOriginalMission(): ?Mission { return $this->originalMission; }
     public function setOriginalMission(?Mission $originalMission): static { $this->originalMission = $originalMission; return $this; }
+
+    // ── D-194 — occurrences de poste libre ────────────────────────────────────
+
+    public function getSource(): ReleasedRoomSlotSource { return $this->source; }
+    public function isFreePostOccurrence(): bool { return $this->source === ReleasedRoomSlotSource::FREE_POST; }
+    public function getFreePost(): ?FreeSchedulePost { return $this->freePost; }
+    public function getWithdrawnAt(): ?\DateTimeImmutable { return $this->withdrawnAt; }
+    public function getWithdrawnReason(): ?FreePostOccurrenceWithdrawReason { return $this->withdrawnReason; }
+
+    /** D-194 — AVAILABLE → WITHDRAWN. Poste libre uniquement, jamais une occurrence réservée. */
+    public function markWithdrawn(FreePostOccurrenceWithdrawReason $reason, \DateTimeImmutable $at): static
+    {
+        $this->assertFreePost();
+        if ($this->status !== ReleasedRoomSlotStatus::AVAILABLE) {
+            throw new \LogicException('Only an AVAILABLE free-post occurrence can be withdrawn (D-194).');
+        }
+        $this->status = ReleasedRoomSlotStatus::WITHDRAWN;
+        $this->withdrawnAt = $at;
+        $this->withdrawnReason = $reason;
+        return $this;
+    }
+
+    /** D-194 — WITHDRAWN → AVAILABLE. Poste libre uniquement. */
+    public function markRestored(): static
+    {
+        $this->assertFreePost();
+        if ($this->status !== ReleasedRoomSlotStatus::WITHDRAWN) {
+            throw new \LogicException('Only a WITHDRAWN free-post occurrence can be restored (D-194).');
+        }
+        $this->status = ReleasedRoomSlotStatus::AVAILABLE;
+        $this->withdrawnAt = null;
+        $this->withdrawnReason = null;
+        return $this;
+    }
+
+    /** D-194 — horaire ponctuel d'une occurrence de poste libre non réservée. */
+    public function reschedule(\DateTimeImmutable $startTime, \DateTimeImmutable $endTime): static
+    {
+        $this->assertFreePost();
+        if ($this->status === ReleasedRoomSlotStatus::CLAIMED) {
+            throw new \LogicException('A reserved free-post occurrence keeps its hours (D-194).');
+        }
+        $this->startTime = $startTime;
+        $this->endTime = $endTime;
+        return $this;
+    }
+
+    private function assertFreePost(): void
+    {
+        if ($this->source !== ReleasedRoomSlotSource::FREE_POST) {
+            throw new \LogicException('Absence-released rooms are never withdrawn, restored nor rescheduled (Lot D).');
+        }
+    }
 
     /** D-124 — AVAILABLE → CLAIMED. Appelé uniquement par ReleasedRoomSlotTakeoverService, sous verrou. */
     public function markClaimed(User $claimedBy, Mission $takeoverMission, \DateTimeImmutable $at): static

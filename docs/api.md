@@ -3871,6 +3871,14 @@ limites documentées (pas de snapshot nom site/chirurgien).
 `page?` (défaut 1), `limit?` (défaut 25, borné à 100), `dateFrom?`/`dateTo?` (`Y-m-d`, 400 si
 malformé), `period?` (`MATIN`/`APRES_MIDI`/`JOURNEE`, 400 si invalide).
 
+**D-194 (Batch 02) — champs et filtre additifs.** Chaque élément porte :
+- `source` : `ABSENCE_RELEASE` pour une salle libérée par un chirurgien, `FREE_POST` pour une date de poste libre ;
+- `freePost` : `{id, title}` pour une date de poste libre, `null` sinon.
+
+Pour une date de poste libre, `surgeon` vaut `null`. Le filtre `source?` est accepté (`400` si sa valeur est
+invalide). Sans filtre `status`, les dates `WITHDRAWN` (retirées d'un poste libre) sont exclues ; on les obtient
+avec `status=WITHDRAWN`. Voir §52.
+
 #### `GET /api/me/available-rooms`
 
 **AuthZ :** `ROLE_SURGEON`. Scopé strictement aux sites du chirurgien courant
@@ -10071,3 +10079,75 @@ montant). Recalculée, jamais stockée : même contenu → même référence ; c
 Le document reste un relevé informatif, distinct du module comptable « Décomptes ».
 Nom de fichier : `decompte-YYYY-MM-<nom-prenom>.pdf`. Aucune donnée patient ni texte libre.
 
+
+
+## 52. Postes libres récurrents (D-194, Batch 02)
+
+Un poste libre est un créneau récurrent **sans chirurgien**. Ses dates, sur un horizon glissant de
+13 semaines, sont des lignes de « Salles disponibles » de source `FREE_POST` ; **aucune mission n'existe
+avant une réservation**. Architecture et règles : ADR D-194 (`docs/decisions.md`) et
+`docs/planning-v2-free-posts-spec.md` §18.
+
+**AuthZ :** `PlanningVoter::PLANNING_MANAGE` sur toutes les routes (`403` sinon). Au Batch 02, aucune
+route chirurgien ne montre ces dates : `GET /api/me/available-rooms*` se limite à `ABSENCE_RELEASE`,
+et `POST /api/available-rooms/{id}/take-over` répond `403` sur une date `FREE_POST`.
+
+### Forme d'un poste
+
+```json
+{
+  "id": 7, "title": "Mercredi – Delta", "site": {"id": 1, "name": "Delta"}, "type": "BLOCK",
+  "period": "JOURNEE", "startTime": "08:00", "endTime": "18:00",
+  "startDate": "2026-12-21", "endDate": null, "status": "ACTIVE",
+  "recurrence": {"frequency": "WEEKLY", "interval": 2, "weekdays": [3], "anchorDate": "2026-12-23",
+                 "monthWeeks": [], "weekPattern": "ALTERNATING", "effectiveWeekPattern": "ALTERNATING",
+                 "effectiveAnchorDate": "2026-12-23", "effectiveInterval": 2, "referenceDate": "2026-12-23"},
+  "counters": {"available": 7, "reserved": 0, "withdrawn": 0, "nextAvailable": "2026-12-23"},
+  "horizonEnd": "2027-03-21", "createdAt": "…", "createdBy": {"id": 3, "name": "…"},
+  "allowedActions": {"edit": true, "deactivate": true, "reactivate": false}
+}
+```
+
+**Récurrence :** mêmes règles que les postes nominatifs (`RecurrenceRuleBuilder`, D-197).
+- `weekPattern` doit valoir `EVERY_WEEK` ou `ALTERNATING` en `WEEKLY`. `ISO_EVEN` et `ISO_ODD` sont refusés (`400`).
+- En `ALTERNATING`, `anchorDate` est la date de référence de la rotation et doit tomber un jour du poste (`400` sinon).
+
+**Horaires :** `startTime` et `endTime` sont au format `HH:MM`. Par défaut, ce sont ceux de la période active
+du site. Une période non configurée sur le site donne `422`.
+
+### Impact
+
+Toute écriture renvoie `impact`, avec `created`, `withdrawn`, `restored`, `retimed`, `reservedKept` et `horizonEnd`.
+- `reservedKept` liste les dates **réservées** que la configuration ne produit plus (`[{date, reservedBy}]`).
+- Ces dates sont conservées telles quelles : une réservation n'est jamais retirée ni re-horodatée par une
+  modification du poste (D-15).
+
+### Routes
+
+| Méthode et chemin | Rôle |
+|---|---|
+| `GET /api/planning/free-posts?siteId=&status=` | Liste : `{items, horizonEnd}`, postes actifs d'abord. |
+| `POST /api/planning/free-posts` | Création (`201`). Corps : `title` (120 car. max), `siteId`, `period`, `startTime?`, `endTime?`, `startDate`, `endDate?`, `recurrence`. Les dates de l'horizon sont matérialisées dans la même transaction. |
+| `POST /api/planning/free-posts/preview` | Aucune écriture. Même corps, plus `postId?`. Renvoie `occurrences` (les 6 prochaines dates), `occurrencesInHorizon`, `horizonEnd`, `referenceDate`, `suggestedTitle` (« Mercredi matin – Delta »), `defaultHours` et `impact` (pour un poste existant). |
+| `GET /api/planning/free-posts/{id}` | Détail. |
+| `PATCH /api/planning/free-posts/{id}` | Modification partielle : poste plus `impact`. `status` / `active` sont refusés (`400`, transitions dédiées), un changement de site aussi (`400`). |
+| `POST /api/planning/free-posts/{id}/deactivate` | Retire les dates **disponibles** futures (`POST_DEACTIVATED`) et conserve les réservées. Renvoie `409 FREE_POST_INVALID_TRANSITION` si le poste est déjà inactif. |
+| `POST /api/planning/free-posts/{id}/reactivate` | Remet à disposition ce que la désactivation avait retiré, jamais une exception du manager. Renvoie `409 FREE_POST_INVALID_TRANSITION` si le poste est déjà actif. |
+| `GET /api/planning/free-posts/{id}/occurrences?from=&to=` | Dates matérialisées, tous statuts. Par défaut, d'aujourd'hui à la fin de l'horizon ; 400 jours au plus. |
+| `POST /api/planning/free-post-occurrences/{slotId}/withdraw` | Exception ponctuelle (`MANAGER_EXCEPTION`). Renvoie `409 FREE_POST_OCCURRENCE_RESERVED` si la date est réservée, `409 FREE_POST_INVALID_TRANSITION` si elle est déjà retirée. |
+| `POST /api/planning/free-post-occurrences/{slotId}/restore` | Remise à disposition. Seulement si le poste est actif et que la règle produit encore cette date (`409` sinon). |
+| `PATCH /api/planning/free-post-occurrences/{slotId}/schedule` | `{startTime, endTime}` pour cette seule date. Renvoie `409 FREE_POST_OCCURRENCE_RESERVED` si elle est réservée. |
+
+Pour les routes d'occurrence :
+- une date passée donne `409 FREE_POST_OCCURRENCE_PAST` ;
+- une ligne qui n'est pas une date de poste libre, par exemple une salle libérée par absence, donne `404`.
+
+**Occurrence :** `{id, occurrenceDate, period, startTime, endTime, status (AVAILABLE | CLAIMED | WITHDRAWN),
+withdrawnReason, reservedBy, reservedAt, mission, allowedActions {withdraw, restore, reschedule}}`.
+
+**Journal :** le poste passe par l'historique gouverné (`FREE_SCHEDULE_POST_*`). Les exceptions sont des
+événements d'audit `ROOM_SLOT_WITHDRAWN`, `ROOM_SLOT_RESTORED` et `ROOM_SLOT_RESCHEDULED`, dans le domaine Salles.
+
+**Console :** `app:free-posts:materialize [--dry-run]` prolonge l'horizon de tous les postes actifs. La commande
+est idempotente et sérialisée par poste. Son activation en cron de production demande une autorisation distincte
+(D-9).

@@ -379,6 +379,19 @@ enum AuditEventType: string
     case ROOM_SLOT_TAKEOVER_REGULARIZED          = 'ROOM_SLOT_TAKEOVER_REGULARIZED';
     case ROOM_SLOT_TAKEOVER_REGULARIZATION_REVERTED = 'ROOM_SLOT_TAKEOVER_REGULARIZATION_REVERTED';
 
+    /**
+     * D-194 — exceptions ponctuelles du manager sur une occurrence de poste libre (source FREE_POST
+     * de `released_operating_room_slot`), recordGlobal() (aucune Mission : un poste libre n'en crée
+     * pas avant réservation). Payload : roomSlotId, freePostId, freePostTitle, occurrenceDate,
+     * période, horaires, site, auteur (noms snapshotés, R-12). Jamais sur une occurrence réservée.
+     * - ROOM_SLOT_WITHDRAWN   : date retirée (AVAILABLE → WITHDRAWN, MANAGER_EXCEPTION).
+     * - ROOM_SLOT_RESTORED    : date rendue (WITHDRAWN → AVAILABLE).
+     * - ROOM_SLOT_RESCHEDULED : horaire ponctuel (+ fromStartTime / fromEndTime).
+     */
+    case ROOM_SLOT_WITHDRAWN    = 'ROOM_SLOT_WITHDRAWN';
+    case ROOM_SLOT_RESTORED     = 'ROOM_SLOT_RESTORED';
+    case ROOM_SLOT_RESCHEDULED  = 'ROOM_SLOT_RESCHEDULED';
+
     // D-147 — journal d'activité manager : regroupement des événements par domaine, pour
     // filtrer le journal. Purement descriptif (aucune règle métier ne s'appuie dessus).
     public const CATEGORY_MISSION         = 'MISSION';

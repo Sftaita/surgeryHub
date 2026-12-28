@@ -18256,3 +18256,117 @@ l'heure d'été, ancre historique conservée à l'édition, nouvelle phase signa
 mission publiée, exception, absence, désactivation / réactivation, autres modes inchangés),
 `PostFormDialog.test.tsx`, `PostCard.test.tsx`, `planningV2.test.ts`, `recurrencePresets.test.ts`.
 
+
+---
+
+## D-194 — Postes libres récurrents sans chirurgien (Batch 02) ; décisions du 2026-12-24
+
+**Statut** : Batch 02 implémenté localement (branche `feat/d194-postes-libres`), **non fusionné, non
+déployé**. Conception : `docs/planning-v2-free-posts-spec.md` (PR #104), actualisée §17 (2026-12-23)
+et §18 (2026-12-24). Audit de reprise : `docs/audits/2026-12-23-reprise-d194-postes-libres.md`.
+
+### Contexte
+
+Les managers doivent pouvoir déclarer une plage opératoire récurrente **sans titulaire** (par exemple
+le mercredi à Edith Cavell, une semaine sur deux depuis une date de référence) et la proposer aux
+chirurgiens. Aucun chirurgien fantôme ne doit être créé, et aucune mission ne doit exister avant une
+réservation.
+
+### Décisions de l'utilisateur (2026-12-24)
+
+| Réf. | Décision |
+|---|---|
+| D-4 | **Publication immédiate.** La mission née d'une réservation est créée `OPEN` aussitôt, par le chemin post-déploiement existant (`MissionPostDeployService`). Elle est rattachée à la version `ACTIVE` du mois si elle existe, sans version sinon (le cas de Cavell aujourd'hui), comme une reprise de salle D-124. *(Batch 03.)* |
+| D-2 | **Réservation ferme ; seul un manager valide une annulation.** Le chirurgien ne peut pas annuler seul : il dépose une demande motivée, que le manager accepte ou refuse. Tant que la demande n'est pas validée, la salle reste réservée, la mission active, l'affectation inchangée, et aucun engagement n'est libéré automatiquement. Si la demande est validée, la mission est annulée par le workflow existant, l'instrumentiste est prévenue immédiatement, la salle est remise à disposition si le manager le souhaite (sinon elle est retirée), et l'historique garde le motif, le demandeur, le décideur et les dates. Avant de confirmer, le chirurgien voit : « La réservation de cette salle constitue un engagement ferme. Toute annulation ultérieure devra être soumise à l'approbation d'un manager. » Aucune pénalité ni compensation. L'opportunité d'appliquer la même règle aux reprises D-124 est à analyser. *(Batch 03.)* |
+| D-7 | **Plusieurs postes libres peuvent coexister** sur le même site, le même jour et aux mêmes horaires : chacun représente une salle distincte. Aucune contrainte d'unicité métier entre postes. |
+| D-9 | **Matérialisation idempotente.** La création et l'extension de l'horizon ne produisent ni doublon ni modification destructive d'une réservation ou d'une préaffectation. Une commande quotidienne prolonge l'horizon glissant de 13 semaines ; **son activation en production demande une autorisation distincte**. |
+| D-15 | **Une date réservée ne se retire jamais en silence** : elle suit le processus D-2. Le retrait ponctuel et le changement d'horaires d'une date sont refusés sur une date réservée (`409`). |
+
+### Décisions techniques (Batch 02)
+
+1. **Entité dédiée `FreeSchedulePost`** (architecture B). Champs : titre, site, période, horaires,
+   `RecurrenceRule` embarquée, dates de validité, statut `ACTIVE` / `INACTIVE`, auteur.
+   `SurgeonSchedulePost` reste inchangé : aucun chirurgien nullable, aucun type de poste.
+2. **Récurrence : moteur unique** `RecurrenceExpander` (D-197). La construction et la validation de
+   la règle sont extraites, sans changement de comportement, de `SurgeonSchedulePostService` vers
+   `RecurrenceRuleBuilder`, partagé par les deux sortes de postes. `ISO_EVEN` / `ISO_ODD` sont
+   refusés à l'écriture ; « une semaine sur deux » est l'alternance continue depuis la date de
+   référence, qui doit tomber un jour du poste.
+3. **Occurrences = lignes de `released_operating_room_slot`** de source `FREE_POST` :
+   - `post_id` est NULL et `free_post_id` est renseigné ;
+   - unicité `(free_post_id, occurrence_date)` en base ;
+   - horaires figés sur la ligne au moment de la matérialisation.
+
+   Les salles libérées par absence prennent la source `ABSENCE_RELEASE`, valeur par défaut de la
+   colonne : rien ne change pour elles. Un nouveau statut `WITHDRAWN` sert aux dates de poste libre
+   retirées ; il est accompagné d'un motif `MANAGER_EXCEPTION`, `POST_DEACTIVATED` ou
+   `POST_CHANGED`.
+4. **Synchronisation non destructive.** Toute création, modification, désactivation, réactivation ou
+   matérialisation passe par une seule synchronisation transactionnelle qui :
+   - verrouille le poste, puis ses dates futures (`FOR UPDATE`) ;
+   - ne touche **jamais** une date réservée (`CLAIMED`). Si la nouvelle règle ne la produit plus,
+     elle est seulement signalée dans `impact.reservedKept` ;
+   - retire les dates disponibles que la règle ne produit plus ;
+   - remet à disposition celles qu'elle avait retirées elle-même, mais jamais une exception posée
+     par le manager ;
+   - aligne les horaires des dates qui avaient ceux du poste, sans toucher un horaire ponctuel ;
+   - insère les dates manquantes par `INSERT … ON DUPLICATE KEY UPDATE id = id`.
+
+   Les dates passées ne sont jamais modifiées.
+5. **Transitions dédiées** : `deactivate` / `reactivate` pour le poste ; `withdraw` / `restore` /
+   `schedule` pour une date. Un `PATCH` du poste refuse `status` / `active` (`400`) et tout
+   changement de site (`400`). Les erreurs métier sont des `409` avec `error.code` :
+   `FREE_POST_INVALID_TRANSITION`, `FREE_POST_OCCURRENCE_RESERVED` et `FREE_POST_OCCURRENCE_PAST`.
+6. **RBAC** : `PlanningVoter::PLANNING_MANAGE` sur toutes les routes de gestion. La réservation
+   reste dans `ReleasedRoomSlotVoter`. **Pendant le Batch 02, une date de poste libre n'est ni
+   visible ni réservable par un chirurgien** :
+   - `ReleasedOperatingRoomSlotRepository::SURGEON_VISIBLE_SOURCES` vaut `[ABSENCE_RELEASE]` ;
+   - `TAKE_OVER` est refusé sur une date `FREE_POST` ;
+   - le rapprochement des demandes D-177 est limité à `ABSENCE_RELEASE`.
+
+   Le Batch 03 ouvrira ces trois points avec D-2 et D-4.
+7. **Traçabilité** :
+   - le poste est journalisé par le journal gouverné (`FreeSchedulePostDescriber` : `FREE_SCHEDULE_POST_CREATED`, `_UPDATED`, `_DEACTIVATED`, `_REACTIVATED`) ;
+   - les exceptions ponctuelles sont des événements d'audit `ROOM_SLOT_WITHDRAWN`, `ROOM_SLOT_RESTORED` et `ROOM_SLOT_RESCHEDULED`, classés dans le domaine Salles.
+8. **Aucune notification** n'est émise au Batch 02 : personne ne voit encore ces dates.
+
+### Compatibilité et rollback (D-187)
+
+La migration `Version20261224100000` est additive : table `free_schedule_post`, colonnes `source`,
+`free_post_id`, `withdrawn_at` et `withdrawn_reason`, `post_id` rendu nullable. Son `down()` supprime
+les lignes `FREE_POST` avant de retirer ces ajouts.
+
+Une release antérieure ne sait pas hydrater une ligne `post_id` NULL ni un statut `WITHDRAWN`. **Avant
+la première écriture d'un poste libre en production**, il faut donc déployer une release de repli
+compatible qui sache lire ces valeurs sans rien en faire, préparée comme `ae04c57a` pour D-192.
+Ce n'est pas encore fait.
+
+### Mise en production (sur accord explicite uniquement)
+
+Les étapes, dans l'ordre :
+1. Sauvegarde vérifiée.
+2. Release de repli compatible.
+3. Migration.
+4. Déploiement.
+5. Recette manager.
+6. Activation de `app:free-posts:materialize` en cron quotidien, après une autorisation distincte (D-9).
+
+Prérequis métier avant le Batch 03 : affilier à Cavell les chirurgiens qui y opèrent, ce que font
+les managers. Aucune affiliation n'est jamais créée automatiquement.
+
+### Tests
+
+- `FreeSchedulePostFunctionalTest` (11 tests, API et MySQL réels) :
+  - création sans chirurgien, sans aucune mission ;
+  - alternance continue de 2026-12-23 à 2027-03-17 à travers l'année ISO de 53 semaines ;
+  - idempotence et horizon glissant ;
+  - modification de récurrence : réservation conservée, retraits réversibles ;
+  - horaires : exception ponctuelle et réservation intactes ;
+  - désactivation et réactivation : exception du manager conservée ;
+  - exceptions journalisées ;
+  - refus sur une salle libérée par absence ;
+  - validations ;
+  - RBAC ;
+  - invisibilité côté chirurgien.
+- `FreePostMaterializationConcurrencyTest` : deux connexions MySQL distinctes ; la matérialisation est sérialisée et ne crée jamais de doublon ; l'unicité est assurée par la base.
+- Frontend : `FreePostFormDialog.test.tsx`, `SurgeonPostsTab.test.tsx` (accordéons exclusifs, actions permises par le serveur), `AvailableRoomsTab.test.tsx` (origine).

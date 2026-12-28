@@ -160,6 +160,39 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 
 ---
 
+### BL-074 — D-194 : postes libres récurrents sans chirurgien et préaffectation (Batches 02 à 05)
+- **Module** : Planning V2. **Statut** : `IN_PROGRESS` depuis le 2026-12-24. Le Batch 02 est implémenté
+  localement sur la branche `feat/d194-postes-libres`, sans fusion ni déploiement. **Priorité** : P1 (décision
+  de l'utilisateur du 2026-12-23).
+- **Réf.** :
+  - registre `D-194` ;
+  - ADR D-194 (`docs/decisions.md`) ;
+  - spec `docs/planning-v2-free-posts-spec.md` (PR #104, actualisée §17 et §18) ;
+  - audit `docs/audits/2026-12-23-reprise-d194-postes-libres.md`.
+- **Besoin.** Depuis Planning → Configuration → Postes, créer un poste libre récurrent sans chirurgien.
+  Exemple : à Cavell, le mercredi matin, toutes les semaines ou une semaine sur deux depuis une date de
+  référence. Le poste doit :
+  - apparaître dans « Salles disponibles » ;
+  - pouvoir être réservé par un chirurgien affilié ;
+  - permettre, facultativement, de préaffecter une instrumentiste.
+
+  Jamais de faux chirurgien, jamais de mission avant la réservation.
+- **État réel.**
+  - Batches 00 (D-195 → D-197) et 01 (D-196) déployés (`v2026.12.20-prod`).
+  - Arbitrages rendus le 2026-12-24 : D-4 (publication immédiate), D-2 (réservation ferme, annulation validée
+    par un manager), D-7, D-9 et D-15 (spec §18.1).
+  - Batch 02 implémenté localement. Ses dates ne sont pas encore visibles par les chirurgiens.
+  - Batches 02b, 03, 04 et 05 : pas encore de code.
+- **Prochaine action.**
+  1. Relire le Batch 02 et ouvrir sa PR.
+  2. Préparer la release de repli compatible D-187.
+  3. Batch 03 (réservation, D-2, D-4). Prérequis : les managers affilient à Cavell les chirurgiens qui y
+     opèrent (aucun aujourd'hui).
+  4. Puis les Batches 02b, 04 et 05.
+
+  Chaque batch fait l'objet d'une PR distincte. Aucune fusion, migration de production, activation de cron ni
+  déploiement sans accord explicite.
+
 ## 3. Améliorations P2
 
 ### BL-020 — Encodage : formulaires enregistrables avant la fin du chargement du catalogue (#97)
@@ -447,7 +480,6 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 | BL-071 | Infrastructure | `/healthz` qui teste les dépendances, et alerte sur la file `failed` | P2 | Option de supervision (BL-001) | `HealthController.php:12` | À traiter avec BL-001 |
 | BL-072 | Encodage | Suppression d'une intervention liée à des demandes ou signalements (#101) : 409 `ENCODING_DELETION_LINKED_REQUESTS` provisoire | P2 | Décision métier, non tranchée (`decisions.md` ≈ l.17363) | `EncodingDeletionService.php:149-170` | Proposer le workflow (annulation tracée, historique conservé) |
 | BL-073 | Base de données | Audit des index Doctrine (#115) : 4 contraintes d'unicité et 1 index réellement absents (dont `uniq_site_user`, affiliations) ; `doctrine:schema` inutilisable (introspection de `SlotPeriod`) | P2 (`uniq_site_user` : P1 selon l'issue) | Migrations interdites sans validation | issue #115 | Décider des migrations une à une |
-| BL-074 | Planning V2 | Postes libres et préaffectation, Batches 02 à 05 : aucun code | P2 | Spec non fusionnée (PR #104) ; décisions D-2 à D-15 à valider avant chaque batch ; BL-060 déployé d'abord | branche `docs/planning-v2-free-posts-spec` | Fusionner la spec après validation, puis rédiger l'ADR D-197 |
 | BL-075 | Catalogue | **D-170, désactivation d'une intervention** : 2 commits, branche `feat/intervention-type-deactivation`, **sauvegardée sur `origin` le 2026-12-13** (sans PR, ni rebase, ni fusion), worktree `SurgicalHub-intervention-inactive` propre. `aec17625` : 22 fichiers, +780/−16, ADR D-170 compris. `6e0d984c` : tests des exceptions manager. Aucune migration : repose sur `InterventionType.active`, déjà sur `main`. Base `5784f00c` (25/10), **241 commits de retard**. Simulation de fusion : **9 conflits**, avec D-172, D-178, D-183, D-185 et D-192 (`InterventionService`, `InterventionRequirementsService`, `api.md`, `decisions.md`, 5 fichiers frontend). Le numéro D-170 est toujours libre sur `main` | P2 | **En attente d'une décision fonctionnelle** (décision de l'utilisateur du 2026-12-13) : reprendre (rebase avec résolution des 9 conflits, tests, PR) ou abandonner | `git log origin/main..feat/intervention-type-deactivation` ; `git merge-tree --write-tree` ; `branch -r --contains` vide | Décision fonctionnelle. Rien d'autre à faire d'ici là : le travail est à l'abri sur `origin` |
 | BL-076 | Données absences | Salles libérées des absences #66/#67, postes #3–#7 (registre `D-159-ABSENCES-66-67`) | P2 | Validation métier | registre | Dry-run `--absence=66,67`, puis exécution réelle sur accord |
 | BL-077 | Données catalogue | Environ 40 éléments `UNSPECIFIED` sans décision de facturation (registre `D-142-DATA`, chiffre du 2026-10-11) | P2 | Décisions de facturation | registre | Recompter en lecture seule |
@@ -550,6 +582,7 @@ l'est. Tout élément ouvert du registre doit avoir au moins un lien.
 |---|---|---|
 | `D-164` | BL-061 | livraison |
 | `D-196` | BL-060 | livraison |
+| `D-194` | BL-074 | livraison |
 | `D-193` | BL-062 | livraison |
 | `D-195` | BL-093 | livraison |
 | `D-197` | BL-123 | livraison |

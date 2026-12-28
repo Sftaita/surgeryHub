@@ -4656,3 +4656,23 @@ Mission B (07:45–18:00) ─┴─ PrestationGrouping ──┤
   missions pour cette personne) ou une prestation passée. Facturation / présences inchangées.
 - **Piste de performance** — double revalidation au déploiement (hors verrou puis sous
   verrou) : la première est une candidate à la suppression, à décider sur mesures de production.
+
+
+## 34. Postes libres récurrents (D-194, Batch 02)
+
+- **`FreeSchedulePost`** est un créneau récurrent sans chirurgien. Il est indépendant de
+  `SurgeonSchedulePost` et partage avec lui le moteur de récurrence (`RecurrenceExpander`) ainsi que la
+  construction et la validation des règles (`RecurrenceRuleBuilder`).
+- **Les occurrences sont des salles disponibles.** `FreeSchedulePostService` matérialise les dates sur
+  13 semaines dans `released_operating_room_slot` (`source = FREE_POST`, `free_post_id`, unicité par poste et
+  par date). La synchronisation est unique, verrouillée (le poste, puis ses dates) et non destructive : une
+  date réservée n'est jamais touchée, et les dates passées non plus.
+- **Le cycle des missions est inchangé.** Aucune mission avant réservation, et le générateur
+  `PlanningGeneratorServiceV2` ne lit pas les postes libres. La réservation (Batch 03) passera par la reprise
+  de salle existante (`ReleasedRoomSlotTakeoverService`, mission `OPEN` immédiate, D-4).
+- **Visibilité.** Les managers voient toutes les sources (« Origine » dans Salles disponibles). Les
+  chirurgiens ne voient que `ReleasedOperatingRoomSlotRepository::SURGEON_VISIBLE_SOURCES`, c'est-à-dire
+  `ABSENCE_RELEASE` jusqu'au Batch 03.
+- **Frontend.** Onglet Postes : deux accordéons exclusifs, « Chirurgiens » (inchangé) et « Postes libres »
+  (liste, fiche, formulaire). Tout ce qui est affiché vient du serveur : dates, titre proposé, horaires par
+  défaut, compteurs, impact et actions permises.
