@@ -72,14 +72,14 @@ export function ReleasedRoomCard({ slot }: { slot: ReleasedRoomSlotV2 }) {
   }, [queryClient]);
 
   const takeOver = useMutation({
-    mutationFn: () => takeOverReleasedRoom(slot.id),
+    mutationFn: () => takeOverReleasedRoom(slot.id, isFreePost ? { firmCommitmentAcknowledged: true } : undefined),
     onSuccess: () => {
       toast.success(isFreePost ? "Salle réservée — la mission instrumentiste est créée." : "Salle reprise — la mission instrumentiste est créée.");
     },
     onError: (err) => {
       const e = apiErrorOf(err);
       if (e.code === "ROOM_SLOT_ALREADY_TAKEN") {
-        toast.warning(e.message ?? "Cette salle vient d'être reprise par un confrère.");
+        toast.warning(e.message ?? (isFreePost ? "Cette salle vient d'être réservée par un confrère." : "Cette salle vient d'être reprise par un confrère."));
       } else {
         toast.error(e.message ?? "Impossible de reprendre cette salle.");
       }

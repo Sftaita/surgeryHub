@@ -612,8 +612,10 @@ export async function getMyAvailableRoom(slotId: number): Promise<ReleasedRoomSl
  * crée la Mission OPEN dans la même transaction — jamais deux appels côté client. 409
  * `ROOM_SLOT_ALREADY_TAKEN` (+ `error.takenBy`) si un autre chirurgien l'a prise avant.
  */
-export async function takeOverReleasedRoom(slotId: number): Promise<ReleasedRoomSlotV2> {
-  const res = await apiClient.post(`/api/available-rooms/${slotId}/take-over`);
+export async function takeOverReleasedRoom(slotId: number, opts?: { firmCommitmentAcknowledged?: boolean }): Promise<ReleasedRoomSlotV2> {
+  // D-194 (D-2) — a free post's date is reserved only with the acknowledgement of the firm-commitment
+  // warning the dialog showed (refused by the server otherwise: FREE_POST_COMMITMENT_NOT_ACKNOWLEDGED).
+  const res = await apiClient.post(`/api/available-rooms/${slotId}/take-over`, opts?.firmCommitmentAcknowledged ? { firmCommitmentAcknowledged: true } : undefined);
   return res.data;
 }
 

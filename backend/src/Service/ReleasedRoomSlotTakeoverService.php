@@ -158,11 +158,13 @@ class ReleasedRoomSlotTakeoverService
 
         if ($slot->getStatus() !== ReleasedRoomSlotStatus::AVAILABLE) {
             $takenBy = $slot->getClaimedBy();
+            // Recette D-194 (A-02) — a free post's date is « réservée », never « reprise ».
+            $verb = $slot->isFreePostOccurrence() ? 'réservée' : 'reprise';
             throw new ReleasedRoomSlotConflictException(
                 ReleasedRoomSlotConflictException::ALREADY_TAKEN,
                 $takenBy !== null
-                    ? sprintf('Cette salle vient d\'être reprise par %s.', $takenBy->getDrName())
-                    : 'Cette salle vient d\'être reprise.',
+                    ? sprintf('Cette salle vient d\'être %s par %s.', $verb, $takenBy->getDrName())
+                    : sprintf('Cette salle vient d\'être %s.', $verb),
                 ['takenBy' => $takenBy !== null ? ['id' => $takenBy->getId(), 'name' => $takenBy->getDrName()] : null],
             );
         }

@@ -78,7 +78,7 @@ describe("ReleasedRoomCard — D-194 poste libre", () => {
     expect(within(dialog).queryByText(/48/)).not.toBeInTheDocument();
     expect(takeOverMock).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole("button", { name: "Confirmer la réservation" }));
-    await waitFor(() => expect(takeOverMock).toHaveBeenCalledWith(40));
+    await waitFor(() => expect(takeOverMock).toHaveBeenCalledWith(40, { firmCommitmentAcknowledged: true }));
   });
 
   it("le texte d'avertissement est exactement celui validé (D-2)", () => {

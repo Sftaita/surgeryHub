@@ -5,6 +5,7 @@ namespace App\Controller\Api;
 use App\Entity\Mission;
 use App\Entity\ReleasedOperatingRoomSlot;
 use App\Entity\User;
+use App\Exception\FreePostConflictException;
 use App\Enum\ReleasedRoomSlotSource;
 use App\Enum\ReleasedRoomSlotStatus;
 use App\Enum\ShiftPeriod;
@@ -95,10 +96,20 @@ class AvailableRoomsController extends AbstractController
      * Concurrence : 409 `ROOM_SLOT_ALREADY_TAKEN` (+ `takenBy`) pour le perdant.
      */
     #[Route('/api/available-rooms/{id}/take-over', name: 'api_available_rooms_take_over', methods: ['POST'], requirements: ['id' => '\d+'])]
-    public function takeOver(int $id, #[CurrentUser] User $currentUser): JsonResponse
+    public function takeOver(int $id, Request $request, #[CurrentUser] User $currentUser): JsonResponse
     {
         $slot = $this->slots->find($id) ?? throw $this->createNotFoundException('Créneau introuvable.');
         $this->denyAccessUnlessGranted(ReleasedRoomSlotVoter::TAKE_OVER, $slot);
+
+        // D-194 (D-2) — a free post's date is a firm commitment: it is reserved only with the explicit
+        // acknowledgement the reservation screen sends after showing the warning. Recette A-04: a frontend
+        // still cached from before D-194 shows such a date as an absence-released room, without the warning.
+        if ($slot->isFreePostOccurrence() && ($this->jsonBody($request)['firmCommitmentAcknowledged'] ?? false) !== true) {
+            throw new FreePostConflictException(
+                FreePostConflictException::COMMITMENT_NOT_ACKNOWLEDGED,
+                'Cette salle est un poste libre : sa réservation est un engagement ferme. Actualisez l\'application pour la réserver.',
+            );
+        }
 
         return $this->json($this->toPayload($this->takeovers->takeOver($slot, $currentUser)));
     }

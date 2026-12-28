@@ -41,6 +41,9 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
  */
 final class FreePostReservationFunctionalTest extends WebTestCase
 {
+    /** D-194 (D-2) — the acknowledgement the reservation dialog sends after showing the firm-commitment warning. */
+    private const ACK = ['firmCommitmentAcknowledged' => true];
+
     private const PASSWORD = 'FreePostResa03!';
 
     private KernelBrowser $client;
@@ -137,12 +140,21 @@ final class FreePostReservationFunctionalTest extends WebTestCase
         self::assertFalse($row['allowedActions']['requestCancellation']);
         self::assertSame([], $this->json($this->request('GET', '/api/me/available-rooms?limit=100', $outsiderToken))['items']);
         self::assertSame(404, $this->request('GET', '/api/me/available-rooms/' . $slotId, $outsiderToken)->getStatusCode());
-        self::assertSame(403, $this->request('POST', '/api/available-rooms/' . $slotId . '/take-over', $outsiderToken)->getStatusCode());
+        self::assertSame(403, $this->request('POST', '/api/available-rooms/' . $slotId . '/take-over', $outsiderToken, self::ACK)->getStatusCode());
 
         $instr = $this->makeUser('ROLE_INSTRUMENTIST', 'Ines', EmploymentType::EMPLOYEE);
         $this->affiliate($instr, $this->site, 'INSTRUMENTIST');
 
-        $res = $this->request('POST', '/api/available-rooms/' . $slotId . '/take-over', $brunoToken);
+        // Recette D-194 (A-04) — never reserved without the acknowledgement of the firm commitment (D-2):
+        // a frontend cached from before D-194 sends none, and is told to refresh. Nothing is created.
+        foreach ([null, ['firmCommitmentAcknowledged' => false], ['firmCommitmentAcknowledged' => 'yes']] as $missingAck) {
+            $refused = $this->request('POST', '/api/available-rooms/' . $slotId . '/take-over', $brunoToken, $missingAck);
+            self::assertSame(409, $refused->getStatusCode(), (string) $refused->getContent());
+            self::assertSame('FREE_POST_COMMITMENT_NOT_ACKNOWLEDGED', $this->json($refused)['error']['code']);
+        }
+        self::assertCount(0, $this->missions());
+
+        $res = $this->request('POST', '/api/available-rooms/' . $slotId . '/take-over', $brunoToken, self::ACK);
         self::assertSame(200, $res->getStatusCode(), (string) $res->getContent());
         // The pool is solicited through the existing pipeline (ROOM_TAKEN_OVER → pool), after commit.
         self::assertSame(1, $this->runLifecycleHandler(MissionChangeType::ROOM_TAKEN_OVER));
@@ -172,20 +184,21 @@ final class FreePostReservationFunctionalTest extends WebTestCase
             'SELECT status FROM released_operating_room_slot WHERE free_post_id = ? AND id <> ? ORDER BY occurrence_date', [$postId, $slotId]))));
 
         // Replay (double click): the same reservation, nothing created or dispatched again.
-        $again = $this->request('POST', '/api/available-rooms/' . $slotId . '/take-over', $brunoToken);
+        $again = $this->request('POST', '/api/available-rooms/' . $slotId . '/take-over', $brunoToken, self::ACK);
         self::assertSame(200, $again->getStatusCode(), (string) $again->getContent());
         self::assertCount(1, $this->missions());
         self::assertSame([], $this->transport->getSent(), 'the replay dispatched nothing');
 
         // A colleague arriving second: 409 with the name, no mission for her.
-        $late = $this->request('POST', '/api/available-rooms/' . $slotId . '/take-over', $claireToken);
+        $late = $this->request('POST', '/api/available-rooms/' . $slotId . '/take-over', $claireToken, self::ACK);
         self::assertSame(409, $late->getStatusCode());
         self::assertSame('ROOM_SLOT_ALREADY_TAKEN', $this->json($late)['error']['code']);
+        self::assertStringStartsWith("Cette salle vient d'être réservée par ", $this->json($late)['error']['message'], 'Recette D-194 (A-02) — un poste libre est « réservé », jamais « repris ».');
         self::assertCount(1, $this->missions());
 
         // Claire reserves another date of the same post: her own mission, Bruno's untouched.
         $second = $this->slotId($postId, $this->day->modify('+7 days'));
-        self::assertSame(200, $this->request('POST', '/api/available-rooms/' . $second . '/take-over', $claireToken)->getStatusCode());
+        self::assertSame(200, $this->request('POST', '/api/available-rooms/' . $second . '/take-over', $claireToken, self::ACK)->getStatusCode());
         self::assertCount(2, $this->missions());
 
     }
@@ -205,7 +218,7 @@ final class FreePostReservationFunctionalTest extends WebTestCase
         $postId = $this->createPost();
         [$bruno, $token] = $this->loggedUser('ROLE_SURGEON', 'Bruno');
         $this->affiliate($bruno, $this->site, 'SURGEON');
-        self::assertSame(200, $this->request('POST', '/api/available-rooms/' . $this->slotId($postId, $this->day) . '/take-over', $token)->getStatusCode());
+        self::assertSame(200, $this->request('POST', '/api/available-rooms/' . $this->slotId($postId, $this->day) . '/take-over', $token, self::ACK)->getStatusCode());
 
         $m = $this->missions()[0];
         self::assertSame($version->getId(), (int) $m['planning_version_id'], 'D-4 — the ACTIVE version of the month');
@@ -243,7 +256,7 @@ final class FreePostReservationFunctionalTest extends WebTestCase
         [$eva, $evaToken] = $this->loggedUser('ROLE_SURGEON', 'Eva');
         $this->affiliate($eva, $this->site, 'SURGEON');
         $this->makeMission($eva, $this->site, MissionStatus::OPEN, $date->format('Y-m-d'));
-        $res = $this->request('POST', '/api/available-rooms/' . $this->slotId($postId, $date) . '/take-over', $evaToken);
+        $res = $this->request('POST', '/api/available-rooms/' . $this->slotId($postId, $date) . '/take-over', $evaToken, self::ACK);
         self::assertSame(200, $res->getStatusCode(), (string) $res->getContent());
     }
 
@@ -257,7 +270,7 @@ final class FreePostReservationFunctionalTest extends WebTestCase
         [$instr, $instrToken] = $this->loggedUser('ROLE_INSTRUMENTIST', 'Ines', EmploymentType::EMPLOYEE);
         $this->affiliate($instr, $this->site, 'INSTRUMENTIST');
         $slotId = $this->slotId($postId, $this->day);
-        self::assertSame(200, $this->request('POST', "/api/available-rooms/{$slotId}/take-over", $brunoToken)->getStatusCode());
+        self::assertSame(200, $this->request('POST', "/api/available-rooms/{$slotId}/take-over", $brunoToken, self::ACK)->getStatusCode());
         $missionId = (int) $this->missions()[0]['id'];
         self::assertSame(200, $this->request('POST', "/api/missions/{$missionId}/claim", $instrToken)->getStatusCode(), 'an eligible instrumentist takes it from the pool');
         $this->transport->reset();
@@ -315,7 +328,7 @@ final class FreePostReservationFunctionalTest extends WebTestCase
 
         // The manager offers the date again; another reservation makes a NEW mission.
         self::assertSame(200, $this->request('POST', "/api/planning/free-post-occurrences/{$slotId}/restore", $this->managerToken)->getStatusCode());
-        self::assertSame(200, $this->request('POST', "/api/available-rooms/{$slotId}/take-over", $brunoToken)->getStatusCode());
+        self::assertSame(200, $this->request('POST', "/api/available-rooms/{$slotId}/take-over", $brunoToken, self::ACK)->getStatusCode());
         self::assertCount(2, $this->missions());
         self::assertNotSame($missionId, (int) $this->em->getConnection()->fetchOne('SELECT takeover_mission_id FROM released_operating_room_slot WHERE id = ?', [$slotId]));
     }
@@ -328,7 +341,7 @@ final class FreePostReservationFunctionalTest extends WebTestCase
         $this->affiliate($bruno, $this->site, 'SURGEON');
         $this->affiliate($claire, $this->site, 'SURGEON');
         $slotId = $this->slotId($postId, $this->day);
-        $this->request('POST', "/api/available-rooms/{$slotId}/take-over", $brunoToken);
+        $this->request('POST', "/api/available-rooms/{$slotId}/take-over", $brunoToken, self::ACK);
         $missionId = (int) $this->missions()[0]['id'];
         $requestId = $this->json($this->request('POST', "/api/available-rooms/{$slotId}/cancellation-request", $brunoToken, ['reason' => 'Absent']))['cancellationRequest']['id'];
 
@@ -345,7 +358,7 @@ final class FreePostReservationFunctionalTest extends WebTestCase
         self::assertSame('ACCEPTED', $this->em->getConnection()->fetchOne('SELECT status FROM room_reservation_cancellation_request WHERE id = ?', [$requestId]));
 
         // Offered again: a colleague reserves it.
-        self::assertSame(200, $this->request('POST', "/api/available-rooms/{$slotId}/take-over", $claireToken)->getStatusCode());
+        self::assertSame(200, $this->request('POST', "/api/available-rooms/{$slotId}/take-over", $claireToken, self::ACK)->getStatusCode());
         self::assertCount(2, $this->missions());
     }
 
@@ -355,7 +368,7 @@ final class FreePostReservationFunctionalTest extends WebTestCase
         [$bruno, $brunoToken] = $this->loggedUser('ROLE_SURGEON', 'Bruno');
         $this->affiliate($bruno, $this->site, 'SURGEON');
         $slotId = $this->slotId($postId, $this->day);
-        $this->request('POST', "/api/available-rooms/{$slotId}/take-over", $brunoToken);
+        $this->request('POST', "/api/available-rooms/{$slotId}/take-over", $brunoToken, self::ACK);
         $missionId = (int) $this->missions()[0]['id'];
         $requestId = $this->json($this->request('POST', "/api/available-rooms/{$slotId}/cancellation-request", $brunoToken, ['reason' => 'Imprévu']))['cancellationRequest']['id'];
 
@@ -376,7 +389,7 @@ final class FreePostReservationFunctionalTest extends WebTestCase
 
     private function assertConflict(int $postId, \DateTimeImmutable $date, string $token, string $expectedFragment): void
     {
-        $res = $this->request('POST', '/api/available-rooms/' . $this->slotId($postId, $date) . '/take-over', $token);
+        $res = $this->request('POST', '/api/available-rooms/' . $this->slotId($postId, $date) . '/take-over', $token, self::ACK);
         self::assertSame(409, $res->getStatusCode(), (string) $res->getContent());
         $error = $this->json($res)['error'];
         self::assertSame('ROOM_SLOT_SURGEON_CONFLICT', $error['code']);

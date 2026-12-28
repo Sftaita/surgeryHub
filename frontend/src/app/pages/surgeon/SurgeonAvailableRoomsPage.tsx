@@ -1,11 +1,12 @@
 import * as React from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Alert,
   Autocomplete,
   Box,
+  Button,
   Chip,
   CircularProgress,
   IconButton,
@@ -29,6 +30,9 @@ import {
 } from "../../features/mobile-planning/planningPrimitives";
 
 type QuickRange = "today" | "week" | "30d" | "upcoming";
+
+/** Page size of the rooms list — the server caps one page at 100. */
+const ROOMS_PAGE_SIZE = 100;
 
 const QUICK_RANGES: Array<{ key: QuickRange; label: string }> = [
   { key: "today", label: "Aujourd'hui" },
@@ -111,11 +115,22 @@ export default function SurgeonAvailableRoomsPage() {
 
   const { dateFrom, dateTo } = React.useMemo(() => rangeToDates(range, todayYmd), [range, todayYmd]);
 
-  const roomsQuery = useQuery({
+  // Recette D-194 (A-03) — the server serves at most 100 rooms per page: with free posts (13 weeks of
+  // dates per post) a surgeon easily has more. The list is read page by page from the server's
+  // `total`, never silently cut at the first page.
+  const roomsQuery = useInfiniteQuery({
     queryKey: ["available-rooms", "mine", "list", { dateFrom, dateTo, siteId, period }],
-    queryFn: () => getMyAvailableRooms({ dateFrom, dateTo, siteId, period, limit: 100 }),
+    queryFn: ({ pageParam }) => getMyAvailableRooms({ dateFrom, dateTo, siteId, period, page: pageParam, limit: ROOMS_PAGE_SIZE }),
+    initialPageParam: 1,
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((n, p) => n + p.items.length, 0);
+      return last.items.length > 0 && loaded < last.total ? pages.length + 1 : undefined;
+    },
   });
-  const items = (roomsQuery.data?.items ?? []).filter((slot) => slot.id !== announcedSlotId);
+  const pages = roomsQuery.data?.pages ?? [];
+  const total = pages[0]?.total ?? 0;
+  const loadedCount = pages.reduce((n, p) => n + p.items.length, 0);
+  const items = pages.flatMap((p) => p.items).filter((slot) => slot.id !== announcedSlotId);
 
   const announcedQuery = useQuery({
     queryKey: ["available-rooms", "mine", "slot", announcedSlotId],
@@ -218,6 +233,14 @@ export default function SurgeonAvailableRoomsPage() {
           {items.map((slot) => (
             <ReleasedRoomCard key={slot.id} slot={slot} />
           ))}
+          {roomsQuery.hasNextPage && (
+            <Button
+              variant="outlined" color="inherit" onClick={() => void roomsQuery.fetchNextPage()}
+              disabled={roomsQuery.isFetchingNextPage} data-testid="available-rooms-more"
+            >
+              {roomsQuery.isFetchingNextPage ? "Chargement…" : `Afficher plus de dates (${total - loadedCount} restante${total - loadedCount > 1 ? "s" : ""})`}
+            </Button>
+          )}
         </Stack>
       )}
     </Box>
