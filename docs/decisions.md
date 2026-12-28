@@ -18458,6 +18458,27 @@ annulations, dates retirées) :
 - repli → feature : 0 migration, données intactes, matérialisation sans doublon ;
 - une demande ouverte avant le repli est décidée après la réinstallation.
 
+#### Recette complémentaire (2026-12-28)
+
+Sur MySQL réel, dans le navigateur, avec des missions passées obtenues en vieillissant des données
+fictives :
+- une mission issue d'un poste libre se traite comme une autre : heures, interventions, matériel,
+  validation, valorisation, verrouillage, facture firme, « Mes heures » ;
+- une date non réservée ne produit ni heures, ni ligne financière, ni facture ;
+- le planning personnel, le mode Modification du planning et D-177 sont inchangés.
+
+Deux constats :
+- **O-3 corrigé.** Hors ligne, la réservation ferme restait en attente sans message, puis partait
+  seule au retour du réseau, même après que le chirurgien avait quitté l'écran. Le serveur revérifiait
+  tout sous verrou, mais l'engagement pouvait partir longtemps après la confirmation.
+  `networkMode: "always"` sur la réservation, la libération et la demande d'annulation : hors ligne,
+  la requête échoue tout de suite avec un message clair, et rien ne part ensuite.
+- **A-06 ouvert (BL-138).** Le retrait de l'affiliation d'un chirurgien garde ses réservations et
+  missions, mais ne lève aucune alerte. Le chirurgien ne voit plus ses réservations du site. Côté
+  instrumentiste, D-196 lève déjà l'alerte. À arbitrer.
+
+Plan de mise en production et du cron : `docs/deploy-plan-d194.md`.
+
 #### Analyse (non implémentée) : étendre D-2 aux reprises D-124
 
 Aujourd'hui, le repreneur d'une salle libérée par absence la libère seul

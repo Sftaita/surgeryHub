@@ -4,6 +4,9 @@
 > Planning V2). Créé par l'audit global du 2026-12-12 (`docs/audits/2026-12-12-audit-global.md`).
 > Règles de tenue : `CLAUDE.md` § « Gouvernance du backlog ».
 >
+> - **Mise à jour du 2026-12-28 (D-194, PR #135)** : recette complémentaire ; correctif O-3 dans
+>   #135 ; O-1, O-2, O-4 et une observation de recette notés (BL-134 à BL-137) ; A-06 à arbitrer
+>   (BL-138) ; extension de D-2 aux reprises D-124 proposée (BL-139).
 > - **Mise à jour du 2026-12-22 (`v2026.12.22-prod`)** : BL-131 et BL-132 (relances congés, PR #127)
 >   déployés et clos.
 > - **Mise à jour du 2026-12-20 (`v2026.12.20-prod`)** : BL-123 (P0) et BL-124 clos et déployés ;
@@ -182,13 +185,18 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
   - Batches 00 (D-195 → D-197) et 01 (D-196) déployés (`v2026.12.20-prod`).
   - Arbitrages rendus le 2026-12-24 : D-4 (publication immédiate), D-2 (réservation ferme, annulation validée
     par un manager), D-7, D-9 et D-15 (spec §18.1).
-  - Batch 02 implémenté localement. Ses dates ne sont pas encore visibles par les chirurgiens.
-  - Batches 02b, 03, 04 et 05 : pas encore de code.
+  - Batch 02 en PR #134, Batch 03 en PR #135. Recette de 110 scénarios : GO sous réserves. Recette
+    complémentaire du 2026-12-28 : encodage, validation, facturation, heures, affiliations, planning
+    personnel, modification du planning, D-177.
+  - Correctif O-3 dans #135 : hors ligne, une réservation ferme échoue tout de suite avec un message ; elle ne
+    part jamais d'elle-même au retour du réseau.
+  - Release de repli `rollback/d194-compat` (`c61f91c1`) prête, jamais fusionnée.
+  - Plan de mise en production et du cron : `docs/deploy-plan-d194.md`.
+  - Batches 02b, 04 et 05 : pas encore de code.
 - **Prochaine action.**
-  1. Relire le Batch 02 et ouvrir sa PR.
-  2. Préparer la release de repli compatible D-187.
-  3. Batch 03 (réservation, D-2, D-4). Prérequis : les managers affilient à Cavell les chirurgiens qui y
-     opèrent (aucun aujourd'hui).
+  1. Arbitrer A-06 (BL-138).
+  2. Sur accord : fusionner #134 puis #135, puis mettre en production selon `docs/deploy-plan-d194.md`.
+  3. Sur accord distinct : activer le cron `app:free-posts:materialize`.
   4. Puis les Batches 02b, 04 et 05.
 
   Chaque batch fait l'objet d'une PR distincte. Aucune fusion, migration de production, activation de cron ni
@@ -470,6 +478,10 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 | BL-056 | CI | `frontend-checks.yml` ne tourne que sur les PR, pas après la fusion sur `main` | TODO | `.github/workflows/frontend-checks.yml:7-10` ; `docs/deployment-versioning.md:98` | Ajouter `push: main` ou corriger la doc |
 | BL-057 | Sécurité | `backend/.env` versionné avec une `JWT_PASSPHRASE` non vide. C'est une valeur de développement, différente de la production selon l'audit D-163 du 2026-10-22, non revérifié | TODO | `backend/.env` | Vider la valeur et ajouter un test de garde comme `NoRealVapidKeyCommittedTest` |
 | BL-058 | Poste de travail | **Dossier principal `SurgicalHub`.** `main` local a 426 commits de retard. Inventaire du 2026-12-12 : **364 entrées** non commitées (157 modifiées, 8 supprimées, 199 non suivies). Toutes sont dans `origin/main`, via l'instantané `05d5b39e` (H1–H8, fusionné par `f66d2fe5`) ou ses suites, **sauf 50 fichiers de design (BL-121, recompte du 2026-12-13 ; mis à l'abri)**. Aucune migration absente de `origin/main`, aucun changement de fins de ligne seulement. **75 worktrees** : 62 propres ; 11 n'ont qu'un `config/reference.php` régénéré (bruit). Branches locales qui n'étaient pas poussées : `backup/firm-billing-pre-rebase-c9c25e1` (4 commits sans équivalent), `backup/pre-push-history-fix` (2), `fix/manager-notification-test-accounts` (1 commit, D-149, version retouchée dans `c2a6bd62`), `feat/intervention-type-deactivation` (D-170, BL-075) et 2 commits de `feat/encodage-suggestions-recherche` (divergente de sa branche distante). **Sauvegardées sur `origin` le 2026-12-13**, sans rebase ni fusion, après contrôle des lignes ajoutées (aucun secret ; seuls des mots de passe de fixtures de test, comme sur `main`) ; la dernière sous le nom `backup/encodage-suggestions-recherche-local`. Aucun stash. Registre : `WT-MAIN-H1H8`, `WT-DETACHED`, `BR-OBSOLETE` | TODO | `git --no-optional-locks status`, `hash-object` comparé à `origin/main` et à `05d5b39e` | Décider du nettoyage (remettre le dossier principal sur `origin/main`, supprimer les worktrees). Aucune suppression sans accord |
+| BL-134 | Offres instrumentiste | Recette D-194 (O-1) : l'instrumentiste qui perd une prise concurrente lit « Accès refusé » et est redirigée. Une seule attribution, aucune donnée touchée ; antérieur à D-194 | TODO | `OffersPage.tsx:317-319` ; recette S10-04-R4, S10-08-R2 | Afficher le message du serveur selon son code ; aucune règle côté client |
+| BL-135 | Offres instrumentiste | Recette D-194 (O-2) : un refus de prise pour conflit sur un autre site affiche « Request failed with status code 409 » : le message lu n'est pas `error.message` de l'API ; antérieur à D-194 | TODO | `OffersPage.tsx:315-316` ; recette S10-05-R4 | Afficher `error.message` du serveur |
+| BL-136 | Offres instrumentiste | Recette D-194 (O-4) : une offre en conflit (congé, autre site) reste listée et n'est refusée qu'au clic, correctement ; antérieur à D-194 | TODO | recette S10-05-R4, S10-06-R4 | Décider si le serveur signale l'inéligibilité dans la liste ; jamais de filtrage côté client |
+| BL-137 | Planning chirurgien | Recette D-194 (C-12) : une mission annulée s'affiche « À couvrir … Annulée » dans le planning personnel du chirurgien ; antérieur à D-194 | TODO | recette C-12-R3 | Pas de « À couvrir » pour une mission annulée |
 
 ---
 
@@ -492,6 +504,7 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 | BL-083 | Push | D-175 : test réel sur un appareil dédié, puis décision d'activer `PUSH_AUTO_RENEW_*` (à `0` aujourd'hui) | P3 | Décision sur mesures | `config/services.yaml:18-19` | Ne pas activer sans mesure |
 | BL-084 | Recettes | Réserves de recette utilisateur non closes : D-157 (suivi des refresh), D-156 (prestation 426/427), D-171 (#1079 « Terminer et valider »), D-179, D-180, STATS-RECETTES-DEPENSES, NOTIFICATION-CENTER, UX-MANAGER-MOBILE | P3 | Retours de l'utilisateur | registre, `pendingOps` | Faire confirmer ou clore chaque réserve |
 | BL-085 | API | Routes sans documentation ni appel frontend : `POST /api/missions/{id}/instrumentist-rating` et `/surgeon-rating` (`RatingController.php:28,41`), `GET /api/instrumentists/with-rates` (`InstrumentistController.php:415`), `POST /api/exports/surgeon-activity` (`ExportController.php:25`), `POST /api/sites/{id}/photo` (`SiteController.php:165`), `POST /api/missions/{id}/encoding/start` | P3 | Décision : documenter ou retirer | contrôleurs cités | Décision |
+| BL-138 | Planning V2 / affiliations | **A-06 (recette D-194 C-10, 2026-12-28)** : le retrait de l'affiliation d'un chirurgien à un site (page Chirurgiens, `SurgeonServiceManager::deleteSiteMembership`) garde ses missions et réservations (correct), mais **ne lève aucune alerte** au manager. Le chirurgien ne voit plus ses réservations de poste libre du site et ne peut plus en demander l'annulation. Antérieur à D-194 pour ses autres missions (postes nominatifs, D-124). Côté instrumentiste, D-196 lève déjà `SITE_AFFILIATION_REMOVED` (C-11) | P1 | Décision : sémantique d'alerte propre au chirurgien (libellé, actions). Une nouvelle valeur d'énumération impose de mettre à jour la release de repli D-187 | recette C-10, C-10b, C-11 ; `InstrumentistAuthorizationChangeReaction::onSiteMembershipRemoved` | Choisir : PR distincte avant la mise en production D-194, ou ajout à #135. Jamais d'annulation automatique |
 
 ---
 
@@ -568,6 +581,7 @@ explicite ni ADR.
 | BL-119 | Administration | Écrans d'administration absents : révocation de sessions (ligne de commande seulement), file `failed` et relances, informations de release, anonymisation, renvoi des notifications sortantes | `AdminUserController.php`, `AdminOutboundNotificationController.php` (lecture seule) | Décision produit |
 | BL-120 | Tests | Tests de bout en bout (Playwright ou équivalent) : aucun n'existe | Audit 2026-12-12 | Valider le périmètre |
 | BL-122 | Confidentialité / dépôt | Le dépôt GitHub `surgeryHub` est **public** (vérifié le 2026-12-13). `main` contient déjà les noms réels de membres du personnel et de chirurgiens (fixtures de tests, documents, maquettes) et l'adresse e-mail personnelle de l'utilisateur (`docs/decisions.md`, `docs/production.md`, `docs/deployment-versioning.md`). Les secrets de production ne sont pas versionnés (BL-057 pour la valeur de développement) | Clôture de l'audit, 2026-12-13 | Décider : passer le dépôt en privé, ou pseudonymiser les fixtures et documents (l'historique Git garde les anciennes valeurs) |
+| BL-139 | Planning V2 | Étendre D-2 (réservation ferme, annulation validée par un manager) aux reprises de salles libérées par absence (D-124) : le repreneur ne libérerait plus la salle seul | ADR D-194, « Analyse (non implémentée) : étendre D-2 aux reprises D-124 » ; hors #134 et #135 | Valider ou abandonner ; PR distincte |
 
 ---
 
