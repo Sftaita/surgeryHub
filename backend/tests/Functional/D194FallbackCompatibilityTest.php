@@ -46,6 +46,13 @@ final class D194FallbackCompatibilityTest extends WebTestCase
             $conn->executeStatement('DELETE FROM free_schedule_post WHERE site_id = ?', [$siteId]);
         }
         foreach ($this->userIds as $uid) {
+            foreach ($conn->fetchFirstColumn('SELECT id FROM mission WHERE surgeon_id = ? OR created_by_id = ?', [$uid, $uid]) as $mid) {
+                foreach (['notification_event', 'outbound_notification', 'audit_event', 'planning_alert', 'notification_dispatch'] as $table) {
+                    try { $conn->executeStatement("DELETE FROM {$table} WHERE mission_id = ?", [$mid]); } catch (\Throwable) {}
+                }
+                $conn->executeStatement('DELETE FROM mission WHERE id = ?', [$mid]);
+            }
+            try { $conn->executeStatement('DELETE FROM notification_event WHERE user_id = ?', [$uid]); } catch (\Throwable) {}
             $conn->executeStatement('DELETE FROM audit_event WHERE actor_id = ?', [$uid]);
             $conn->executeStatement('DELETE FROM site_membership WHERE user_id = ?', [$uid]);
             $conn->executeStatement('DELETE FROM user WHERE id = ?', [$uid]);
@@ -144,6 +151,60 @@ final class D194FallbackCompatibilityTest extends WebTestCase
         // 4. Untouched.
         self::assertSame($before, $conn->fetchAllAssociative('SELECT * FROM released_operating_room_slot WHERE free_post_id = ? ORDER BY id', [$postId]));
         self::assertSame('PENDING', $conn->fetchOne('SELECT status FROM room_reservation_cancellation_request WHERE slot_id = ?', [$slotIds[2]]));
+    }
+
+    /**
+     * BL-138 — the release that fixes the removal of a surgeon's affiliation writes
+     * SURGEON_UNAFFILIATED alerts and queues PlanningAlertRaisedMessage for them. After a rollback,
+     * those rows are read and listed (never deleted, never changed) and a message still waiting in
+     * Messenger is handled like any planning alert.
+     */
+    public function test_surgeon_unaffiliated_alerts_and_their_queued_messages_are_handled(): void
+    {
+        $manager = $this->user('ROLE_MANAGER');
+        $surgeon = $this->user('ROLE_SURGEON');
+        $site = $this->site();
+        $tz = new \DateTimeZone('Europe/Brussels');
+        $day = (new \DateTimeImmutable('today', $tz))->modify('+5 days')->format('Y-m-d');
+        $mission = (new \App\Entity\Mission())->setStatus(\App\Enum\MissionStatus::OPEN)->setType(\App\Enum\MissionType::BLOCK)
+            ->setSurgeon($this->em->find(User::class, $surgeon->getId()))->setSite($this->em->find(Hospital::class, $site->getId()))
+            ->setStartAt(new \DateTimeImmutable("{$day} 08:00:00", $tz))->setEndAt(new \DateTimeImmutable("{$day} 13:00:00", $tz))
+            ->setCreatedBy($this->em->find(User::class, $manager->getId()));
+        $this->em->persist($mission);
+        $this->em->flush();
+        $conn = $this->em->getConnection();
+        // Written as the BL-138 release writes it (raw row: nothing of this release's code involved).
+        $conn->executeStatement("INSERT INTO planning_alert (mission_id, type, status, detected_at, snapshot_json) VALUES (?, 'SURGEON_UNAFFILIATED', 'OPEN', NOW(), ?)", [
+            $mission->getId(), json_encode(['missionId' => $mission->getId(), 'surgeonId' => $surgeon->getId(), 'siteId' => $site->getId()]),
+        ]);
+        $alertId = (int) $conn->lastInsertId();
+        $before = $conn->fetchAssociative('SELECT * FROM planning_alert WHERE id = ?', [$alertId]);
+        $this->em->clear();
+
+        $token = $this->login($manager);
+        $list = $this->get('/api/planning/alerts?limit=100', $token);
+        self::assertSame(200, $this->client->getResponse()->getStatusCode());
+        $row = array_values(array_filter($list['items'] ?? [], static fn (array $a) => $a['id'] === $alertId))[0] ?? null;
+        self::assertNotNull($row, 'listed');
+        self::assertSame('SURGEON_UNAFFILIATED', $row['type']);
+        self::assertSame('REVIEW', $row['actions']['recommendedAction']);
+        self::assertFalse($row['actions']['canReassign']);
+        $this->get('/api/planning/alerts/' . $alertId, $token);
+        self::assertSame(200, $this->client->getResponse()->getStatusCode());
+
+        // A message queued by the BL-138 release, consumed by this release's worker.
+        $handler = static::getContainer()->get(\App\MessageHandler\PlanningAlertRaisedMessageHandler::class);
+        $handler(new \App\Message\PlanningAlertRaisedMessage(
+            alertId: $alertId, alertType: 'SURGEON_UNAFFILIATED', missionId: (int) $mission->getId(), siteId: $site->getId(), siteName: $site->getName(),
+            missionDate: $day, absenceId: null, surgeonId: $surgeon->getId(), instrumentistId: null,
+            recipientUserIds: [$manager->getId()], detectedAt: (new \DateTimeImmutable())->format(\DateTimeInterface::ATOM),
+        ));
+        self::assertGreaterThan(0, (int) $conn->fetchOne("SELECT COUNT(*) FROM notification_event WHERE user_id = ? AND event_type = 'PLANNING_ALERT'", [$manager->getId()]));
+        $this->get('/api/notifications', $token);
+        self::assertSame(200, $this->client->getResponse()->getStatusCode());
+
+        self::assertSame($before, $conn->fetchAssociative('SELECT * FROM planning_alert WHERE id = ?', [$alertId]), 'untouched');
+        self::assertSame('OPEN', $conn->fetchOne('SELECT status FROM mission WHERE id = ?', [$mission->getId()]));
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────

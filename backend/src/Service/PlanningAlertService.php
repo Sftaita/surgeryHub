@@ -469,7 +469,9 @@ class PlanningAlertService
             PlanningAlertType::INSTRUMENTIST_ABSENCE => $alert->getMission()->getStatus() === MissionStatus::OPEN ? 'NONE' : 'REVIEW',
             PlanningAlertType::SURGEON_ABSENCE,
             PlanningAlertType::OCCURRENCE_CANCELLED,
-            PlanningAlertType::SURGEON_CONFLICT => 'REVIEW',
+            PlanningAlertType::SURGEON_CONFLICT,
+            // BL-138 — keep, cancel, or affiliate the surgeon again: a manual decision.
+            PlanningAlertType::SURGEON_UNAFFILIATED => 'REVIEW',
         };
     }
 }

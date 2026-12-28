@@ -36,4 +36,13 @@ enum PlanningAlertType: string
      * decides (reassign, open to the pool, or affiliate her again).
      */
     case SITE_AFFILIATION_REMOVED = 'SITE_AFFILIATION_REMOVED';
+
+    /**
+     * BL-138 — a future engagement (mission still to be worked, a reserved room included) of a
+     * SURGEON whose affiliation to the mission's site was removed. Same circuit as
+     * SITE_AFFILIATION_REMOVED: never cancelled, the instrumentist never unassigned; any NEW
+     * reservation there is refused. The manager reviews it (keeps it, cancels it, or affiliates the
+     * surgeon again). No reassign / open-to-pool action: the surgeon is not the instrumentist.
+     */
+    case SURGEON_UNAFFILIATED = 'SURGEON_UNAFFILIATED';
 }
