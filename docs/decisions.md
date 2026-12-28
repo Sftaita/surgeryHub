@@ -18473,11 +18473,51 @@ Deux constats :
   tout sous verrou, mais l'engagement pouvait partir longtemps après la confirmation.
   `networkMode: "always"` sur la réservation, la libération et la demande d'annulation : hors ligne,
   la requête échoue tout de suite avec un message clair, et rien ne part ensuite.
-- **A-06 ouvert (BL-138).** Le retrait de l'affiliation d'un chirurgien garde ses réservations et
-  missions, mais ne lève aucune alerte. Le chirurgien ne voit plus ses réservations du site. Côté
-  instrumentiste, D-196 lève déjà l'alerte. À arbitrer.
+- **A-06 (BL-138).** Le retrait de l'affiliation d'un chirurgien garde ses réservations et
+  missions, mais ne levait aucune alerte, et le chirurgien ne voyait plus ses réservations du site.
+  Côté instrumentiste, D-196 lève déjà l'alerte. Corrigé dans une PR dédiée (sous-section suivante).
 
 Plan de mise en production et du cron : `docs/deploy-plan-d194.md`.
+
+#### BL-138 — retrait de l'affiliation d'un chirurgien (décision de l'utilisateur, 2026-12-28)
+
+A-06 est traité dans une PR dédiée (#136), livrée avec les Batches 02 et 03 : le sujet concerne les
+engagements des chirurgiens indépendamment de D-194.
+
+**Règle.** L'affiliation donne le droit de créer de **nouveaux** engagements. Son retrait ne fait
+disparaître ni les engagements passés ni les engagements futurs déjà confirmés.
+
+Quand un manager retire l'affiliation d'un chirurgien à un site :
+- aucune nouvelle réservation n'est possible sur ce site, et les salles encore libres de ce site lui
+  sont masquées ;
+- ses réservations et missions sont toutes conservées, et aucune instrumentiste n'est retirée ;
+- il voit toujours ses propres engagements sur ce site et peut demander l'annulation d'une
+  réservation (D-2) ; jamais d'annulation unilatérale ;
+- chaque engagement futur sur ce site lève une alerte `SURGEON_UNAFFILIATED` destinée aux managers.
+
+**Mise en œuvre.** Le mécanisme est celui des instrumentistes (D-196), sans système d'alerte
+parallèle : `InstrumentistAuthorizationChangeReaction::onSiteMembershipRemoved()` traite la personne
+comme instrumentiste et comme chirurgien. Il s'appuie sur `PlanningAlertService::createIfNotDuplicate()`
+et sur `PlanningAlertRaisedMessage`, avec les préférences `PLANNING_ALERT`.
+- **Appelants.** Les deux chemins de retrait : page Chirurgiens et administration des utilisateurs.
+- **Type d'alerte.** Il est distinct de `SITE_AFFILIATION_REMOVED`, parce que les actions diffèrent :
+  pas de réaffectation ni d'ouverture au pool, puisque le chirurgien n'est pas l'instrumentiste ;
+  l'action recommandée est `REVIEW`.
+- **Nom.** Il tient en 24 caractères (`planning_alert.type`) : aucune migration.
+- **Visibilité.** `GET /api/me/available-rooms*` sert au chirurgien ses salles reprises ou réservées
+  quel que soit le site, et les salles libres seulement sur ses sites actuels. Aucun autre accès
+  n'est ouvert, ce qui est vérifié par appels directs.
+- **Alerte d'une mission annulée.** Elle reste jusqu'à ce que le manager la résolve. C'est le
+  comportement de D-196.
+- **Réaffiliation.** Elle ne résout pas les alertes automatiquement (comme D-196), et un nouveau
+  retrait ne les duplique pas.
+
+**Repli D-187.** `rollback/d194-compat` (`a30d375a`) connaît `SURGEON_UNAFFILIATED` :
+- `enum-compat` passe ;
+- les alertes restent listées et intactes ;
+- un message en file est traité.
+
+Un retrait fait pendant un repli ne lève pas d'alerte, comme dans la production actuelle.
 
 #### Analyse (non implémentée) : étendre D-2 aux reprises D-124
 

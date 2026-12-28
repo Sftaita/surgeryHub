@@ -3967,8 +3967,12 @@ atomiquement côté serveur. Voir `docs/decisions.md` D-124.
 - `takeoverMission.instrumentist` : `null` tant que la Mission est à pourvoir.
 - `allowedActions` : **seule source des CTA côté frontend** (droit du Voter + état courant).
 
-**Visibilité chirurgien (`GET /api/me/available-rooms`)** : créneaux `AVAILABLE` + ceux que
-l'utilisateur courant a lui-même repris. Un créneau repris par un confrère n'est jamais listé.
+**Visibilité chirurgien (`GET /api/me/available-rooms`)** : créneaux `AVAILABLE` des sites
+auxquels il est affilié + ceux que l'utilisateur courant a lui-même repris. Un créneau repris par
+un confrère n'est jamais listé. **BL-138** : une salle qu'il a reprise ou réservée reste listée (et
+lisible par `GET /api/me/available-rooms/{id}`) même après le retrait de son affiliation au site,
+pour qu'il voie son engagement et puisse en demander l'annulation (D-2) ; les salles encore
+libres de ce site ne lui sont plus servies, et rien d'autre du site.
 `GET /api/me/available-rooms/count` ne compte que les `AVAILABLE` (sauf `status` explicite).
 Le manager voit tous les statuts (« Dr A absent → reprise par Dr B »).
 
@@ -5242,6 +5246,15 @@ est aussi levée, pour chacune de ses missions futures, au moment de la suspensi
 désaffectation automatique ; actions `reassign` / `open-as-available` ; notifiées aux managers
 opérationnels (`PLANNING_ALERT`). Toute nouvelle affectation sur ce site est refusée
 (`NO_SITE_MEMBERSHIP`).
+**BL-138** : `SURGEON_UNAFFILIATED` — mission future (non terminée, statut bloquant ; salle réservée
+comprise) d'un **chirurgien** dont l'affiliation au site vient d'être retirée
+(`DELETE /api/surgeons/{id}/site-memberships/{membershipId}` ou
+`DELETE /api/admin/users/{id}/site-memberships/{membershipId}`). Même circuit que
+`SITE_AFFILIATION_REMOVED` : une alerte par mission, jamais dupliquée tant qu'elle est ouverte ;
+jamais d'annulation ni de désaffectation ; `PLANNING_ALERT` aux managers opérationnels. Actions :
+`recommendedAction = REVIEW`, `canReassign` et `canOpenAsAvailable` à `false`, `canResolve` et
+`canIgnore` à `true`. `snapshotJson` : `missionId`, `surgeonId`, `surgeonName`, `instrumentistId`,
+`siteId`, `siteName`. Toute nouvelle réservation du chirurgien sur ce site est refusée (403).
 
 **Alertes de conflit (D-167)** : une alerte par paire en conflit (mission d'id inférieur qui
 porte l'alerte, `conflict.conflictingMissionId`, personne, type) ; une mission en conflit avec

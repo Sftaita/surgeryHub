@@ -1,6 +1,6 @@
-# Plan de mise en production — D-194 (postes libres récurrents, Batches 02 et 03)
+# Plan de mise en production — D-194 (postes libres récurrents, Batches 02 et 03) et BL-138
 
-Préparé le 2026-12-28. **Rien n'est exécuté sans l'accord explicite de l'utilisateur**, à chaque
+Préparé le 2026-12-28, actualisé le même jour après la correction d'A-06 (BL-138, PR #136). **Rien n'est exécuté sans l'accord explicite de l'utilisateur**, à chaque
 étape marquée « accord » : fusion, migration, déploiement, activation du cron. Ce document suit
 `docs/deployment-versioning.md` (§2 à §7), `docs/production-checklist.md` et `deploy/deploy.sh`
 (D-163, D-187). Il ne précise que ce qui est propre à D-194.
@@ -18,15 +18,17 @@ Interdits pendant toute la procédure :
 |---|---|---|
 | Production active (au dernier relevé) | `a9f8465563b683e9a85d0972f37063517592e810` | `v2026.12.22-prod`, à relire sur le serveur (§2) |
 | `main` | `34b396dc10eb8b1a15abba08dc7d9345f4b5088e` | `a9f8465..34b396dc` : documentation seulement |
-| Release de repli D-187 | `c61f91c184ec07cf97cd4b9ec69b97bf630457c1` | branche `rollback/d194-compat`, **jamais fusionnée** ; base `34b396dc` + 2 migrations D-194 + lecture des données D-194 |
+| Release de repli D-187 | `a30d375ad76c5000954e4febb509f94f8349a3c5` | branche `rollback/d194-compat`, **jamais fusionnée** ; base `34b396dc` + 2 migrations D-194 + lecture des données D-194 (`c61f91c1`) + lecture des alertes `SURGEON_UNAFFILIATED` de BL-138 (`a30d375a`). `c61f91c1` n'est plus une cible : `enum-compat` le refuse dès qu'une telle alerte existe |
 | PR #134 (Batch 02) | `7feb395a51b4b18da6bc43d454771c26971e7287` | base `main` |
 | PR #135 (Batch 03) | tête de `feat/d194-batch03-reservation` | base `feat/d194-postes-libres`, à repointer sur `main` après #134 |
-| Release D-194 | `$SHA_D194` | commit de fusion de #135 sur `main`, noté après la fusion |
+| PR #136 (BL-138) | tête de `fix/bl138-retrait-affiliation-chirurgien` | base `feat/d194-batch03-reservation`, à repointer sur `main` après #135 |
+| Release D-194 | `$SHA_D194` | commit de fusion de **#136** sur `main` (contient #134, #135 et BL-138), noté après la fusion |
 
 ## 1. Fusion (accord)
 
-Préalable : A-06 (BL-138) arbitré. Soit une PR distincte, fusionnée et testée avant la mise en
-production, soit une acceptation explicite du risque.
+A-06 est corrigé par la PR dédiée #136 (BL-138), décision de l'utilisateur du 2026-12-28. Les trois
+PR sont livrées ensemble : la demande d'annulation D-2, que BL-138 doit laisser au chirurgien
+désaffilié, n'existe que dans #135. Ordre : #134, puis #135, puis #136.
 
 1. Vérifier que `main` n'a pas évolué de façon incompatible : `git log 34b396dc..origin/main`. Tout
    commit nouveau est relu ; en cas de conflit ou de changement touchant le planning, les
@@ -35,9 +37,11 @@ production, soit une acceptation explicite du risque.
 3. Repointer la base de #135 sur `main` (pas automatique : `delete_branch_on_merge` est désactivé).
    Contrôler que le diff de la PR ne contient plus que le Batch 03.
 4. Relancer la CI (backend, frontend, registre) sur la tête finale de #135, puis fusionner #135.
-5. Noter `SHA_D194` (commit de fusion). Contrôles :
-   - l'arbre de `SHA_D194` est identique à celui de la tête testée de #135 (`git diff --stat <tête> $SHA_D194` vide) ;
-   - A-01 à A-05 et O-3 sont présents (§8) ;
+5. Repointer la base de #136 sur `main`. Contrôler que son diff ne contient plus que BL-138, relancer
+   la CI, puis fusionner #136.
+6. Noter `SHA_D194` (commit de fusion de #136). Contrôles :
+   - l'arbre de `SHA_D194` est identique à celui de la tête testée de #136 (`git diff --stat <tête> $SHA_D194` vide) ;
+   - A-01 à A-05, O-3 et BL-138 sont présents (§8) ;
    - `deploy/deploy.sh pending $SHA_D194` est relu.
 
 ## 2. Contrôle préalable en lecture seule (le jour J)
@@ -57,7 +61,16 @@ SHOW COLUMNS FROM released_operating_room_slot LIKE 'source';  -- attendu : vide
 -- La migration 20261226100000 crée un index UNIQUE sur takeover_mission_id : attendu, aucune ligne.
 SELECT takeover_mission_id, COUNT(*) FROM released_operating_room_slot
  WHERE takeover_mission_id IS NOT NULL GROUP BY takeover_mission_id HAVING COUNT(*) > 1;
+-- BL-138 n'ajoute ni table ni colonne : planning_alert.type est un VARCHAR(24), le nouveau type en fait 20.
+SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS
+ WHERE TABLE_SCHEMA = 'surgicalhub' AND TABLE_NAME = 'planning_alert' AND COLUMN_NAME = 'type';   -- 24
 ```
+
+**Doublons avant l'index unique.** Si la requête sur `takeover_mission_id` renvoie une ligne, la
+migration échouerait au milieu de la fenêtre de maintenance : **arrêt avant §3**. Ne rien corriger
+en production ; relever les lignes en lecture seule (créneaux, missions, statuts) et demander une
+décision. Le code n'écrit jamais deux créneaux pour une même mission (reprise sous verrou, D-124),
+d'où le résultat vide attendu.
 
 **Empreintes avant** (à garder dans le rapport, à recomparer en §6) :
 
@@ -80,13 +93,35 @@ UNION ALL SELECT 'site_membership', COUNT(*), BIT_XOR(CRC32(CONCAT_WS('|', id, u
    production, puis supprimer la base jetable.
 4. `activate` refait ses propres sauvegardes avant chaque bascule (`backup_before_switch`).
 
-## 4. Release de repli, puis migrations (accord, hors activité)
+## 4. Release de repli, puis migrations (accord, fenêtre de maintenance courte)
 
 La release de repli est installée **en premier** : elle porte les deux migrations et sait lire toutes
-les données D-194. Une fois installée, un retour arrière a toujours une cible compatible.
+les données D-194 et BL-138. Une fois installée, un retour arrière a toujours une cible compatible.
+
+**Migrations avant l'activation : non conforme à la procédure existante.** Le code de production
+actuel fonctionne sur le schéma migré : vérifié en local (RB-01, RB-02, `enum-compat`
+« compatible »). Les migrations pourraient donc techniquement passer avant la bascule. Mais
+`deploy/remote.sh migrate` refuse toute release qui n'est pas active (« la release active n'est pas
+<sha> : migrations refusées »). La procédure D-163 n'exécute les migrations réelles qu'après le
+dry-run et l'activation. Les lancer avant imposerait une commande hors procédure
+(`compose run` sur l'image non active) ou une modification de `deploy/`. Ce plan ne fait ni l'un ni
+l'autre.
+
+**Retenu : une fenêtre de maintenance courte et contrôlée.**
+- **Quand.** En dehors de l'activité : soir ou week-end, sans bloc en cours. Les utilisateurs
+  concernés (managers) sont prévenus.
+- **Étendue.** De `activate` à la fin de `migrate`. Le code de repli lit les nouvelles colonnes de
+  `released_operating_room_slot`. Avant la migration, les écrans qui lisent ces salles (salles
+  disponibles, planning) peuvent répondre 500. Un message du worker qui touche ces salles échoue,
+  puis il est rejoué par Messenger.
+- **Durée attendue.** Le redémarrage de `php` et du worker, puis environ 1 s de migration : 0,8 s
+  mesurées sur l'instantané de recette. Les deux migrations modifient une seule petite table et
+  créent deux tables.
+- **Exécution.** Les deux commandes sont enchaînées sur la même ligne, sans pause. Un échec de
+  `migrate` est traité tout de suite, selon le §7.
 
 ```bash
-SHA_COMPAT=c61f91c184ec07cf97cd4b9ec69b97bf630457c1
+SHA_COMPAT=a30d375ad76c5000954e4febb509f94f8349a3c5
 export DEPLOY_MAIN_REF=origin/rollback/d194-compat      # commit validé hors de main (précédent : rollback/d178-compat)
 deploy/deploy.sh prepare  "$SHA_COMPAT"
 deploy/deploy.sh upload   "$SHA_COMPAT"
@@ -94,8 +129,9 @@ deploy/deploy.sh stage    "$SHA_COMPAT"
 deploy/deploy.sh build    "$SHA_COMPAT"
 deploy/deploy.sh migrations "$SHA_COMPAT"   # dry-run : relire le SQL (2 migrations, aucun DROP/DELETE/TRUNCATE dans up())
 deploy/deploy.sh compat   "$SHA_COMPAT"     # attendu : « compatible »
-deploy/deploy.sh activate "$SHA_COMPAT"     # sauvegardes, bascule, redémarrage php + worker, contrôle REVISION
-deploy/deploy.sh migrate  "$SHA_COMPAT"     # aussitôt après activate (constat F-2 : quelques secondes de 500 possibles)
+# ── début de la fenêtre de maintenance ──
+deploy/deploy.sh activate "$SHA_COMPAT" && deploy/deploy.sh migrate "$SHA_COMPAT"
+# ── fin de la fenêtre : Executed 103, New 0 ──
 unset DEPLOY_MAIN_REF
 ```
 
@@ -159,17 +195,31 @@ chirurgiens qui opèrent au site doivent y être affiliés par un manager, rien 
 
 | Situation | Action |
 |---|---|
-| Problème avec la release D-194 | 1. retirer la ligne cron (§9) ; 2. `deploy/deploy.sh rollback c61f91c184ec07cf97cd4b9ec69b97bf630457c1` (contrôle `enum-compat` : « compatible ») ; 3. tests de santé |
-| Problème pendant l'étape §4, avant toute donnée D-194 | `deploy/deploy.sh rollback a9f8465563b683e9a85d0972f37063517592e810` : ce code (identique à `34b396dc`) tourne sur le schéma migré tant qu'aucune valeur `WITHDRAWN` n'existe (vérifié en local : RB-01, RB-02, `enum-compat` « compatible ») ; sinon `exit 3`, utiliser la release de repli |
+| Problème avec la release D-194 | 1. retirer la ligne cron (§9) ; 2. `deploy/deploy.sh rollback a30d375ad76c5000954e4febb509f94f8349a3c5` (contrôle `enum-compat` : « compatible ») ; 3. tests de santé |
+| Problème pendant l'étape §4, avant toute donnée D-194 | `deploy/deploy.sh rollback a9f8465563b683e9a85d0972f37063517592e810` : ce code (identique à `34b396dc`) tourne sur le schéma migré tant qu'aucune valeur `WITHDRAWN` ni alerte `SURGEON_UNAFFILIATED` n'existe (vérifié en local : RB-01, RB-02, `enum-compat` « compatible ») ; sinon `exit 3`, utiliser la release de repli |
 | Réinstaller D-194 après un repli | `deploy/deploy.sh rollback "$SHA_D194"` ou `activate` : 0 migration, données intactes, puis remettre la ligne cron |
 
-Ce que fait la release de repli (`c61f91c1`) :
+Ce que fait la release de repli (`a30d375a`) :
 - elle masque les dates de poste libre et refuse toute action dessus ;
 - elle garde les réservations, missions et demandes d'annulation, et sait les lire ;
-- D-124 et les missions issues d'un poste libre restent exploitables.
+- elle lit et liste les alertes `SURGEON_UNAFFILIATED` (action « à revoir »), sans les modifier ;
+- D-124 et les missions issues d'un poste libre restent exploitables ;
+- un retrait d'affiliation de chirurgien fait pendant le repli ne lève pas d'alerte : c'est le
+  comportement de la production actuelle, rétabli à la réinstallation de D-194.
 
-Le worker de la release de repli ignore les notifications `ROOM_CANCELLATION_*` encore en file :
-`default` du gestionnaire, aucune erreur.
+Messages en file Messenger au moment du repli :
+- les notifications `ROOM_CANCELLATION_*` sont ignorées sans erreur (`default` du gestionnaire) ;
+- un `PlanningAlertRaisedMessage` d'une alerte `SURGEON_UNAFFILIATED` est traité normalement :
+  notification au manager, file vide, 0 échec (recette RB-01).
+
+| Repli rejoué en recette (2026-12-28, base isolée, données fictives) | Résultat |
+|---|---|
+| `enum-compat` : ancien repli `c61f91c1` sur une base contenant des alertes BL-138 | `exit 3` (`planning_alert.type = SURGEON_UNAFFILIATED`) |
+| `enum-compat` : repli `a30d375a` | `exit 0`, 72 colonnes vérifiées |
+| RB-01 : message BL-138 laissé en file par le worker arrêté, consommé par le worker de repli | PASS |
+| RB-02-R : alertes BL-138 et D-196 lues par le manager (API 200, 0 erreur JS, libellé de notification) | PASS |
+| RB-03-R : planning et salles disponibles des chirurgiens | PASS |
+| RB-04-R : 5 alertes et 4 dates inchangées | PASS |
 
 ## 8. Contenu final attendu (contrôle avant fusion de #135)
 
@@ -181,6 +231,7 @@ Le worker de la release de repli ignore les notifications `ROOM_CANCELLATION_*` 
 | A-03 liste chirurgien paginée | #135 | A03-R |
 | A-04 engagement exigé par le serveur | #135 | A04-R, A04-NR |
 | O-3 aucune réservation différée hors ligne | #135 | `ReleasedRoomCard.test.tsx`, O3-01-R2, O3-02 |
+| BL-138 (A-06) retrait d'affiliation d'un chirurgien : engagements maintenus, alerte `SURGEON_UNAFFILIATED`, réservations visibles et annulation demandable (D-2) | #136 | `FreePostReservationFunctionalTest` (`test_bl138_*`), `AlertCard.test.tsx`, recette B-00 à B-13 |
 
 ## 9. Cron `app:free-posts:materialize` (accord distinct)
 
@@ -195,7 +246,8 @@ La commande est idempotente et jamais destructive : elle ne retire pas une date 
 | Fuseau | `CRON_TZ=Europe/Brussels` pour cette ligne, puis `CRON_TZ=UTC` remis juste après : un `CRON_TZ` vaut pour toutes les lignes qui suivent. L'horizon est calculé en Europe/Brussels par la commande elle-même |
 | Concurrence | `flock -n` sur `/home/deploy/locks/free-posts-materialize.lock` (un run à la fois). Côté base, verrou `PESSIMISTIC_WRITE` par poste et index unique `(free_post_id, occurrence_date)` : pas de doublon même face à une création par un manager (`FreePostMaterializationConcurrencyTest`) |
 | Journal | `/home/deploy/logs/free-posts-materialize.log` : sortie de la commande (« N occurrence(s) créée(s) jusqu'au JJ/MM/AAAA »), puis `OK — exit=0`, `ERREUR — exit=N` ou `SKIP` |
-| Erreur | une transaction par poste : les postes déjà traités restent faits, la commande s'arrête en code non nul, le run suivant reprend (idempotent). Aucune alerte automatique aujourd'hui (BL-001) : lire le journal |
+| Erreur | Une transaction par poste : les postes déjà traités restent faits. La commande s'arrête en code non nul et le passage suivant reprend (idempotent) |
+| Remontée d'erreur | Sans nouvelle infrastructure, trois signaux : (1) le fichier d'état `/home/deploy/logs/free-posts-materialize.FAILED` (date et cause), présent tant que le dernier passage a échoué et effacé par le passage réussi suivant ; (2) une ligne syslog `surgicalhub-cron` (`journalctl -t surgicalhub-cron`) ; (3) un e-mail au responsable technique par le transport mail de l'application (`bin/console mailer:test`, Symfony), si `ALERT_TO` et `ALERT_FROM` (l'adresse d'expédition déjà utilisée par l'application, `MAILER_FROM_ADDRESS`) sont renseignés dans `/home/deploy/.config/surgicalhub-cron-alert.conf` (`600`, hors dépôt). Si le conteneur `php` est arrêté, l'e-mail ne part pas : (1) et (2) restent. La supervision externe reste BL-001 |
 
 Script `/home/deploy/scripts/free_posts_materialize.sh` (`750`), sur le modèle de D-177 :
 
@@ -203,10 +255,14 @@ Script `/home/deploy/scripts/free_posts_materialize.sh` (`750`), sur le modèle 
 #!/bin/bash
 # free_posts_materialize.sh — D-194 (D-9) : prolonge chaque jour l'horizon des postes libres actifs
 # (app:free-posts:materialize). Idempotent, jamais destructif. RETIRÉ de la crontab avant tout repli.
+# En cas d'échec : fichier d'état .FAILED, syslog (surgicalhub-cron), e-mail au responsable technique
+# par le transport mail de l'application (ALERT_TO dans $CONF, hors dépôt).
 set -uo pipefail
 
 LOG=/home/deploy/logs/free-posts-materialize.log
+FAILED=/home/deploy/logs/free-posts-materialize.FAILED
 LOCK=/home/deploy/locks/free-posts-materialize.lock
+CONF=/home/deploy/.config/surgicalhub-cron-alert.conf     # ALERT_TO=<responsable technique> ALERT_FROM=<expéditeur de l'application>
 PROJECT_DIR=/opt/stack/apps/surgicalhub
 CONTAINER=surgicalhub-php
 DOCKER=/usr/bin/docker
@@ -215,29 +271,58 @@ FLOCK=/usr/bin/flock
 mkdir -p "$(dirname "$LOG")" "$(dirname "$LOCK")"
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >> "$LOG"; }
 
+alert() {
+  local summary="$1" running="$2"
+  { date '+%Y-%m-%d %H:%M:%S'; echo "$summary"; } > "$FAILED"
+  logger -t surgicalhub-cron "free-posts-materialize: $summary" 2>/dev/null || true
+  ALERT_TO=""; ALERT_FROM=""; [ -r "$CONF" ] && . "$CONF"
+  if [ -n "$ALERT_TO" ] && [ -n "$ALERT_FROM" ] && [ "$running" = yes ]; then
+    "$DOCKER" compose exec -T php sh -c 'php bin/console mailer:test "$1" --from="$2" --subject="$3" --body="$4" --env=prod' _ \
+      "$ALERT_TO" "$ALERT_FROM" "[SurgicalHub] Échec du cron postes libres" \
+      "$summary — détail : $LOG. La commande est idempotente : le prochain passage reprend ; relance manuelle : $0" \
+      >> "$LOG" 2>&1 && log "[free-posts-materialize] alerte envoyée" || log "[free-posts-materialize] alerte e-mail NON envoyée (voir $FAILED)"
+  fi
+}
+
 exec 200>"$LOCK"
 if ! "$FLOCK" -n 200; then
   log "[free-posts-materialize] SKIP — exécution précédente encore en cours (lock actif)"
   exit 0
 fi
 
-cd "$PROJECT_DIR" || { log "[free-posts-materialize] ERREUR : $PROJECT_DIR introuvable"; exit 1; }
+cd "$PROJECT_DIR" || { log "[free-posts-materialize] ERREUR : $PROJECT_DIR introuvable"; alert "$PROJECT_DIR introuvable" no; exit 1; }
 
 if ! "$DOCKER" inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null | grep -q true; then
   log "[free-posts-materialize] ERREUR : conteneur $CONTAINER non démarré"
+  alert "conteneur $CONTAINER non démarré" no
   exit 1
 fi
 
-OUTPUT=$("$DOCKER" compose exec -T php php bin/console app:free-posts:materialize --env=prod 2>&1)
+OUTPUT=$("$DOCKER" compose exec -T php php bin/console app:free-posts:materialize --env=prod --no-ansi 2>&1)
 RC=$?
 echo "$OUTPUT" >> "$LOG"
-if [[ $RC -eq 0 ]]; then log "[free-posts-materialize] OK — exit=$RC"; else log "[free-posts-materialize] ERREUR — exit=$RC"; fi
+if [[ $RC -eq 0 ]]; then
+  log "[free-posts-materialize] OK — exit=$RC"
+  rm -f "$FAILED"
+else
+  log "[free-posts-materialize] ERREUR — exit=$RC"
+  alert "app:free-posts:materialize a échoué (exit=$RC) : $(echo "$OUTPUT" | grep -v '^[[:space:]]*$' | tail -1)" yes
+fi
 exit "$RC"
 ```
+
+Testé en local le 2026-12-28, sur une copie de même logique (`docker compose exec` remplacé par
+`php` sur la base de recette, Mailpit en capture) :
+- un échec forcé donne `exit=1`, le fichier `.FAILED` et un e-mail « [SurgicalHub] Échec du cron
+  postes libres » au destinataire de test ;
+- le passage réussi suivant donne `exit=0` et efface `.FAILED`.
 
 Activation, sur accord :
 
 ```bash
+# 0. destinataire des alertes (une fois ; adresse fournie par l'utilisateur, jamais dans le dépôt)
+install -m 600 /dev/null /home/deploy/.config/surgicalhub-cron-alert.conf
+printf 'ALERT_TO=%s\nALERT_FROM=%s\n' '<responsable technique>' '<MAILER_FROM_ADDRESS de la production>' > /home/deploy/.config/surgicalhub-cron-alert.conf
 # 1. prévisualisation, dans la release D-194 active
 cd /opt/stack/apps/surgicalhub && docker compose exec -T php php bin/console app:free-posts:materialize --dry-run --env=prod
 # 2. ajout à la fin de la crontab de deploy (et de deploy/production/server-reference/crontab.txt)
@@ -264,7 +349,11 @@ SELECT p.id, p.title, p.recurrence_frequency, p.recurrence_interval, MAX(s.occur
  GROUP BY p.id;
 ```
 
-**Désactivation**, toujours en premier avant un repli vers `c61f91c1` (la commande n'y existe pas) :
+Contrôle quotidien par le responsable technique, sans outil nouveau : `test -e
+/home/deploy/logs/free-posts-materialize.FAILED && cat /home/deploy/logs/free-posts-materialize.FAILED`
+(rien = dernier passage réussi), en plus de l'e-mail.
+
+**Désactivation**, toujours en premier avant un repli vers `a30d375a` (la commande n'y existe pas) :
 
 ```bash
 crontab -l | grep -v 'free_posts_materialize.sh' | crontab -
