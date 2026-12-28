@@ -10090,7 +10090,8 @@ avant une réservation**. Architecture et règles : ADR D-194 (`docs/decisions.m
 
 **AuthZ :** `PlanningVoter::PLANNING_MANAGE` sur toutes les routes (`403` sinon). Au Batch 02, aucune
 route chirurgien ne montre ces dates : `GET /api/me/available-rooms*` se limite à `ABSENCE_RELEASE`,
-et `POST /api/available-rooms/{id}/take-over` répond `403` sur une date `FREE_POST`.
+et `POST /api/available-rooms/{id}/take-over` répond `403` sur une date `FREE_POST`. **Le Batch 03 ouvre
+la réservation aux chirurgiens affiliés : voir §53.**
 
 ### Forme d'un poste
 
@@ -10151,3 +10152,73 @@ withdrawnReason, reservedBy, reservedAt, mission, allowedActions {withdraw, rest
 **Console :** `app:free-posts:materialize [--dry-run]` prolonge l'horizon de tous les postes actifs. La commande
 est idempotente et sérialisée par poste. Son activation en cron de production demande une autorisation distincte
 (D-9).
+
+## 53. Réservation ferme d'une date de poste libre (D-194, Batch 03 ; D-2, D-4)
+
+Les dates `FREE_POST` sont visibles des chirurgiens affiliés au site
+(`ReleasedOperatingRoomSlotRepository::SURGEON_VISIBLE_SOURCES` = `ABSENCE_RELEASE`, `FREE_POST`) dans
+`GET /api/me/available-rooms*`, avec les mêmes règles de site et de date que les salles libérées (§26.3a-E). Aucune notification n'annonce
+une nouvelle date de poste libre. ADR D-194 (`docs/decisions.md`, section Batch 03).
+
+### Réserver — `POST /api/available-rooms/{id}/take-over`
+
+Même route et même `ReleasedRoomSlotVoter::TAKE_OVER` que la reprise D-124 (chirurgien actif, affilié au site,
+date non passée). Pour une date `FREE_POST` :
+
+- **Corps obligatoire** : `{"firmCommitmentAcknowledged": true}`. L'écran l'envoie après avoir affiché
+  l'avertissement d'engagement ferme (D-2). Toute autre valeur (absente, `false`, chaîne…) donne
+  `409 FREE_POST_COMMITMENT_NOT_ACKNOWLEDGED` sans rien écrire : un frontend ancien en cache ne réserve jamais
+  sans avoir montré l'avertissement. Le corps est ignoré pour une salle `ABSENCE_RELEASE`.
+- **Effet (une transaction, verrou pessimiste sur la date)** : `AVAILABLE → CLAIMED` et **une** mission `OPEN`
+  au pool, sans instrumentiste, publiée aussitôt (D-4), rattachée à la version `ACTIVE` du mois du site si elle
+  existe, sans version sinon. Pas de priorité 48 h (D-177) : la mission part directement au pool.
+  `takeover_mission_id` est `UNIQUE` : une seule mission par réservation.
+- **Rejeu idempotent** : la même réservation rejouée par le même chirurgien (double clic, requête relancée)
+  renvoie `200` avec la date, sans rien créer ni notifier à nouveau.
+- **Conflits** : ceux de la reprise (§26.3a-E) : `ROOM_SLOT_ALREADY_TAKEN` avec le message « Cette salle vient d'être réservée par
+  Dr X. », `ROOM_SLOT_SURGEON_CONFLICT`, `ROOM_SLOT_SURGEON_ABSENT`, `ROOM_SLOT_NOT_AVAILABLE`. Le contrôle de
+  conflit couvre aussi, sur les autres sites, les postes nominatifs non encore générés et les brouillons. Une
+  double salle sur le même site reste permise (D-119). Une demande D-177 n'est jamais rapprochée d'une date de
+  poste libre (`ROOM_SLOT_NOT_AVAILABLE`).
+
+`POST /api/available-rooms/{id}/release` est refusé (`403`) sur une date de poste libre : la réservation est
+ferme.
+
+**Champs additifs d'un élément** (`GET /api/me/available-rooms*`, `GET /api/available-rooms`) :
+`cancellationRequest` (dernière demande de la réservation en cours, ou `null`) et
+`allowedActions.requestCancellation` / `allowedActions.cancelReservation`.
+
+```json
+"cancellationRequest": {
+  "id": 5, "status": "PENDING", "reason": "…", "requestedBy": {"id": 3, "name": "Dr Arnaud"},
+  "createdAt": "…", "decidedBy": null, "decidedAt": null, "decisionComment": null, "reopenRoom": null
+}
+```
+
+### Demander l'annulation — `POST /api/available-rooms/{id}/cancellation-request`
+
+**AuthZ :** `ReleasedRoomSlotVoter::REQUEST_CANCELLATION` — le chirurgien titulaire de la réservation, mission
+`OPEN` ou `ASSIGNED`. Corps : `{"reason": "…"}`, obligatoire, 1 000 caractères au plus (`422` sinon). Réponse
+`201` : l'élément de la date. **Rien ne change** tant qu'un manager n'a pas décidé : salle `CLAIMED`, mission et
+affectation intactes. Les managers sont notifiés (`ROOM_CANCELLATION_REQUESTED`, lien
+`/app/m/planning/v2?tab=rooms`). Erreurs `409` : `FREE_POST_CANCELLATION_PENDING` (une demande attend déjà),
+`FREE_POST_MISSION_STARTED`, `FREE_POST_INVALID_TRANSITION`, `FREE_POST_OCCURRENCE_PAST`.
+
+### Décider — routes manager (`PlanningVoter::PLANNING_MANAGE`)
+
+| Route | Effet |
+|---|---|
+| `GET /api/planning/room-cancellation-requests?status=` | `PENDING` par défaut, `ACCEPTED`, `REFUSED` ou `ALL` (`400` sinon). `items[]` : la demande, plus `room {id, status, occurrenceDate, startTime, endTime, site, freePost}`, `mission {id, status, instrumentist}` et `allowedActions.decide`. |
+| `POST /api/planning/room-cancellation-requests/{id}/accept` | Corps : `reopenRoom` (booléen obligatoire, `422` sinon), `comment?`. La mission est annulée par le workflow existant, et l'instrumentiste éventuelle est prévenue. La date redevient `AVAILABLE` (`reopenRoom: true`) ou passe `WITHDRAWN` / `RESERVATION_CANCELLED`. Le chirurgien est notifié (`ROOM_CANCELLATION_DECIDED`). |
+| `POST /api/planning/room-cancellation-requests/{id}/refuse` | Corps : `comment?`. Rien ne change ; le chirurgien est notifié (`ROOM_CANCELLATION_DECIDED`). |
+| `POST /api/available-rooms/{id}/cancel-reservation` | Annulation directe par un manager (`ReleasedRoomSlotVoter::CANCEL_RESERVATION`). Corps : `reason` obligatoire, `reopenRoom` obligatoire. Une demande en attente est acceptée avec. Le chirurgien est prévenu par l'annulation de la mission (`PLANNING_MISSION_CANCELLED`). |
+
+Une décision déjà prise donne `409 FREE_POST_CANCELLATION_DECIDED`, et une mission commencée
+`409 FREE_POST_MISSION_STARTED`. Une mission annulée par le chemin générique laisse la date `CLAIMED` : le
+manager décide ensuite de son sort par `cancel-reservation`.
+
+**Journal :** événements d'audit `ROOM_SLOT_CANCELLATION_REQUESTED`, `ROOM_SLOT_CANCELLATION_REFUSED` et
+`ROOM_SLOT_RESERVATION_CANCELLED` (motif, demandeur, décideur, dates), dans le domaine Salles.
+
+**Codes `FREE_POST_*` ajoutés au Batch 03 :** `FREE_POST_MISSION_STARTED`, `FREE_POST_CANCELLATION_PENDING`,
+`FREE_POST_CANCELLATION_DECIDED`, `FREE_POST_COMMITMENT_NOT_ACKNOWLEDGED`.

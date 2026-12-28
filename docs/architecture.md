@@ -4668,11 +4668,17 @@ Mission B (07:45–18:00) ─┴─ PrestationGrouping ──┤
   par date). La synchronisation est unique, verrouillée (le poste, puis ses dates) et non destructive : une
   date réservée n'est jamais touchée, et les dates passées non plus.
 - **Le cycle des missions est inchangé.** Aucune mission avant réservation, et le générateur
-  `PlanningGeneratorServiceV2` ne lit pas les postes libres. La réservation (Batch 03) passera par la reprise
+  `PlanningGeneratorServiceV2` ne lit pas les postes libres. La réservation (Batch 03) passe par la reprise
   de salle existante (`ReleasedRoomSlotTakeoverService`, mission `OPEN` immédiate, D-4).
+- **Réservation ferme (Batch 03, D-2).** `FreePostReservationService` porte les demandes d'annulation
+  (`RoomReservationCancellationRequest`, une seule en attente par date) et les décisions du manager. Une
+  annulation acceptée passe par l'annulation de mission existante (`MissionPostDeployService::cancel`). Les
+  notifications passent par `MissionLifecycleChangedMessage` (`ROOM_CANCELLATION_REQUESTED` / `_DECIDED`).
 - **Visibilité.** Les managers voient toutes les sources (« Origine » dans Salles disponibles). Les
-  chirurgiens ne voient que `ReleasedOperatingRoomSlotRepository::SURGEON_VISIBLE_SOURCES`, c'est-à-dire
-  `ABSENCE_RELEASE` jusqu'au Batch 03.
+  chirurgiens ne voient que `ReleasedOperatingRoomSlotRepository::SURGEON_VISIBLE_SOURCES` :
+  `ABSENCE_RELEASE`, puis aussi `FREE_POST` à partir du Batch 03, sur leurs sites d'affiliation.
+- **Retour arrière.** La release de repli `rollback/d194-compat` lit les données D-194 sans jamais servir une
+  date `FREE_POST` (ADR D-194, « Retour arrière »).
 - **Frontend.** Onglet Postes : deux accordéons exclusifs, « Chirurgiens » (inchangé) et « Postes libres »
   (liste, fiche, formulaire). Tout ce qui est affiché vient du serveur : dates, titre proposé, horaires par
   défaut, compteurs, impact et actions permises.

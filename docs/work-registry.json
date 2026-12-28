@@ -1711,21 +1711,25 @@
     {
       "id": "D-194",
       "title": "Postes libres récurrents sans chirurgien et préaffectation conditionnelle (Batches 02 à 05) — BL-074",
-      "description": "Conception complète (PR #104 : architecture B validée le 2026-12-07). Batches 00 (D-195 → D-197) et 01 (D-196) déployés en v2026.12.20-prod. Arbitrages du 2026-12-24 : D-4 publication immédiate, D-2 réservation ferme avec annulation validée par un manager, D-7 / D-9 / D-15 validés (spec §18.1). Batch 02 (postes libres, occurrences dans « Salles disponibles », pas encore visibles des chirurgiens) implémenté localement sur feat/d194-postes-libres, non fusionné, non déployé. ADR D-194 dans docs/decisions.md.",
+      "description": "Conception complète (PR #104 : architecture B validée le 2026-12-07). Batches 00 (D-195 → D-197) et 01 (D-196) déployés en v2026.12.20-prod. Arbitrages du 2026-12-24 : D-4 publication immédiate, D-2 réservation ferme avec annulation validée par un manager, D-7 / D-9 / D-15 validés (spec §18.1). Batch 02 (postes libres) en PR #134 ; Batch 03 (réservation ferme, D-2, D-4) en PR #135 ; release de repli D-187 sur rollback/d194-compat (jamais fusionnée). Recette navigateur exhaustive du 2026-12-27/28 (anomalies A-01 à A-05 corrigées et retestées, retour arrière testé sur données riches). Rien n'est fusionné ni déployé. ADR D-194 dans docs/decisions.md.",
       "kind": "feature",
       "priority": "P1",
       "userImpact": "Impossible de créer un poste libre sans chirurgien dans Planning → Configuration → Postes : les plages récurrentes sans titulaire (Cavell, préparation des plannings de janvier 2027) ne peuvent être ni proposées aux chirurgiens ni préparées pour les instrumentistes.",
       "status": "developpe",
-      "statusSince": "2026-12-24",
+      "statusSince": "2026-12-28",
       "refs": {
         "decision": "D-194",
         "branches": [
           "docs/d194-reprise-postes-libres",
           "docs/planning-v2-free-posts-spec",
-          "feat/d194-postes-libres"
+          "feat/d194-postes-libres",
+          "feat/d194-batch03-reservation",
+          "rollback/d194-compat"
         ],
         "prs": [
-          104
+          104,
+          134,
+          135
         ]
       },
       "pendingOps": [
@@ -1741,13 +1745,13 @@
           "type": "validation",
           "status": "en-attente",
           "validation": "utilisateur",
-          "description": "Relecture du Batch 02 et ouverture de sa PR ; aucune fusion ni aucun déploiement sans accord."
+          "description": "Relecture et décision de fusion des PR Batch 02 (#134) et Batch 03 (#135) ; aucune fusion ni aucun déploiement sans accord explicite."
         },
         {
           "type": "activation-configuration",
           "status": "en-attente",
           "validation": "utilisateur",
-          "description": "Release de repli compatible D-187 (lecture de post_id NULL et du statut WITHDRAWN) à déployer avant toute écriture FREE_POST en production, puis migration Version20261224100000 ; activation du cron app:free-posts:materialize sur autorisation distincte (D-9)."
+          "description": "Mise en production sur accord : sauvegarde vérifiée, release de repli rollback/d194-compat (activation puis migrations Version20261224100000 et Version20261226100000 aussitôt), puis release D-194. Ne jamais exécuter down() (supprime les lignes FREE_POST). Activation du cron app:free-posts:materialize sur autorisation distincte (D-9)."
         },
         {
           "type": "validation",
@@ -1759,11 +1763,11 @@
           "type": "validation",
           "status": "en-attente",
           "validation": "utilisateur",
-          "description": "Batch 03 (réservation, D-2, D-4), puis 02b (conversion), 04 et 05 (préaffectation) : une PR par batch."
+          "description": "Batch 02b (conversion), 04 et 05 (préaffectation) : une PR par batch. Extension de D-2 aux reprises D-124 analysée (ADR D-194), non implémentée : à arbitrer."
         }
       ],
-      "nextAction": "Relire le Batch 02 et ouvrir sa PR ; préparer la release de repli D-187 ; Batch 03 (réservation, D-2, D-4) après affiliation des chirurgiens de Cavell.",
-      "lastReviewed": "2026-12-24"
+      "nextAction": "Décider la fusion des PR Batch 02 et Batch 03 ; puis mise en production dans l'ordre release de repli → release D-194 (accord explicite) ; affiliation des chirurgiens de Cavell par les managers.",
+      "lastReviewed": "2026-12-28"
     }
   ]
 }

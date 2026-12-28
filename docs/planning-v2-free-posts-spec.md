@@ -1713,6 +1713,13 @@ Ce paragraphe prime sur les §15 et §17 pour les points qu'il cite. L'ADR corre
 
 ---
 
+### 18.3 Batch 03 — état (2026-12-28, non fusionné, non déployé)
+
+La réservation ferme est implémentée : visibilité des chirurgiens affiliés, une réservation et une mission
+par date, publication immédiate (D-4), demande d'annulation validée par un manager (D-2). La release de
+repli D-187 est prête et a été testée en recette. La recette navigateur a relevé les anomalies A-01 à A-05,
+toutes corrigées et retestées. Détail : ADR D-194, section « Batch 03 » ; contrat : `docs/api.md` §53.
+
 ## Annexe A — Incohérences préexistantes relevées pendant l'audit
 
 Constatées, **non corrigées** (hors périmètre de cette phase) ; chacune demande une décision.

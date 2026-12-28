@@ -161,8 +161,9 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 ---
 
 ### BL-074 — D-194 : postes libres récurrents sans chirurgien et préaffectation (Batches 02 à 05)
-- **Module** : Planning V2. **Statut** : `IN_PROGRESS` depuis le 2026-12-24. Le Batch 02 est implémenté
-  localement sur la branche `feat/d194-postes-libres`, sans fusion ni déploiement. **Priorité** : P1 (décision
+- **Module** : Planning V2. **Statut** : `IN_PROGRESS` depuis le 2026-12-24. Batch 02 en PR #134, Batch 03 en PR #135
+  (réservation ferme, D-2, D-4), release de repli D-187 prête (`rollback/d194-compat`), recette
+  navigateur du 2026-12-27/28 faite ; rien n'est fusionné ni déployé. **Priorité** : P1 (décision
   de l'utilisateur du 2026-12-23).
 - **Réf.** :
   - registre `D-194` ;
