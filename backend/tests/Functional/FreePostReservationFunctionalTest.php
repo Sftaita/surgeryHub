@@ -5,6 +5,7 @@ namespace App\Tests\Functional;
 use App\Entity\Hospital;
 use App\Entity\Mission;
 use App\Entity\NotificationEvent;
+use App\Entity\PlanningAlert;
 use App\Entity\PlanningVersion;
 use App\Entity\RecurrenceRule;
 use App\Entity\ShiftPeriodConfig;
@@ -16,6 +17,8 @@ use App\Enum\MissionChangeType;
 use App\Enum\MissionStatus;
 use App\Enum\MissionType;
 use App\Enum\NotificationType;
+use App\Enum\PlanningAlertType;
+use App\Message\PlanningAlertRaisedMessage;
 use App\Enum\PlanningVersionStatus;
 use App\Enum\RecurrenceFrequency;
 use App\Enum\ShiftPeriod;
@@ -387,6 +390,147 @@ final class FreePostReservationFunctionalTest extends WebTestCase
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
+    // ── BL-138 — retrait de l'affiliation d'un chirurgien qui a réservé ─────
+
+    public function test_bl138_removing_a_surgeons_affiliation_keeps_his_engagements_alerts_the_managers_and_refuses_new_reservations(): void
+    {
+        $postId = $this->createPost();
+        $other = $this->makeSite('Autre');
+        [$bruno, $brunoToken] = $this->loggedUser('ROLE_SURGEON', 'Bruno');
+        $membership = $this->affiliate($bruno, $this->site, 'SURGEON');
+        $this->affiliate($bruno, $other, 'SURGEON');
+        [$claire, $claireToken] = $this->loggedUser('ROLE_SURGEON', 'Claire');
+        $this->affiliate($claire, $this->site, 'SURGEON');
+        [$instr, $instrToken] = $this->loggedUser('ROLE_INSTRUMENTIST', 'Ines', EmploymentType::EMPLOYEE);
+        $this->affiliate($instr, $this->site, 'INSTRUMENTIST');
+
+        // Two future reservations (one already taken by an instrumentist), one date still free,
+        // a past mission there and a mission on his other site.
+        $slot1 = $this->slotId($postId, $this->day);
+        $slot2 = $this->slotId($postId, $this->day->modify('+7 days'));
+        $slot3 = $this->slotId($postId, $this->day->modify('+14 days'));
+        self::assertSame(200, $this->request('POST', "/api/available-rooms/{$slot1}/take-over", $brunoToken, self::ACK)->getStatusCode());
+        self::assertSame(200, $this->request('POST', "/api/available-rooms/{$slot2}/take-over", $brunoToken, self::ACK)->getStatusCode());
+        [$m1, $m2] = array_map(static fn (array $r) => (int) $r['id'], $this->missions());
+        self::assertSame(200, $this->request('POST', "/api/missions/{$m1}/claim", $instrToken)->getStatusCode());
+        $past = $this->makeMission($bruno, $this->site, MissionStatus::ASSIGNED, (new \DateTimeImmutable('today'))->modify('-3 days')->format('Y-m-d'));
+        $elsewhere = $this->makeMission($bruno, $other, MissionStatus::OPEN, $this->day->format('Y-m-d'));
+        $this->transport->reset();
+
+        // The manager removes his affiliation to the site.
+        $this->em->clear();
+        $res = $this->request('DELETE', "/api/surgeons/{$bruno->getId()}/site-memberships/{$membership->getId()}", $this->managerToken);
+        self::assertContains($res->getStatusCode(), [200, 204], (string) $res->getContent());
+
+        // One alert per future engagement on that site, through the existing alert circuit.
+        $this->em->clear();
+        $alertsOf = fn (int $missionId) => $this->em->getRepository(PlanningAlert::class)->findBy(['mission' => $missionId, 'type' => PlanningAlertType::SURGEON_UNAFFILIATED]);
+        self::assertCount(1, $alertsOf($m1));
+        self::assertCount(1, $alertsOf($m2));
+        self::assertSame([], $this->em->getRepository(PlanningAlert::class)->findBy(['mission' => $past->getId()]), 'never a past mission');
+        self::assertSame([], $this->em->getRepository(PlanningAlert::class)->findBy(['mission' => $elsewhere->getId()]), 'only the site he left');
+        $raised = array_values(array_filter($this->transport->getSent(), static fn ($e) => $e->getMessage() instanceof PlanningAlertRaisedMessage));
+        self::assertCount(2, $raised);
+        self::assertContains($this->manager->getId(), $raised[0]->getMessage()->recipientUserIds);
+        self::assertSame('SURGEON_UNAFFILIATED', $raised[0]->getMessage()->alertType);
+
+        // Nothing cancelled, nobody unassigned, no other message sent.
+        self::assertSame(['ASSIGNED', $instr->getId()], $this->missionState($m1));
+        self::assertSame(['OPEN', null], $this->missionState($m2));
+        self::assertSame('CLAIMED', $this->slotStatus($slot1));
+        self::assertSame('CLAIMED', $this->slotStatus($slot2));
+        self::assertCount(2, $this->transport->getSent(), 'only the two alerts');
+        self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM site_membership WHERE user_id = ? AND site_id = ?', [$bruno->getId(), $this->site->getId()]), 'never re-created');
+
+        // The manager sees it as a decision to review, not a reassignment.
+        $alertId = $alertsOf($m1)[0]->getId();
+        $alert = $this->json($this->request('GET', "/api/planning/alerts/{$alertId}", $this->managerToken));
+        self::assertSame('REVIEW', $alert['actions']['recommendedAction']);
+        self::assertFalse($alert['actions']['canReassign']);
+        self::assertFalse($alert['actions']['canOpenAsAvailable']);
+        self::assertTrue($alert['actions']['canResolve']);
+
+        // He still sees his own reservations, and only them, on that site.
+        $mine = $this->json($this->request('GET', '/api/me/available-rooms?limit=100&siteId=' . $this->site->getId(), $brunoToken));
+        self::assertEqualsCanonicalizing([$slot1, $slot2], array_column($mine['items'], 'id'));
+        foreach ($mine['items'] as $item) {
+            self::assertTrue($item['claimedByMe']);
+            self::assertFalse($item['allowedActions']['takeOver']);
+        }
+        self::assertSame(200, $this->request('GET', "/api/me/available-rooms/{$slot1}", $brunoToken)->getStatusCode());
+        self::assertSame(404, $this->request('GET', "/api/me/available-rooms/{$slot3}", $brunoToken)->getStatusCode(), 'a room still to take there is hidden');
+        self::assertSame(0, $this->json($this->request('GET', '/api/me/available-rooms/count?siteId=' . $this->site->getId(), $brunoToken))['count']);
+        self::assertSame(200, $this->request('GET', "/api/missions/{$m1}", $brunoToken)->getStatusCode(), 'his own mission');
+
+        // No new reservation, no unilateral cancellation, nothing else of the site (direct API calls).
+        self::assertSame(403, $this->request('POST', "/api/available-rooms/{$slot3}/take-over", $brunoToken, self::ACK)->getStatusCode());
+        self::assertSame(403, $this->request('POST', "/api/available-rooms/{$slot1}/release", $brunoToken)->getStatusCode());
+        self::assertSame(403, $this->request('POST', "/api/available-rooms/{$slot1}/cancel-reservation", $brunoToken, ['reason' => 'x', 'reopenRoom' => true])->getStatusCode());
+        self::assertSame(403, $this->request('POST', "/api/missions/{$m1}/cancel", $brunoToken, ['reason' => 'x'])->getStatusCode());
+        self::assertSame(403, $this->request('GET', '/api/planning/available-rooms?siteId=' . $this->site->getId(), $brunoToken)->getStatusCode());
+        self::assertSame(403, $this->request('GET', '/api/planning/alerts', $brunoToken)->getStatusCode());
+        self::assertSame(403, $this->request('GET', "/api/planning/alerts/{$alertId}", $brunoToken)->getStatusCode());
+
+        // He asks for the cancellation (D-2); the manager accepts and reopens the room.
+        self::assertTrue($this->json($this->request('GET', "/api/me/available-rooms/{$slot1}", $brunoToken))['allowedActions']['requestCancellation']);
+        $req = $this->request('POST', "/api/available-rooms/{$slot1}/cancellation-request", $brunoToken, ['reason' => 'Je n\'opère plus sur ce site']);
+        self::assertSame(201, $req->getStatusCode(), (string) $req->getContent());
+        $requestId = $this->json($req)['cancellationRequest']['id'];
+        self::assertSame(200, $this->request('POST', "/api/planning/room-cancellation-requests/{$requestId}/accept", $this->managerToken, ['reopenRoom' => true])->getStatusCode());
+        self::assertSame('AVAILABLE', $this->slotStatus($slot1));
+        self::assertSame(['CANCELLED', null], $this->missionState($m1));
+        self::assertSame(404, $this->request('GET', "/api/me/available-rooms/{$slot1}", $brunoToken)->getStatusCode(), 'reopened, offered only to affiliated surgeons');
+        self::assertSame(200, $this->request('GET', "/api/me/available-rooms/{$slot1}", $claireToken)->getStatusCode());
+
+        // Affiliated again: he sees and reserves again; removing it again never duplicates an open alert.
+        $add = $this->request('POST', "/api/surgeons/{$bruno->getId()}/site-memberships", $this->managerToken, ['siteId' => $this->site->getId()]);
+        self::assertContains($add->getStatusCode(), [200, 201], (string) $add->getContent());
+        self::assertSame(200, $this->request('POST', "/api/available-rooms/{$slot3}/take-over", $brunoToken, self::ACK)->getStatusCode());
+        $again = (int) $this->em->getConnection()->fetchOne('SELECT id FROM site_membership WHERE user_id = ? AND site_id = ?', [$bruno->getId(), $this->site->getId()]);
+        $this->em->clear();
+        self::assertContains($this->request('DELETE', "/api/surgeons/{$bruno->getId()}/site-memberships/{$again}", $this->managerToken)->getStatusCode(), [200, 204]);
+        $this->em->clear();
+        self::assertCount(1, $alertsOf($m2), 'still open: never duplicated');
+        $m3 = (int) $this->em->getConnection()->fetchOne('SELECT takeover_mission_id FROM released_operating_room_slot WHERE id = ?', [$slot3]);
+        self::assertCount(1, $alertsOf($m3));
+        self::assertCount(1, $alertsOf($m1), 'the cancelled mission is no longer an engagement: nothing new raised, its first alert left to the manager');
+    }
+
+    public function test_bl138_the_admin_removal_path_alerts_the_same_way(): void
+    {
+        $other = $this->makeSite('Autre');
+        [$bruno] = $this->loggedUser('ROLE_SURGEON', 'Bruno');
+        $membership = $this->affiliate($bruno, $this->site, 'SURGEON');
+        $this->affiliate($bruno, $other, 'SURGEON');
+        $engaged = $this->makeMission($bruno, $this->site, MissionStatus::OPEN, $this->day->format('Y-m-d'));
+        [, $adminToken] = $this->loggedUser('ROLE_ADMIN', 'Ada');
+        $this->transport->reset();
+
+        $this->em->clear();
+        $res = $this->request('DELETE', "/api/admin/users/{$bruno->getId()}/site-memberships/{$membership->getId()}", $adminToken);
+        self::assertContains($res->getStatusCode(), [200, 204], (string) $res->getContent());
+
+        $this->em->clear();
+        self::assertCount(1, $this->em->getRepository(PlanningAlert::class)->findBy(['mission' => $engaged->getId(), 'type' => PlanningAlertType::SURGEON_UNAFFILIATED]));
+        self::assertSame(['OPEN', null], $this->missionState($engaged->getId()));
+    }
+
+    public function test_bl138_removing_an_affiliation_without_future_engagement_raises_nothing(): void
+    {
+        $other = $this->makeSite('Autre');
+        [$bruno] = $this->loggedUser('ROLE_SURGEON', 'Bruno');
+        $membership = $this->affiliate($bruno, $this->site, 'SURGEON');
+        $this->affiliate($bruno, $other, 'SURGEON');
+        $this->makeMission($bruno, $this->site, MissionStatus::CANCELLED, $this->day->format('Y-m-d'));
+        $this->transport->reset();
+
+        $this->em->clear();
+        self::assertContains($this->request('DELETE', "/api/surgeons/{$bruno->getId()}/site-memberships/{$membership->getId()}", $this->managerToken)->getStatusCode(), [200, 204]);
+
+        self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM planning_alert a JOIN mission m ON m.id = a.mission_id WHERE m.surgeon_id = ?', [$bruno->getId()]));
+        self::assertSame([], $this->transport->getSent(), 'no alert, no notification');
+    }
+
     private function assertConflict(int $postId, \DateTimeImmutable $date, string $token, string $expectedFragment): void
     {
         $res = $this->request('POST', '/api/available-rooms/' . $this->slotId($postId, $date) . '/take-over', $token, self::ACK);
@@ -513,7 +657,7 @@ final class FreePostReservationFunctionalTest extends WebTestCase
         return $h;
     }
 
-    private function affiliate(User $user, Hospital $site, string $role): void
+    private function affiliate(User $user, Hospital $site, string $role): SiteMembership
     {
         $sm = new SiteMembership();
         $sm->setUser($this->ref($user));
@@ -521,6 +665,8 @@ final class FreePostReservationFunctionalTest extends WebTestCase
         $sm->setSiteRole($role);
         $this->em->persist($sm);
         $this->em->flush();
+
+        return $sm;
     }
 
     private function makeMission(User $surgeon, Hospital $site, MissionStatus $status, string $day, string $start = '08:00', string $end = '13:00'): Mission

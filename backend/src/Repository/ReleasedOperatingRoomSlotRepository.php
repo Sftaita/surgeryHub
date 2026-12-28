@@ -134,9 +134,22 @@ class ReleasedOperatingRoomSlotRepository extends ServiceEntityRepository
         // « salle disponible » : elle disparaît de sa liste. Il voit toujours les créneaux
         // AVAILABLE, plus ceux qu'il a lui-même repris (état « Salle reprise » + Mission).
         if ($visibleToSurgeonId !== null) {
-            $qb->andWhere("($alias.status = :availableStatus OR $alias.claimedBy = :viewerId)")
-                ->setParameter('availableStatus', \App\Enum\ReleasedRoomSlotStatus::AVAILABLE->value)
-                ->setParameter('viewerId', $visibleToSurgeonId);
+            // BL-138 — his own reservation stays visible to him even on a site he is no longer
+            // affiliated to (to see it and ask for its cancellation, D-2); a room still to take is
+            // offered only on his current affiliations. Nothing else of that site is ever served.
+            $qb->setParameter('viewerId', $visibleToSurgeonId);
+            if ($siteIds === []) {
+                $qb->andWhere("$alias.claimedBy = :viewerId");
+            } else {
+                $qb->setParameter('availableStatus', \App\Enum\ReleasedRoomSlotStatus::AVAILABLE->value);
+                if ($siteIds === null) {
+                    $qb->andWhere("($alias.status = :availableStatus OR $alias.claimedBy = :viewerId)");
+                } else {
+                    $qb->andWhere("(($alias.status = :availableStatus AND $alias.site IN (:siteIds)) OR $alias.claimedBy = :viewerId)")
+                        ->setParameter('siteIds', $siteIds);
+                }
+            }
+            $siteIds = null; // already applied above, with the exception of his own reservations
         }
         if ($siteIds !== null) {
             if (empty($siteIds)) {

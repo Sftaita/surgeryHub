@@ -25,6 +25,13 @@ use Symfony\Component\Messenger\MessageBusInterface;
  * open to the pool, affiliate again / reactivate). Any NEW assignment is refused anyway by
  * the eligibility rule. Idempotent (createIfNotDuplicate()). Nothing is ever created
  * automatically on the membership side (B01-5).
+ *
+ * BL-138 — the same reaction for a SURGEON whose affiliation to a site is removed: his future
+ * engagements there (missions he operates, rooms he reserved included) become
+ * SURGEON_UNAFFILIATED alerts through the same circuit. Nothing is cancelled, no
+ * instrumentist is unassigned; any NEW reservation there is refused by ReleasedRoomSlotVoter.
+ * Both callers (SurgeonServiceManager, UserAdministrationService) go through
+ * onSiteMembershipRemoved(), whatever the person's role.
  */
 final class InstrumentistAuthorizationChangeReaction
 {
@@ -36,31 +43,37 @@ final class InstrumentistAuthorizationChangeReaction
     ) {}
 
     /** @return list<PlanningAlert> the alerts newly raised */
-    public function onSiteMembershipRemoved(User $instrumentist, Hospital $site): array
+    public function onSiteMembershipRemoved(User $person, Hospital $site): array
     {
-        return $this->raise($instrumentist, PlanningAlertType::SITE_AFFILIATION_REMOVED, $site);
+        return [
+            ...$this->raise($person, PlanningAlertType::SITE_AFFILIATION_REMOVED, $site, 'instrumentist'),
+            ...$this->raise($person, PlanningAlertType::SURGEON_UNAFFILIATED, $site, 'surgeon'),
+        ];
     }
 
     /** @return list<PlanningAlert> the alerts newly raised */
     public function onSuspended(User $instrumentist): array
     {
-        return $this->raise($instrumentist, PlanningAlertType::INSTRUMENTIST_INACTIVE, null);
+        return $this->raise($instrumentist, PlanningAlertType::INSTRUMENTIST_INACTIVE, null, 'instrumentist');
     }
 
-    /** @return list<PlanningAlert> */
-    private function raise(User $instrumentist, PlanningAlertType $type, ?Hospital $site): array
+    /**
+     * @param 'instrumentist'|'surgeon' $as the mission field the person holds
+     * @return list<PlanningAlert>
+     */
+    private function raise(User $person, PlanningAlertType $type, ?Hospital $site, string $as): array
     {
-        if ($instrumentist->getId() === null) {
+        if ($person->getId() === null) {
             return [];
         }
 
         $qb = $this->em->createQueryBuilder()
             ->select('m')
             ->from(Mission::class, 'm')
-            ->where('m.instrumentist = :instrumentist')
+            ->where($as === 'surgeon' ? 'm.surgeon = :person' : 'm.instrumentist = :person')
             ->andWhere('m.endAt > :now')
             ->andWhere('m.status IN (:blocking)')
-            ->setParameter('instrumentist', $instrumentist)
+            ->setParameter('person', $person)
             ->setParameter('now', Clock::get()->now())
             ->setParameter('blocking', InstrumentistCommitmentReader::BLOCKING_MISSION_STATUSES)
             ->orderBy('m.startAt', 'ASC');
@@ -74,12 +87,19 @@ final class InstrumentistAuthorizationChangeReaction
             return [];
         }
 
-        $name = trim(($instrumentist->getFirstname() ?? '') . ' ' . ($instrumentist->getLastname() ?? '')) ?: (string) $instrumentist->getEmail();
+        $name = trim(($person->getFirstname() ?? '') . ' ' . ($person->getLastname() ?? '')) ?: (string) $person->getEmail();
         $raised = [];
         foreach ($missions as $mission) {
-            $result = $this->alerts->createIfNotDuplicate($mission, $type, null, [
+            $result = $this->alerts->createIfNotDuplicate($mission, $type, null, $as === 'surgeon' ? [
+                'missionId'       => $mission->getId(),
+                'surgeonId'       => $person->getId(),
+                'surgeonName'     => $name,
+                'instrumentistId' => $mission->getInstrumentist()?->getId(),
+                'siteId'          => $mission->getSite()?->getId(),
+                'siteName'        => $mission->getSite()?->getName(),
+            ] : [
                 'missionId'         => $mission->getId(),
-                'instrumentistId'   => $instrumentist->getId(),
+                'instrumentistId'   => $person->getId(),
                 'instrumentistName' => $name,
                 'siteId'            => $mission->getSite()?->getId(),
                 'siteName'          => $mission->getSite()?->getName(),
@@ -106,7 +126,7 @@ final class InstrumentistAuthorizationChangeReaction
                 missionDate: (string) $mission->getStartAt()?->format('Y-m-d'),
                 absenceId: null,
                 surgeonId: (int) $mission->getSurgeon()?->getId(),
-                instrumentistId: $instrumentist->getId(),
+                instrumentistId: $mission->getInstrumentist()?->getId(),
                 recipientUserIds: $recipients,
                 detectedAt: $alert->getDetectedAt()->format(\DateTimeInterface::ATOM),
             ));

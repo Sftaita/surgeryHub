@@ -16,6 +16,7 @@ const TYPE_LABELS: Record<PlanningAlertType, string> = {
   INSTRUMENTIST_INACTIVE: "Instrumentiste inactif",
   SURGEON_INCOMPATIBILITY: "Incompatibilité chirurgien–instrumentiste",
   SITE_AFFILIATION_REMOVED: "Affiliation au site retirée",
+  SURGEON_UNAFFILIATED: "Affiliation du chirurgien retirée",
 };
 
 type Severity = "crit" | "warn" | "info";
@@ -30,6 +31,7 @@ const TYPE_SEVERITY: Record<PlanningAlertType, Severity> = {
   INSTRUMENTIST_INACTIVE: "warn",
   SURGEON_INCOMPATIBILITY: "crit",
   SITE_AFFILIATION_REMOVED: "warn",
+  SURGEON_UNAFFILIATED: "warn",
 };
 
 const STATUS_LABELS: Record<PlanningAlertStatus, string> = {
@@ -103,6 +105,8 @@ function buildProbleme(alert: PlanningAlertV2): string {
       return `Instrumentiste incompatible avec ${surgeon} — mission du ${formatFr(date)} toujours affectée : réaffectez-la, ouvrez-la au pool ou levez l'incompatibilité`;
     case "SITE_AFFILIATION_REMOVED":
       return `Instrumentiste plus affilié(e) à ce site — mission du ${formatFr(date)} toujours affectée (jamais annulée automatiquement) : réaffectez-la, ouvrez-la au pool ou affiliez à nouveau l'instrumentiste`;
+    case "SURGEON_UNAFFILIATED":
+      return `${surgeon} n'est plus affilié(e) à ce site — son engagement du ${formatFr(date)} est maintenu (jamais annulé automatiquement) : conservez-le, annulez-le ou affiliez à nouveau le chirurgien`;
   }
 }
 
@@ -112,11 +116,18 @@ function buildImpact(alert: PlanningAlertV2): string {
   if (alert.type === "SITE_AFFILIATION_REMOVED" || alert.type === "INSTRUMENTIST_INACTIVE" || alert.type === "SURGEON_INCOMPATIBILITY") {
     return `1 mission toujours affectée à revoir le ${formatFr(alert.mission.startAt?.slice(0, 10))}`;
   }
+  // BL-138 — the surgeon's engagement is kept as it is: to be reviewed, never "without instrumentist".
+  if (alert.type === "SURGEON_UNAFFILIATED") {
+    return `1 engagement du chirurgien maintenu à revoir le ${formatFr(alert.mission.startAt?.slice(0, 10))}`;
+  }
   const type = alert.mission.status === "ASSIGNED" || alert.mission.status === "OPEN" ? "mission" : "poste";
   return `1 ${type} de bloc sans instrumentiste confirmée le ${formatFr(alert.mission.startAt?.slice(0, 10))}`;
 }
 
 function buildSuggestion(alert: PlanningAlertV2): string {
+  if (alert.type === "SURGEON_UNAFFILIATED" && alert.actions.recommendedAction === "REVIEW") {
+    return "Vérifiez cet engagement avec le chirurgien : maintenez-le, annulez-le (salle réservée : depuis « Salles disponibles ») ou affiliez-le à nouveau au site, puis marquez l'alerte comme résolue.";
+  }
   switch (alert.actions.recommendedAction) {
     case "REASSIGN": return "Réassignez ce créneau à une instrumentiste disponible pour ne pas laisser le poste sans couverture.";
     case "REVIEW": return "Vérifiez ce créneau et décidez de l'action la plus adaptée (réassigner, ouvrir comme mission disponible, ou ignorer).";

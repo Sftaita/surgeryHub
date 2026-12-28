@@ -17,7 +17,9 @@ export type PlanningAlertType =
   // D-152 — a future mission still affected to an instrumentist incompatible with its surgeon.
   | "SURGEON_INCOMPATIBILITY"
   // D-196 — a future mission of an instrumentist whose affiliation to its site was removed.
-  | "SITE_AFFILIATION_REMOVED";
+  | "SITE_AFFILIATION_REMOVED"
+  // BL-138 — a future mission (reserved room included) of a surgeon whose affiliation to its site was removed.
+  | "SURGEON_UNAFFILIATED";
 export type PlanningAlertStatus = "OPEN" | "ACKNOWLEDGED" | "RESOLVED" | "IGNORED";
 export type PreviewLineStatus = "SKIPPED" | "UNCOVERED" | "COVERED" | "MODIFIED" | "CONFLICT";
 export type MissionStatus =

@@ -152,3 +152,19 @@ describe("AlertCard — D-091 cross-site conflict rendering", () => {
     expect(screen.queryByRole("button", { name: "Ouvrir comme mission" })).toBeNull();
   });
 });
+
+describe("AlertCard — BL-138 affiliation du chirurgien retirée", () => {
+  it("décrit un engagement maintenu à revoir, jamais une réaffectation d'instrumentiste", () => {
+    render(
+      <AlertCard
+        alert={makeAlert({ type: "SURGEON_UNAFFILIATED" })}
+        onAcknowledge={noop} onResolve={noop} onIgnore={noop} onReassign={noop} onOpenAsAvailable={noop}
+      />,
+    );
+    expect(screen.getByText("Affiliation du chirurgien retirée")).toBeInTheDocument();
+    expect(screen.getByText(/Jean Dupont n'est plus affilié\(e\) à ce site — son engagement du 16 octobre est maintenu/)).toBeInTheDocument();
+    expect(screen.getByText(/1 engagement du chirurgien maintenu à revoir/)).toBeInTheDocument();
+    expect(screen.getByText(/maintenez-le, annulez-le/)).toBeInTheDocument();
+    expect(screen.queryByText(/sans instrumentiste/)).not.toBeInTheDocument();
+  });
+});
