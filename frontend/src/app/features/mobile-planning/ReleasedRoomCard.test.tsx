@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query";
 
 import { FIRM_RESERVATION_WARNING, ReleasedRoomCard } from "./ReleasedRoomCard";
 import type { ReleasedRoomSlotV2 } from "../planning-v2/api/planningV2.types";
@@ -79,6 +79,30 @@ describe("ReleasedRoomCard — D-194 poste libre", () => {
     expect(takeOverMock).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole("button", { name: "Confirmer la réservation" }));
     await waitFor(() => expect(takeOverMock).toHaveBeenCalledWith(40, { firmCommitmentAcknowledged: true }));
+  });
+
+  it("recette O-3 — hors ligne, la réservation échoue tout de suite avec un message et ne part jamais au retour du réseau", async () => {
+    const onLine = vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(false);
+    onlineManager.setOnline(false);
+    takeOverMock.mockRejectedValue(Object.assign(new Error("Network Error"), { code: "ERR_NETWORK" }));
+    try {
+      const user = userEvent.setup();
+      renderCard(slot());
+      await user.click(screen.getByRole("button", { name: "Réserver cette salle" }));
+      await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Confirmer la réservation" }));
+
+      expect(await screen.findByText("Vous êtes hors ligne : la réservation n'a pas été envoyée. Réessayez une fois la connexion rétablie.")).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(takeOverMock).toHaveBeenCalledTimes(1);
+
+      onLine.mockReturnValue(true);
+      onlineManager.setOnline(true);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(takeOverMock).toHaveBeenCalledTimes(1);
+    } finally {
+      onLine.mockRestore();
+      onlineManager.setOnline(true);
+    }
   });
 
   it("le texte d'avertissement est exactement celui validé (D-2)", () => {

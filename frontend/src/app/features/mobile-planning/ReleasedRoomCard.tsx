@@ -33,6 +33,23 @@ function apiErrorOf(err: unknown): ApiError {
   return data?.error ?? {};
 }
 
+/**
+ * Recette D-194 (O-3) — une réservation ferme (D-2), une reprise ou une demande ne part jamais en
+ * différé. Ces actions utilisent `networkMode: "always"` : hors ligne, la requête échoue tout de
+ * suite et le chirurgien est prévenu, au lieu de rester en attente sans message, dialogue bloqué,
+ * puis de partir seule au retour du réseau, peut-être longtemps après la confirmation.
+ */
+function connectionErrorMessage(err: unknown, what: string): string | null {
+  if ((err as { response?: unknown })?.response) return null;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return `Vous êtes hors ligne : ${what} n'a pas été envoyée. Réessayez une fois la connexion rétablie.`;
+  }
+  if ((err as { code?: string })?.code === "ERR_NETWORK") {
+    return `La connexion a été interrompue : ${what} n'a peut-être pas abouti. Vérifiez l'état de la salle avant de réessayer.`;
+  }
+  return null;
+}
+
 /** « du Dr X » plutôt que « de Dr X » — le nom arrive déjà préfixé « Dr » du serveur. */
 function absenceOf(name: string | null | undefined): string {
   if (!name) return "d'un confrère";
@@ -73,12 +90,16 @@ export function ReleasedRoomCard({ slot }: { slot: ReleasedRoomSlotV2 }) {
 
   const takeOver = useMutation({
     mutationFn: () => takeOverReleasedRoom(slot.id, isFreePost ? { firmCommitmentAcknowledged: true } : undefined),
+    networkMode: "always",
     onSuccess: () => {
       toast.success(isFreePost ? "Salle réservée — la mission instrumentiste est créée." : "Salle reprise — la mission instrumentiste est créée.");
     },
     onError: (err) => {
+      const offline = connectionErrorMessage(err, isFreePost ? "la réservation" : "la reprise");
       const e = apiErrorOf(err);
-      if (e.code === "ROOM_SLOT_ALREADY_TAKEN") {
+      if (offline) {
+        toast.error(offline);
+      } else if (e.code === "ROOM_SLOT_ALREADY_TAKEN") {
         toast.warning(e.message ?? (isFreePost ? "Cette salle vient d'être réservée par un confrère." : "Cette salle vient d'être reprise par un confrère."));
       } else {
         toast.error(e.message ?? "Impossible de reprendre cette salle.");
@@ -92,11 +113,12 @@ export function ReleasedRoomCard({ slot }: { slot: ReleasedRoomSlotV2 }) {
 
   const release = useMutation({
     mutationFn: () => releaseReleasedRoom(slot.id),
+    networkMode: "always",
     onSuccess: () => {
       toast.success("Salle libérée — elle est de nouveau disponible pour vos confrères.");
     },
     onError: (err) => {
-      toast.error(apiErrorOf(err).message ?? "Impossible de libérer cette salle.");
+      toast.error(connectionErrorMessage(err, "la libération") ?? apiErrorOf(err).message ?? "Impossible de libérer cette salle.");
     },
     onSettled: () => {
       setConfirm(null);
@@ -107,12 +129,13 @@ export function ReleasedRoomCard({ slot }: { slot: ReleasedRoomSlotV2 }) {
   // D-194 (D-2) — the surgeon only ASKS; a manager decides. Nothing changes until then.
   const cancellation = useMutation({
     mutationFn: () => requestRoomCancellation(slot.id, reason.trim()),
+    networkMode: "always",
     onSuccess: () => {
       toast.success("Demande d'annulation envoyée — un manager va la traiter. Votre réservation reste ferme d'ici là.");
       setReason("");
     },
     onError: (err) => {
-      toast.error(apiErrorOf(err).message ?? "Impossible d'envoyer la demande d'annulation.");
+      toast.error(connectionErrorMessage(err, "la demande d'annulation") ?? apiErrorOf(err).message ?? "Impossible d'envoyer la demande d'annulation.");
     },
     onSettled: () => {
       setConfirm(null);
