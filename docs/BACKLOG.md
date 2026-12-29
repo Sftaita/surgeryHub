@@ -4,6 +4,9 @@
 > Planning V2). Créé par l'audit global du 2026-12-12 (`docs/audits/2026-12-12-audit-global.md`).
 > Règles de tenue : `CLAUDE.md` § « Gouvernance du backlog ».
 >
+> - **Mise à jour du 2026-12-28 (mise en production)** : #134, #135 et #136 fusionnées, `v2026.12.28-prod`
+>   (`962d4f54`, OFFICIAL) ; BL-138 clos (DEPLOYED) ; D-194 (BL-074) reste ouvert pour les Batches 02b,
+>   04 et 05 ; cron des postes libres activé ; BL-140 noté (le cron du serveur ignore `CRON_TZ`).
 > - **Mise à jour du 2026-12-28 (D-194, PR #135 et #136)** : recette complémentaire ; correctif O-3
 >   dans #135 ; O-1, O-2, O-4 et une observation de recette notés (BL-134 à BL-137) ; extension de D-2
 >   aux reprises D-124 proposée (BL-139). A-06 (BL-138) arbitré par l'utilisateur et corrigé dans la PR
@@ -165,10 +168,9 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 ---
 
 ### BL-074 — D-194 : postes libres récurrents sans chirurgien et préaffectation (Batches 02 à 05)
-- **Module** : Planning V2. **Statut** : `IN_PROGRESS` depuis le 2026-12-24. Batch 02 en PR #134, Batch 03 en PR #135
-  (réservation ferme, D-2, D-4), release de repli D-187 prête (`rollback/d194-compat`), recette
-  navigateur du 2026-12-27/28 faite ; rien n'est fusionné ni déployé. **Priorité** : P1 (décision
-  de l'utilisateur du 2026-12-23).
+- **Module** : Planning V2. **Statut** : `IN_PROGRESS` depuis le 2026-12-24. Batches 02 (#134) et 03 (#135)
+  et BL-138 (#136) **déployés le 2026-12-28** (`v2026.12.28-prod`, `962d4f54`, OFFICIAL) ; restent les
+  Batches 02b, 04 et 05. **Priorité** : P1 (décision de l'utilisateur du 2026-12-23).
 - **Réf.** :
   - registre `D-194` ;
   - ADR D-194 (`docs/decisions.md`) ;
@@ -186,41 +188,27 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
   - Batches 00 (D-195 → D-197) et 01 (D-196) déployés (`v2026.12.20-prod`).
   - Arbitrages rendus le 2026-12-24 : D-4 (publication immédiate), D-2 (réservation ferme, annulation validée
     par un manager), D-7, D-9 et D-15 (spec §18.1).
-  - Batch 02 en PR #134, Batch 03 en PR #135. Recette de 110 scénarios : GO sous réserves. Recette
+  - Batch 02 (PR #134) et Batch 03 (PR #135) fusionnés et déployés le 2026-12-28. Recette de 110 scénarios : GO sous réserves. Recette
     complémentaire du 2026-12-28 : encodage, validation, facturation, heures, affiliations, planning
     personnel, modification du planning, D-177.
   - Correctif O-3 dans #135 : hors ligne, une réservation ferme échoue tout de suite avec un message ; elle ne
     part jamais d'elle-même au retour du réseau.
-  - BL-138 (A-06, retrait d'affiliation d'un chirurgien) corrigé dans la PR dédiée #136, empilée sur #135.
-  - Release de repli `rollback/d194-compat` (`a30d375a`, lit aussi les alertes BL-138) prête, jamais fusionnée.
-  - Plan de mise en production et du cron : `docs/deploy-plan-d194.md`.
+  - BL-138 (A-06, retrait d'affiliation d'un chirurgien) : PR dédiée #136, déployée avec D-194.
+  - Mise en production du 2026-12-28 selon `docs/deploy-plan-d194.md` : release de repli
+    `a30d375a` (jamais fusionnée) activée puis migrations 102 et 103 (fenêtre de 30 s), puis
+    `v2026.12.28-prod`. Données métier inchangées (empreintes identiques). Détail : `docs/production.md`.
+  - Cron `app:free-posts:materialize` activé le 2026-12-28 (00:20 Europe/Brussels). Alerte par
+    fichier d'état et syslog, sans e-mail (décision du 2026-12-29). Premier passage réel le
+    2026-12-29 à 00:20 Bruxelles (23:20 UTC le 28) : `OK — exit=0`.
+  - Aucun poste libre n'existe encore : le premier est créé par un manager quand il le décide.
   - Batches 02b, 04 et 05 : pas encore de code.
 - **Prochaine action.**
-  1. Sur accord : fusionner #134, #135 puis #136 (BL-138), puis mettre en production selon
-     `docs/deploy-plan-d194.md` (fenêtre de maintenance courte).
-  2. Sur accord distinct : activer le cron `app:free-posts:materialize` (alerte d'échec comprise).
-  3. Puis les Batches 02b, 04 et 05.
+  1. Validation fonctionnelle de la mise en production par l'utilisateur, avec son compte manager réel.
+  2. Affiliation à Edith Cavell des chirurgiens qui y opèrent, par les managers (aucune affiliation automatique).
+  3. Puis, sur accord, les Batches 02b, 04 et 05.
 
   Chaque batch fait l'objet d'une PR distincte. Aucune fusion, migration de production, activation de cron ni
   déploiement sans accord explicite.
-
-### BL-138 — Retrait de l'affiliation d'un chirurgien : engagements maintenus, alerte manager (A-06)
-- **Module** : Planning V2 / affiliations. **Statut** : `IN_PROGRESS` (PR #136 ouverte, rien fusionné).
-  **Priorité** : P1.
-- **Constat (recette D-194 C-10, 2026-12-28).** Le retrait de l'affiliation d'un chirurgien gardait ses
-  missions et réservations, mais ne levait aucune alerte. Le chirurgien ne voyait plus ses réservations
-  du site et ne pouvait plus en demander l'annulation. Antérieur à D-194 pour ses autres missions.
-- **Décision de l'utilisateur (2026-12-28).** PR dédiée, livrée avec les Batches 02 et 03. Règles :
-  aucune nouvelle réservation, les engagements sont conservés et restent visibles, l'annulation passe
-  par D-2, une alerte part aux managers, rien n'est annulé automatiquement. Réutiliser le mécanisme
-  D-196.
-- **État réel.**
-  - PR #136 `fix/bl138-retrait-affiliation-chirurgien`, base #135. Alerte `SURGEON_UNAFFILIATED` par le
-    circuit D-196, aucune migration. ADR : `decisions.md`, D-194 § « BL-138 ».
-  - Tests backend et frontend verts. Recette navigateur B-00 à B-13 PASS ; B-11 a échoué à cause du
-    script et sa vérification corrigée est PASS.
-  - Release de repli `a30d375a` : repli rejoué, RB-01 à RB-04 PASS.
-- **Prochaine action.** Sur accord : fusion après #135, puis mise en production avec D-194 (BL-074).
 
 ## 3. Améliorations P2
 
@@ -502,6 +490,7 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 | BL-135 | Offres instrumentiste | Recette D-194 (O-2) : un refus de prise pour conflit sur un autre site affiche « Request failed with status code 409 » : le message lu n'est pas `error.message` de l'API ; antérieur à D-194 | TODO | `OffersPage.tsx:315-316` ; recette S10-05-R4 | Afficher `error.message` du serveur |
 | BL-136 | Offres instrumentiste | Recette D-194 (O-4) : une offre en conflit (congé, autre site) reste listée et n'est refusée qu'au clic, correctement ; antérieur à D-194 | TODO | recette S10-05-R4, S10-06-R4 | Décider si le serveur signale l'inéligibilité dans la liste ; jamais de filtrage côté client |
 | BL-137 | Planning chirurgien | Recette D-194 (C-12) : une mission annulée s'affiche « À couvrir … Annulée » dans le planning personnel du chirurgien ; antérieur à D-194 | TODO | recette C-12-R3 | Pas de « À couvrir » pour une mission annulée |
+| BL-140 | Exploitation | Le cron du serveur (Ubuntu `cron 3.0pl1`) ignore `CRON_TZ` : `check_uncovered_escalations.sh`, prévu à 07:00 Europe/Brussels (D-110), part à 07:00 UTC (08:00 à Bruxelles en hiver, 09:00 en été). Constaté au déploiement de D-194 (2026-12-28) ; le cron D-194 en tient compte (garde horaire) | TODO | fichier journal modifié à 07:00:11 UTC le 2026-12-28 ; `dpkg -l cron` | Décider de l'heure voulue, puis appliquer la même garde horaire ou une heure UTC explicite ; aucun changement sans accord |
 
 ---
 
@@ -545,6 +534,7 @@ seulement.
 
 | ID | Chantier | Statut | Preuve |
 |---|---|---|---|
+| BL-138 | Retrait de l'affiliation d'un chirurgien : engagements maintenus, alerte manager (A-06) | DEPLOYED (2026-12-28) | Décision de l'utilisateur du 2026-12-28 ; registre `BL-138-AFFILIATION-CHIRURGIEN` ; PR #136 fusionnée (`962d4f54`, arbre identique à la tête testée `6902d1cf`), `v2026.12.28-prod` (OFFICIAL). Alerte `SURGEON_UNAFFILIATED` par le circuit D-196, aucune migration ; salles reprises visibles et annulation demandable (D-2) après le retrait ; aucune nouvelle réservation sur le site. Recette navigateur B-00 à B-13 et repli RB-01 à RB-04 PASS (base isolée). En production : 0 alerte `SURGEON_UNAFFILIATED` au déploiement, affiliations inchangées (28). Détail : `docs/production.md`, ligne `v2026.12.28-prod`. |
 | BL-131 | Relance « Demander les congés » : encodage dans l'application au lieu de la réponse par e-mail | DEPLOYED (2026-12-22) | D-051 (4e amendement), registre `D-051-RELANCE-ENCODAGE`, PR #127 fusionnée (`a9f84655`), `v2026.12.22-prod` (OFFICIAL). Nouveau message par défaut avec tutoriel aux intitulés réels des écrans, source unique backend (`missing-preview` → `defaultMessage`), lien cliquable et texte brut lisible (`email_text_to_html`) ; aucune migration. Contrôle en production (aucun envoi) : `missing-preview` par l'API publique avec un compte manager jetable (supprimé), `defaultMessage` identique au code déployé (5 étapes, lien, sans « À terme » ni ancienne adresse) ; rendu HTML / texte brut dans l'image déployée ; compteurs d'envois et d'audit inchangés. Détail : `docs/production.md`, ligne `v2026.12.22-prod`. |
 | BL-132 | « Confirmer les congés encodés » : message aligné sur l'encodage dans l'application | DEPLOYED (2026-12-22) | D-051 (5e amendement), registre `D-051-CONFIRMATION-ENCODAGE`, même PR #127 / `v2026.12.22-prod` que BL-131. Nouveau message (vérifier les dates, onglet « À venir », icônes crayon / corbeille, « + Ajouter »), liste dynamique des dates sous « Vos absences enregistrées : » ; contrôle en production identique (`encoded-preview`, 4 étapes, rendu avec dates fictives), aucun envoi. |
 | BL-123 | P0 : rotations « une semaine sur deux » inversées à partir de janvier 2027 (semaine ISO 53) | DEPLOYED (2026-12-20) | D-197, PR #124 fusionnée (`aa18f356`), `v2026.12.20-prod` (OFFICIAL). En production : 11 postes restaurés en alternance continue (`restore-alternation --apply`), 12 missions de janvier corrigées (`reconcile-rotation --apply`, hash `2b162df5436fc1e0`, 8 `MOVE`, 4 `RELINK`), nouvelle simulation janvier – mars sans correction, 19 récapitulatifs envoyés (0 échec, 0 doublon, #62 exclu). Détail : `docs/production.md`, ligne `v2026.12.20-prod` ; audit `docs/audits/2026-12-17-rotation-2027-semaine-53.md`. |
@@ -677,4 +667,4 @@ l'est. Tout élément ouvert du registre doit avoir au moins un lien.
 | #98 | BL-047 (à clore) |
 | #97 | BL-020 |
 
-PR ouvertes : #104, #134, #135 → BL-074 ; #136 → BL-138. Le 2026-12-13 : #120 et #119 fusionnées ; #90, #92, #94, #99 et #102 consolidées dans #121 (BL-026) et fermées.
+PR ouvertes : #104 → BL-074. Le 2026-12-13 : #120 et #119 fusionnées ; #90, #92, #94, #99 et #102 consolidées dans #121 (BL-026) et fermées.

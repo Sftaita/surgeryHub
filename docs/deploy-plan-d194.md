@@ -1,6 +1,6 @@
 # Plan de mise en production — D-194 (postes libres récurrents, Batches 02 et 03) et BL-138
 
-Préparé le 2026-12-28, actualisé le même jour après la correction d'A-06 (BL-138, PR #136). **Rien n'est exécuté sans l'accord explicite de l'utilisateur**, à chaque
+Préparé le 2026-12-28, actualisé le même jour après la correction d'A-06 (BL-138, PR #136). **Exécuté le 2026-12-28** : `v2026.12.28-prod` (`962d4f54`) ; compte rendu dans `docs/production.md`. **Rien n'est exécuté sans l'accord explicite de l'utilisateur**, à chaque
 étape marquée « accord » : fusion, migration, déploiement, activation du cron. Ce document suit
 `docs/deployment-versioning.md` (§2 à §7), `docs/production-checklist.md` et `deploy/deploy.sh`
 (D-163, D-187). Il ne précise que ce qui est propre à D-194.
@@ -317,7 +317,13 @@ Testé en local le 2026-12-28, sur une copie de même logique (`docker compose e
   postes libres » au destinataire de test ;
 - le passage réussi suivant donne `exit=0` et efface `.FAILED`.
 
-Activation, sur accord :
+**Exécuté le 2026-12-28 — écart avec ce plan :** le cron du serveur (Ubuntu `cron 3.0pl1`) ignore
+`CRON_TZ` (BL-140). La ligne installée est `20 22,23 * * *` (UTC), et le script porte une garde :
+il ne s'exécute qu'au passage qui tombe à 00:xx Europe/Brussels (`FORCE_RUN=1` pour une relance
+manuelle). Détail, contrôles et état réel : `docs/production.md`, « Tâche planifiée — prolongation
+de l'horizon des postes libres (D-194) ».
+
+Activation, sur accord (version initiale du plan ; voir l'écart ci-dessus) :
 
 ```bash
 # 0. destinataire des alertes (une fois ; adresse fournie par l'utilisateur, jamais dans le dépôt)
