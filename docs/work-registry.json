@@ -1781,19 +1781,19 @@
         },
         {
           "type": "activation-configuration",
-          "status": "en-attente",
+          "status": "abandonne",
           "validation": "utilisateur",
-          "description": "Adresse du destinataire de l’alerte e-mail d’échec du cron (ALERT_TO dans /home/deploy/.config/surgicalhub-cron-alert.conf, hors dépôt) : à fournir par l’utilisateur ; expéditeur notifications@surgicalhub.be déjà renseigné."
+          "description": "Alerte e-mail d’échec du cron : non configurée, décision de l’utilisateur du 2026-12-29 (ALERT_TO et ALERT_FROM vides dans /home/deploy/.config/surgicalhub-cron-alert.conf). Signaux conservés : fichier d’état .FAILED et syslog surgicalhub-cron."
         },
         {
           "type": "validation",
           "status": "en-attente",
           "validation": "utilisateur",
-          "description": "Validation fonctionnelle de la mise en production du 2026-12-28 avec des comptes réels (aucun compte de test créé en production, consigne « aucune donnée fictive »)."
+          "description": "Validation fonctionnelle de la mise en production du 2026-12-28 par l’utilisateur avec son compte manager réel (aucun compte de test créé en production, consigne « aucune donnée fictive »)."
         }
       ],
-      "nextAction": "Valider la mise en production du 2026-12-28 ; fournir le destinataire de l’alerte e-mail du cron ; affiliation des chirurgiens de Cavell par les managers ; puis, sur accord, les Batches 02b, 04 et 05.",
-      "lastReviewed": "2026-12-28"
+      "nextAction": "Validation fonctionnelle par l’utilisateur (compte manager réel) ; affiliation des chirurgiens de Cavell par les managers ; puis, sur accord, les Batches 02b, 04 et 05. Cron vérifié : premier passage réel 2026-12-28 23:20 UTC, OK exit=0.",
+      "lastReviewed": "2026-12-29"
     },
     {
       "id": "BL-138-AFFILIATION-CHIRURGIEN",

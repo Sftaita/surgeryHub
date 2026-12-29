@@ -198,11 +198,12 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
     `a30d375a` (jamais fusionnée) activée puis migrations 102 et 103 (fenêtre de 30 s), puis
     `v2026.12.28-prod`. Données métier inchangées (empreintes identiques). Détail : `docs/production.md`.
   - Cron `app:free-posts:materialize` activé le 2026-12-28 (00:20 Europe/Brussels). Alerte par
-    fichier d'état et syslog ; l'e-mail attend l'adresse du destinataire.
+    fichier d'état et syslog, sans e-mail (décision du 2026-12-29). Premier passage réel le
+    2026-12-29 à 00:20 Bruxelles (23:20 UTC le 28) : `OK — exit=0`.
   - Aucun poste libre n'existe encore : le premier est créé par un manager quand il le décide.
   - Batches 02b, 04 et 05 : pas encore de code.
 - **Prochaine action.**
-  1. Validation de la mise en production par l'utilisateur ; adresse du destinataire de l'alerte du cron.
+  1. Validation fonctionnelle de la mise en production par l'utilisateur, avec son compte manager réel.
   2. Affiliation à Edith Cavell des chirurgiens qui y opèrent, par les managers (aucune affiliation automatique).
   3. Puis, sur accord, les Batches 02b, 04 et 05.
 

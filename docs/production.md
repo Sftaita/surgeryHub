@@ -972,7 +972,7 @@ Plan complet : `docs/deploy-plan-d194.md` §9.
 | Script | `/home/deploy/scripts/free_posts_materialize.sh` (`750`) : copie du script du plan §9, plus une garde horaire ; `flock -n` sur `/home/deploy/locks/free-posts-materialize.lock`, `docker inspect` de `surgicalhub-php`, `docker compose exec -T php` depuis `/opt/stack/apps/surgicalhub` |
 | Heure | **00:20 Europe/Brussels** toute l'année. Le cron du serveur (Ubuntu `cron 3.0pl1`) **ignore `CRON_TZ`** (BL-140) : la ligne part à 22:20 et 23:20 UTC, et le script ne s'exécute qu'au passage qui tombe à 00:xx Bruxelles (vérifié pour l'hiver, l'été et les deux changements d'heure de 2027). Relance manuelle à toute heure : `FORCE_RUN=1` |
 | Journal | `/home/deploy/logs/free-posts-materialize.log` (sortie de la commande + `OK — exit=0` / `ERREUR — exit=N` / `SKIP`) |
-| Échec | fichier d'état `/home/deploy/logs/free-posts-materialize.FAILED` (effacé au passage réussi suivant), syslog `surgicalhub-cron` (`journalctl -t surgicalhub-cron`), e-mail par `mailer:test` si `ALERT_TO` et `ALERT_FROM` sont renseignés dans `/home/deploy/.config/surgicalhub-cron-alert.conf` (`600`, hors dépôt). Au 2026-12-28 : `ALERT_FROM=notifications@surgicalhub.be`, `ALERT_TO` vide en attendant l'adresse du responsable technique : pas d'e-mail, les deux autres signaux fonctionnent |
+| Échec | fichier d'état `/home/deploy/logs/free-posts-materialize.FAILED` (effacé au passage réussi suivant), syslog `surgicalhub-cron` (`journalctl -t surgicalhub-cron`), e-mail par `mailer:test` si `ALERT_TO` et `ALERT_FROM` sont renseignés dans `/home/deploy/.config/surgicalhub-cron-alert.conf` (`600`, hors dépôt). **Pas d'alerte e-mail, décision de l'utilisateur du 2026-12-29** : `ALERT_TO` et `ALERT_FROM` sont vides ; seuls le fichier d'état et le syslog signalent un échec |
 | Crontab avant | `/home/deploy/backups/cron/crontab_before_d194_20261228_184102.txt` |
 
 ```cron
@@ -994,10 +994,13 @@ tail -5 /home/deploy/logs/free-posts-materialize.log
 test -e /home/deploy/logs/free-posts-materialize.FAILED && cat /home/deploy/logs/free-posts-materialize.FAILED   # rien = dernier passage réussi
 ```
 
-### Destinataire de l'alerte e-mail (adresse fournie par l'utilisateur, jamais dans le dépôt)
+### Contrôle quotidien
+
+Premier passage réel : 2026-12-28 23:20:05 UTC (00:20 Bruxelles), `OK — exit=0`, horizon porté au
+29/03/2027, 0 date créée (aucun poste libre), passage de 22:20 UTC écarté par la garde, aucun `.FAILED`.
 
 ```bash
-sed -i 's/^ALERT_TO=.*/ALERT_TO=<adresse>/' /home/deploy/.config/surgicalhub-cron-alert.conf
+tail -5 /home/deploy/logs/free-posts-materialize.log; ls /home/deploy/logs/free-posts-materialize.FAILED 2>/dev/null
 ```
 
 ### Désactivation / repli
