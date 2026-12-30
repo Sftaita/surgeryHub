@@ -24,6 +24,7 @@ use App\Exception\PlanningDraftConflictException;
 use App\Security\Voter\PlanningVoter;
 use App\Service\MissionConflictWaiverService;
 use App\Service\MissionEligibilityService;
+use App\Service\PlanningConstructionService;
 use App\Service\PlanningDeploymentService;
 use App\Service\PlanningDraftService;
 use App\Service\PlanningGeneratorServiceV2;
@@ -55,6 +56,7 @@ class PlanningV2GenerationController extends AbstractController
         private readonly MissionEligibilityService $eligibilityService,
         private readonly PlanningDraftService $draftService,
         private readonly MissionConflictWaiverService $conflictWaiver,
+        private readonly PlanningConstructionService $construction,
     ) {}
 
     #[Route('/api/planning/v2/preview', name: 'api_planning_v2_preview', methods: ['POST'])]
@@ -64,14 +66,16 @@ class PlanningV2GenerationController extends AbstractController
 
         [$siteId, $siteGroupId, $month] = $this->parseTargetAndMonth($request);
 
-        $lines          = $this->generator->preview($month, $siteId, $siteGroupId, null);
+        // D-198 — optional `adjustments`: the preview as the manager is composing it (nothing written).
+        $composed       = $this->compose($request, $month, $siteId, $siteGroupId);
         $previewVersion = $this->generator->computePreviewVersion($month, $siteId, $siteGroupId);
 
         $response = new PreviewResponse(
-            lines: array_map(PreviewLineResponse::fromLine(...), $lines),
-            summary: PreviewSummaryResponse::fromLines($lines),
+            lines: array_map(PreviewLineResponse::fromLine(...), $composed['lines']),
+            summary: PreviewSummaryResponse::fromLines($composed['lines']),
             previewVersion: $previewVersion,
             generatedAt: (new \DateTimeImmutable())->format(\DateTimeInterface::RFC3339),
+            unresolvedAdjustments: $composed['unresolvedAdjustments'],
         );
 
         return $this->json($response);
@@ -115,7 +119,13 @@ class PlanningV2GenerationController extends AbstractController
             }
         }
 
-        $overrideLines = isset($data['lines']) && is_array($data['lines']) ? $data['lines'] : null;
+        $overrideLines = isset($data['lines']) && is_array($data['lines']) ? self::clientLines($data['lines']) : null;
+        // D-198 — the editor sends its adjustments: the lines are recomputed here, never trusted.
+        if (isset($data['adjustments'])) {
+            $composed = $this->compose($request, $month, $siteId, $siteGroupId);
+            PlanningConstructionService::assertSavable($composed);
+            $overrideLines = $composed['lines'];
+        }
 
         $result = $this->generator->generate($month, $siteId, $siteGroupId, null, $currentUser, $overrideLines);
 
@@ -470,7 +480,34 @@ class PlanningV2GenerationController extends AbstractController
             throw $this->createNotFoundException('PlanningVersion introuvable.');
         }
 
-        $result = $this->draftService->reopen($version);
+        return $this->draftResponse($version);
+    }
+
+    /**
+     * D-198 — the draft as it would be with these unsaved `adjustments`: same body as the
+     * reopening, with each line's issues. Nothing is written.
+     */
+    #[Route('/api/planning/v2/drafts/{id}/evaluate', name: 'api_planning_v2_draft_evaluate', methods: ['POST'])]
+    public function evaluateDraft(int $id, Request $request): JsonResponse
+    {
+        $this->denyAccessUnlessGranted(PlanningVoter::PLANNING_MANAGE);
+
+        $version = $this->em->find(PlanningVersion::class, $id);
+        if ($version === null) {
+            throw $this->createNotFoundException('PlanningVersion introuvable.');
+        }
+        $data = $request->toArray();
+
+        return $this->draftResponse($version, self::adjustments($data), self::confirmedKeys($data));
+    }
+
+    /**
+     * @param array<int, mixed> $adjustments
+     * @param list<string>      $confirmedKeys
+     */
+    private function draftResponse(PlanningVersion $version, array $adjustments = [], array $confirmedKeys = []): JsonResponse
+    {
+        $result = $this->draftService->reopen($version, $adjustments, $confirmedKeys);
 
         return $this->json(new DraftReopenResponse(
             version: DraftVersionSummaryResponse::fromVersion($version),
@@ -479,14 +516,62 @@ class PlanningV2GenerationController extends AbstractController
             previewVersion: $result['previewVersion'],
             divergent: $result['divergent'],
             generatedAt: (new \DateTimeImmutable())->format(\DateTimeInterface::RFC3339),
+            unresolvedAdjustments: $result['unresolvedAdjustments'],
         ));
+    }
+
+    /** @return array{lines: list<array<string, mixed>>, unresolvedAdjustments: list<array<string, mixed>>} */
+    private function compose(Request $request, string $month, ?int $siteId, ?int $siteGroupId): array
+    {
+        $data = json_decode($request->getContent() ?: '{}', true) ?? [];
+
+        return $this->construction->compose(
+            $this->generator->preview($month, $siteId, $siteGroupId, null),
+            self::adjustments($data),
+            $month,
+            $this->generator->resolveSiteIds($siteId, $siteGroupId),
+            confirmedKeys: self::confirmedKeys($data),
+        );
+    }
+
+    /** @return array<int, mixed> */
+    private static function adjustments(array $data): array
+    {
+        $adjustments = $data['adjustments'] ?? [];
+        if (!is_array($adjustments)) {
+            throw new BadRequestHttpException('adjustments doit être une liste.');
+        }
+
+        return $adjustments;
+    }
+
+    /** @return list<string> */
+    private static function confirmedKeys(array $data): array
+    {
+        return array_values(array_filter((array) ($data['multiRoomConfirmedKeys'] ?? []), 'is_string'));
+    }
+
+    /**
+     * D-198 — lines sent by a client keep their historical meaning; what the server alone
+     * composes (adjusted slot, manual mark…) is never read from them.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function clientLines(array $lines): array
+    {
+        return array_map(
+            static fn (array $l) => array_diff_key($l, array_flip(['adjusted', 'instrumentistAdjusted', 'modified', 'initial', 'removed', 'issues', 'manual'])),
+            array_values(array_filter($lines, 'is_array')),
+        );
     }
 
     /**
      * Saves further editor changes (reassign/remove/add a line) directly onto this
      * draft's own Missions — never a new generate()/PlanningVersion. Body: `{lines:
      * PreviewLineV2[]}`, the exact same shape the editor already sends to generate()'s
-     * override mode.
+     * override mode; or, D-198, `{adjustments: [], multiRoomConfirmedKeys: []}` — what the
+     * manager changed, replayed on the draft's current state (409 PLANNING_ADJUSTMENTS_INVALID,
+     * nothing saved, when one of them is impossible).
      */
     #[Route('/api/planning/v2/drafts/{id}', name: 'api_planning_v2_draft_update', methods: ['PATCH'])]
     public function updateDraft(int $id, Request $request, #[CurrentUser] User $currentUser): JsonResponse
@@ -499,9 +584,11 @@ class PlanningV2GenerationController extends AbstractController
         }
 
         $data  = $request->toArray();
-        $lines = isset($data['lines']) && is_array($data['lines']) ? $data['lines'] : [];
+        $lines = isset($data['lines']) && is_array($data['lines']) ? self::clientLines($data['lines']) : [];
 
-        $result = $this->draftService->update($version, $lines, $currentUser);
+        $result = isset($data['adjustments'])
+            ? $this->draftService->saveAdjustments($version, self::adjustments($data), self::confirmedKeys($data), $currentUser)
+            : $this->draftService->update($version, $lines, $currentUser);
 
         return $this->json(new DraftUpdateResponse(
             created: $result['created'],

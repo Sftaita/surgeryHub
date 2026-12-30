@@ -10,6 +10,8 @@ final class PreviewResponse
         public PreviewSummaryResponse $summary,
         public string $previewVersion,
         public string $generatedAt,
+        /** @var list<array<string, mixed>> D-198 — adjustments kept but whose line no longer exists or is locked */
+        public array $unresolvedAdjustments = [],
     ) {
     }
 }

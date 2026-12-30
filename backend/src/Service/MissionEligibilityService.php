@@ -865,8 +865,9 @@ class MissionEligibilityService
         // otherwise the request does (a line not saved yet), so a legitimate multi-room overlap
         // — saved or only proposed by the editor — is not reported as a conflict for that slot.
         $context = $excludeMissionId !== null ? $this->em->find(Mission::class, $excludeMissionId) : null;
-        $slotSurgeon = $context?->getSurgeon() ?? $surgeon;
-        $slotSite = $context?->getSite() ?? $site;
+        // D-198 — the requested surgeon and site win: the construction editor may be changing them.
+        $slotSurgeon = $surgeon ?? $context?->getSurgeon();
+        $slotSite = $site ?? $context?->getSite();
         $slotType = $context?->getType() ?? $slotType;
 
         // Q1 — full active ROLE_INSTRUMENTIST roster (matches GET /api/instrumentists?active=true).

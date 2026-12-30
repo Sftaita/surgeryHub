@@ -7,6 +7,7 @@ use App\Entity\Hospital;
 use App\Entity\PlanningOccurrenceException;
 use App\Entity\SurgeonSchedulePost;
 use App\Entity\User;
+use App\Enum\MissionStatus;
 use App\Enum\MissionType;
 use App\Enum\OccurrenceExceptionSource;
 use App\Enum\OccurrenceExceptionType;
@@ -59,12 +60,17 @@ class SurgeonAbsenceBlockOccurrenceResolver
         }
 
         $bySite = [];
+        $heldByAnother = $this->occurrencesHeldByAnotherSurgeon($posts, $surgeon, $windowStart, $windowEnd);
 
         foreach ($posts as $post) {
             $dates = $this->generator->theoreticalOccurrenceDates($post, $windowStart, $windowEnd);
 
             foreach ($dates as $date) {
                 if ($this->isExplainedByAnotherException($post, $date, $absence)) {
+                    continue;
+                }
+                // D-198 — another surgeon operates there that day: the room is not released.
+                if (isset($heldByAnother[$post->getId() . '_' . $date->format('Y-m-d')])) {
                     continue;
                 }
 
@@ -89,6 +95,36 @@ class SurgeonAbsenceBlockOccurrenceResolver
     public function postOccursOn(SurgeonSchedulePost $post, \DateTimeImmutable $date): bool
     {
         return $this->generator->theoreticalOccurrenceDates($post, $date, $date) !== [];
+    }
+
+    /**
+     * D-198 — occurrences of these posts whose mission was given to another surgeon (construction
+     * editor), a draft included: the room is occupied by the replacement, whatever happens to
+     * the usual surgeon.
+     *
+     * @param SurgeonSchedulePost[] $posts
+     * @return array<string, true> "postId_Y-m-d"
+     */
+    public function occurrencesHeldByAnotherSurgeon(array $posts, User $surgeon, \DateTimeImmutable $windowStart, \DateTimeImmutable $windowEnd): array
+    {
+        $rows = $this->em->createQuery(
+            'SELECT IDENTITY(m.schedulePost) AS postId, m.scheduleOccurrenceDate AS date FROM App\Entity\Mission m
+             WHERE m.schedulePost IN (:posts) AND m.surgeon <> :surgeon AND m.status NOT IN (:gone)
+               AND m.scheduleOccurrenceDate >= :windowStart AND m.scheduleOccurrenceDate <= :windowEnd'
+        )
+            ->setParameter('posts', $posts)
+            ->setParameter('surgeon', $surgeon)
+            ->setParameter('gone', [MissionStatus::CANCELLED, MissionStatus::REJECTED])
+            ->setParameter('windowStart', $windowStart, Types::DATE_IMMUTABLE)
+            ->setParameter('windowEnd', $windowEnd, Types::DATE_IMMUTABLE)
+            ->getArrayResult();
+
+        $held = [];
+        foreach ($rows as $row) {
+            $held[$row['postId'] . '_' . $row['date']->format('Y-m-d')] = true;
+        }
+
+        return $held;
     }
 
     /** @return SurgeonSchedulePost[] */

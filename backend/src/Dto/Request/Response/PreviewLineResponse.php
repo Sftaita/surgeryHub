@@ -51,6 +51,18 @@ final class PreviewLineResponse
         public ?string $multiRoomConfirmation = null,
         /** D-156 — date of the post occurrence (original date of a MOVED one); with postId, its stable identity. */
         public ?string $occurrenceDate = null,
+        /** D-198 — stable identity of the line, to send back in `adjustments`. */
+        public ?string $lineKey = null,
+        /** D-198 — added by hand in the construction editor (no recurring post). */
+        public bool $manual = false,
+        /** D-198 — differs from what its recurring post proposed (`initial`). */
+        public bool $modified = false,
+        /** D-198 — occurrence taken out of this planning by hand (status SKIPPED). */
+        public bool $removed = false,
+        /** @var array{surgeonId: int, siteId: int, instrumentistId: ?int, startTime: string, endTime: string}|null values to restore */
+        public ?array $initial = null,
+        /** @var list<array<string, mixed>> D-198 — {code, severity: BLOCKING|WARNING|INFO, field, message, …} */
+        public array $issues = [],
     ) {
     }
 
@@ -82,6 +94,12 @@ final class PreviewLineResponse
             multiRoomGroupKey: $line['multiRoomGroupKey'] ?? null,
             multiRoomConfirmation: $line['multiRoomConfirmation'] ?? null,
             occurrenceDate: $line['occurrenceDate'] ?? null,
+            lineKey: $line['lineKey'] ?? null,
+            manual: $line['manual'] ?? false,
+            modified: $line['modified'] ?? false,
+            removed: $line['removed'] ?? false,
+            initial: $line['initial'] ?? null,
+            issues: array_values($line['issues'] ?? []),
         );
     }
 }

@@ -99,6 +99,15 @@ class PlanningVersion
     #[ORM\Column(type: 'string', length: 16, enumType: PlanningVersionScopeSource::class, nullable: true)]
     private ?PlanningVersionScopeSource $scopeSource = null;
 
+    /**
+     * D-198 — post occurrences ("postId_Y-m-d", original date) a manager removed from this draft:
+     * reopening shows them as removed and no save ever recreates them, until put back explicitly.
+     *
+     * @var list<string>|null
+     */
+    #[ORM\Column(type: 'json', nullable: true)]
+    private ?array $removedOccurrences = null;
+
     #[ORM\OneToMany(mappedBy: 'planningVersion', targetEntity: Mission::class)]
     private Collection $missions;
 
@@ -135,6 +144,11 @@ class PlanningVersion
 
     public function getArchivedAt(): ?\DateTimeImmutable { return $this->archivedAt; }
     public function setArchivedAt(\DateTimeImmutable $archivedAt): static { $this->archivedAt = $archivedAt; return $this; }
+
+    /** @return list<string> */
+    public function getRemovedOccurrences(): array { return $this->removedOccurrences ?? []; }
+    /** @param list<string> $keys */
+    public function setRemovedOccurrences(array $keys): static { $this->removedOccurrences = $keys === [] ? null : array_values(array_unique($keys)); return $this; }
 
     public function getSummaryJson(): ?array { return $this->summaryJson; }
     public function setSummaryJson(?array $summaryJson): static { $this->summaryJson = $summaryJson; return $this; }

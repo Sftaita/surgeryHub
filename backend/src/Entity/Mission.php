@@ -186,6 +186,19 @@ class Mission
     private ?\DateTimeImmutable $scheduleOccurrenceDate = null;
 
     /**
+     * D-198 — what a manager adjusted on this mission while constructing the planning; null when
+     * it is exactly what its post proposed. The recurring post itself is never modified.
+     *  - added by hand: {"manual": true, "key": "<client key of the addition>"} — the key makes a
+     *    replayed save idempotent, and a post never claims this mission as its own occurrence;
+     *  - modified occurrence: {"initial": {surgeonId, siteId, instrumentistId, startTime, endTime}}
+     *    — the values the post proposed when it was first modified (« Restaurer »).
+     *
+     * @var array<string, mixed>|null
+     */
+    #[ORM\Column(type: 'json', nullable: true)]
+    private ?array $planningAdjustment = null;
+
+    /**
      * D-181 — relay ("relais") of a started mission: the mission this one continues, from its
      * start, with another instrumentist (MissionPostDeployService::relay()). The original keeps
      * its instrumentist and everything she encoded; its planned end becomes this mission's
@@ -362,6 +375,14 @@ class Mission
 
         return $this;
     }
+
+    /** @return array<string, mixed>|null */
+    public function getPlanningAdjustment(): ?array { return $this->planningAdjustment; }
+    /** @param array<string, mixed>|null $planningAdjustment */
+    public function setPlanningAdjustment(?array $planningAdjustment): static { $this->planningAdjustment = $planningAdjustment; return $this; }
+
+    /** D-198 — added by hand in the construction editor: never an occurrence of a recurring post. */
+    public function isManualPlanningAddition(): bool { return ($this->planningAdjustment['manual'] ?? false) === true; }
 
     public function getNoMaterialComment(): ?string { return $this->noMaterialComment; }
     public function setNoMaterialComment(?string $noMaterialComment): static { $this->noMaterialComment = $noMaterialComment; return $this; }

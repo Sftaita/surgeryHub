@@ -34,16 +34,15 @@ use App\Entity\SurgeonRatingByInstrumentist;
 use App\Entity\User;
 use App\Enum\AuditEventType;
 use App\Enum\MissionStatus;
-use App\Enum\MissionType;
 use App\Enum\PlanningDraftDeletionSource;
 use App\Enum\PlanningVersionScopeSource;
 use App\Enum\PlanningVersionStatus;
-use App\Enum\SchedulePrecision;
 use App\Exception\PlanningDraftScopeAlreadyConfirmedException;
 use App\Exception\PlanningDraftScopeConfirmationRequiredException;
 use App\Exception\PlanningVersionNotDraftException;
 use App\Service\Prestation\MultiRoomConfirmationService;
 use App\Service\Prestation\PrestationGrouping;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 
@@ -72,6 +71,8 @@ final class PlanningDraftService
         private readonly MultiRoomConfirmationService $multiRoom,
         // D-196 — always autowired; plain unit tests get the real guard.
         ?InstrumentistEngagementGuard $engagementGuard = null,
+        private readonly ?PlanningConstructionService $construction = null,
+        private readonly ?PlanningConflictDetectionService $conflictDetection = null,
     ) {
         $this->engagementGuard = $engagementGuard
             ?? new InstrumentistEngagementGuard($em, $eligibilityService, new InstrumentistScheduleLock($em));
@@ -80,9 +81,14 @@ final class PlanningDraftService
     private readonly InstrumentistEngagementGuard $engagementGuard;
 
     /**
-     * @return array{lines: array, previewVersion: string, divergent: bool}
+     * D-198 — with $adjustments, the same draft as it would be once they are saved: nothing is
+     * written, the editor shows the result and its issues before saving (saveAdjustments()).
+     *
+     * @param array<int, mixed> $adjustments   see PlanningConstructionService::compose()
+     * @param list<string>      $confirmedKeys multi-room groups confirmed in the editor
+     * @return array{lines: array, previewVersion: string, divergent: bool, unresolvedAdjustments: list<array<string, mixed>>}
      */
-    public function reopen(PlanningVersion $version): array
+    public function reopen(PlanningVersion $version, array $adjustments = [], array $confirmedKeys = []): array
     {
         $this->assertDraft($version);
 
@@ -97,20 +103,26 @@ final class PlanningDraftService
 
         $this->normalizeForDraftEditing($lines);
         $this->appendAdHocMissions($version, $lines);
+        $this->overlayModifications($version, $lines);
+        PlanningConstructionService::markRemoved($lines, $version->getRemovedOccurrences());
         $this->flagBlockingConflicts($version, $lines);
         // Statuses may have changed above (CONFLICT, UNCOVERED, ad-hoc lines): recompute,
         // then read the draft's own multi-room confirmations (D-156).
         PrestationGrouping::annotatePreviewLines($lines);
         $this->multiRoom->annotateConfirmation($lines, $version);
+        $composed = $this->construction?->compose($lines, $adjustments, $month, $explicitSiteIds ?? [(int) $siteId], $version, $confirmedKeys)
+            ?? ['lines' => $lines, 'unresolvedAdjustments' => []];
 
         return [
-            'lines'          => $lines,
+            'lines'          => $composed['lines'],
+            'unresolvedAdjustments' => $composed['unresolvedAdjustments'],
             'previewVersion' => $currentHash,
             // Never blocks, never replaces anything — purely informational (§8): a Post,
             // ShiftPeriodConfig, or absence changed since this draft's own generate() ran.
             // Versions created before this lot have no stored hash (null) — never flagged
             // divergent, since there is nothing to compare against.
-            'divergent'      => $version->getPreviewHash() !== null && $version->getPreviewHash() !== $currentHash,
+            'divergent'      => $version->getPreviewHash() !== null
+                && !$this->generator->matchesPreviewVersion($version->getPreviewHash(), $month, $siteId, $explicitSiteIds),
         ];
     }
 
@@ -160,6 +172,39 @@ final class PlanningDraftService
             if ($line['instrumentistId'] === null) {
                 $line['status'] = 'UNCOVERED';
             }
+        }
+        unset($line);
+    }
+
+    /**
+     * D-198 — what the manager changed on a draft mission is the truth of its line, whatever the
+     * recurring post proposes today (instrumentist, « freed » suggestion, incompatibility…).
+     *
+     * @param array<int, array<string, mixed>> &$lines
+     */
+    private function overlayModifications(PlanningVersion $version, array &$lines): void
+    {
+        $missions = [];
+        foreach ($version->getMissions() as $mission) {
+            $missions[(int) $mission->getId()] = $mission;
+        }
+        foreach ($lines as &$line) {
+            $mission = $missions[(int) ($line['existingMissionId'] ?? 0)] ?? null;
+            $initial = $mission?->getPlanningAdjustment()['initial'] ?? null;
+            if ($mission === null || !is_array($initial) || $mission->getStatus() !== MissionStatus::DRAFT) {
+                continue;
+            }
+            $instrumentist = $mission->getInstrumentist();
+            $line = array_merge($line, PlanningGeneratorServiceV2::missionSlotValues($mission, $this->displayName($mission->getSurgeon())), [
+                'instrumentistId'        => $instrumentist?->getId(),
+                'instrumentistName'      => $this->displayName($instrumentist),
+                'instrumentistPhotoPath' => $instrumentist?->getProfilePicturePath(),
+                'status'                 => $instrumentist !== null ? 'COVERED' : 'UNCOVERED',
+                'blockedReason'          => null,
+                'freedFrom'              => false,
+                'modified'               => true,
+                'initial'                => $initial,
+            ]);
         }
         unset($line);
     }
@@ -229,6 +274,56 @@ final class PlanningDraftService
     }
 
     /**
+     * D-198 — saves the editor's adjustments on this draft: replayed on its CURRENT state under a
+     * lock on the version (two managers, or a double click, are serialised), validated, then
+     * written with the same rules as update(). All or nothing: an impossible adjustment is
+     * reported (PlanningAdjustmentsInvalidException), never dropped. No notification, no change to
+     * a recurring post nor to a published mission.
+     *
+     * @param array<int, mixed> $adjustments
+     * @param list<string>      $confirmedKeys
+     * @return array{created: int, updated: int, removed: int, skipped: int, rejectedAssignments: list<array<string, mixed>>}
+     */
+    public function saveAdjustments(PlanningVersion $version, array $adjustments, array $confirmedKeys, User $actor): array
+    {
+        $this->assertDraft($version);
+        $this->assertScopeConfirmed($version);
+
+        $result = $this->engagementGuard->transactional(function () use ($version, $adjustments, $confirmedKeys, $actor): array {
+            $this->em->lock($version, LockMode::PESSIMISTIC_WRITE);
+            $this->em->refresh($version);
+            $this->assertDraft($version);
+
+            $composed = $this->reopen($version, $adjustments, $confirmedKeys);
+            PlanningConstructionService::assertSavable($composed);
+
+            return $this->update($version, $composed['lines'], $actor);
+        });
+
+        // Alerts follow what was just saved, in the interface only (no manager notified).
+        $this->conflictDetection?->syncAlertsForVersion($version, notify: false);
+
+        return $result;
+    }
+
+    /**
+     * D-198 — an occurrence removed from the draft leaves with what only described it (alerts,
+     * waivers): a RESTRICT foreign key would otherwise refuse the removal.
+     */
+    private function removeDraftMission(Mission $mission): void
+    {
+        $ids = [(int) $mission->getId()];
+        $this->assertNoProtectedArtifacts($ids);
+        foreach (self::CLEANUP_ON_MISSION_DELETE as $entityClass) {
+            $this->em->createQuery(sprintf('DELETE FROM %s e WHERE e.mission IN (:ids)', $entityClass))->setParameter('ids', $ids)->execute();
+        }
+        $this->em->createQuery('DELETE FROM ' . MissionConflictWaiver::class . ' w WHERE w.missionLow IN (:ids) OR w.missionHigh IN (:ids)')
+            ->setParameter('ids', $ids)
+            ->execute();
+        $this->em->remove($mission);
+    }
+
+    /**
      * @param array<int, array<string, mixed>> $lines
      * @return array{created: int, updated: int, removed: int, skipped: int, rejectedAssignments: list<array<string, mixed>>}
      */
@@ -242,6 +337,19 @@ final class PlanningDraftService
         // D-156 — multi-room confirmations decided in the editor (see generate()).
         $confirmedKeys    = [];
         $explicitMissions = [];
+        // D-198 — occurrences removed by hand: kept on the version, so that neither a reopen nor a
+        // later save brings them back.
+        $removedKeys = array_fill_keys([...$version->getRemovedOccurrences(), ...PlanningGeneratorServiceV2::removedOccurrenceKeys($lines)], true);
+        // D-198 — new slots first, instrumentists taken off: two lines may exchange theirs.
+        foreach ($lines as $line) {
+            if (($line['adjusted'] ?? false) && ($line['status'] ?? null) !== 'SKIPPED' && ($line['existingMissionId'] ?? null) !== null) {
+                $mission = $this->em->find(Mission::class, $line['existingMissionId']);
+                if ($mission !== null && $mission->getPlanningVersion()?->getId() === $version->getId() && $mission->getStatus() === MissionStatus::DRAFT) {
+                    $this->generator->applyAdjustedSlot($mission, $line);
+                }
+            }
+        }
+        $this->em->flush();
 
         foreach ($lines as $line) {
             $existingMissionId = $line['existingMissionId'] ?? null;
@@ -273,9 +381,12 @@ final class PlanningDraftService
                 if ($status === 'SKIPPED') {
                     // "Ignorer cette ligne" on an already-persisted draft occurrence — the
                     // Mission never should have existed for this occurrence, so remove it
-                    // outright (a fresh preview()/reopen will show it UNCOVERED again,
-                    // never silently resurrected — see docs/decisions.md D-115).
-                    $this->em->remove($mission);
+                    // outright. D-198 — its occurrence is remembered as removed: a reopen shows
+                    // it as such and no later save recreates it.
+                    if ($mission->scheduleOccurrenceKey() !== null) {
+                        $removedKeys[$mission->scheduleOccurrenceKey()] = true;
+                    }
+                    $this->removeDraftMission($mission);
                     $removed++;
                     continue;
                 }
@@ -293,13 +404,14 @@ final class PlanningDraftService
                     ? $this->em->find(User::class, $newInstrumentistId)
                     : null;
                 $accepted = $this->guardInstrumentist($mission, $newInstrumentist, $rejected);
+                PlanningGeneratorServiceV2::assertAdjustmentAccepted($line, $accepted, $rejected);
                 $mission->setInstrumentist($accepted);
                 // Written at once: the next line's check reads the database, and would otherwise
                 // see this mission with its old instrumentist (recette D-156: Journée moved to
                 // Sophie, then Salve refused on the simultaneous Matin because of the Journée).
                 $this->em->flush();
                 // The manager changed this mission's instrumentist himself: an explicit choice.
-                if ($accepted !== null) {
+                if ($accepted !== null && ($line['instrumentistAdjusted'] ?? true)) {
                     $explicitMissions[] = $mission;
                 }
                 $updated++;
@@ -319,16 +431,13 @@ final class PlanningDraftService
             //          generate() ran. Same construction as a brand-new generate() line.
             //   <= 0 — CAS C (D-116): "Ajouter" used on a reopened draft. A genuinely
             //          one-off addition — never create a SurgeonSchedulePost for it (per
-            //          CAS C rule), so createMissionFromLine() (Post-required) cannot be
-            //          reused here.
-            $postId   = $line['postId'] ?? null;
-            $mission  = ($postId !== null && $postId > 0)
-                ? $this->generator->createMissionFromLine($line, $version, $actor, $rejected)
-                : $this->createAdHocDraftMission($version, $line, $actor, $rejected);
+            //          CAS C rule): createMissionFromLine() marks it as a manual addition.
+            $mission  = $this->generator->createMissionFromLine($line + ['postId' => 0], $version, $actor, $rejected);
             if ($mission === null) {
                 $skipped++;
                 continue;
             }
+            unset($removedKeys[$mission->scheduleOccurrenceKey() ?? '']);
             $this->em->persist($mission);
             if ($mission->getInstrumentist() !== null && $this->generator->isExplicitAssignment($line)) {
                 $explicitMissions[] = $mission;
@@ -336,6 +445,7 @@ final class PlanningDraftService
             $created++;
         }
 
+        $version->setRemovedOccurrences(array_map('strval', array_keys($removedKeys)));
         $this->em->flush();
         $this->multiRoom->recordFromSave($version, $confirmedKeys, $explicitMissions, $actor);
 
@@ -704,63 +814,17 @@ final class PlanningDraftService
     }
 
     /**
-     * CAS C (D-116) — "Ajouter" used on a reopened DRAFT: a genuinely one-off addition,
-     * never tied to a SurgeonSchedulePost (that rule is explicit — never invent a Post for
-     * a punctual add). Mirrors MissionPostDeployService::createPostDeploy()'s field
-     * construction (same Mission, same shape of inputs) but deliberately never calls that
-     * service: the mission must stay DRAFT here, never ASSIGNED/OPEN, and this is pre-
-     * publication — no AuditEvent, no MissionLifecycleChangedMessage (same "draft
-     * mutations aren't audited business events" convention generate()/update() already
-     * follow for every other draft line).
-     */
-    private function createAdHocDraftMission(PlanningVersion $version, array $line, User $actor, array &$rejected): ?Mission
-    {
-        $site = $this->em->find(Hospital::class, $line['siteId'] ?? null);
-        if ($site === null) {
-            return null;
-        }
-        $surgeon = $this->em->find(User::class, $line['surgeonId'] ?? null);
-        if ($surgeon === null) {
-            return null;
-        }
-        $type = MissionType::tryFrom((string) ($line['missionType'] ?? ''));
-        if ($type === null) {
-            return null;
-        }
-
-        $instrumentist = ($line['instrumentistId'] ?? null) !== null
-            ? $this->em->find(User::class, $line['instrumentistId'])
-            : null;
-
-        // Same Brussels wall-clock construction as PlanningGeneratorServiceV2::generate()/
-        // createMissionFromLine() — see D-066.
-        $day = new \DateTimeImmutable($line['date'], new \DateTimeZone(BusinessDateTimeImmutableType::BUSINESS_TIMEZONE));
-        [$h1, $m1] = explode(':', $line['startTime']);
-        [$h2, $m2] = explode(':', $line['endTime']);
-
-        $mission = new Mission();
-        $mission->setStatus(MissionStatus::DRAFT);
-        $mission->setType($type);
-        $mission->setSurgeon($surgeon);
-        $mission->setSite($site);
-        $mission->setStartAt($day->setTime((int) $h1, (int) $m1));
-        $mission->setEndAt($day->setTime((int) $h2, (int) $m2));
-        $mission->setSchedulePrecision(SchedulePrecision::EXACT);
-        $mission->setCreatedBy($actor);
-        $mission->setPlanningVersion($version);
-        $mission->setInstrumentist($this->guardInstrumentist($mission, $instrumentist, $rejected));
-
-        return $mission;
-    }
-
-    /**
      * CAS C (D-116) — preview()'s line set is built by iterating SurgeonSchedulePost
      * occurrences (see PlanningGeneratorServiceV2::preview()); a one-off addition made
-     * via createAdHocDraftMission() has no Post to be re-derived from, so it would
+     * via createAdHocMission() has no Post to be re-derived from, so it would
      * silently vanish from every subsequent reopen() — appearing to have been lost —
      * without this step. Appends one line per DRAFT mission of this version that no
      * preview() line already claims (existingMissionId); never touches or duplicates a
      * Post-backed line.
+     *
+     * D-198 — a mission of a post whose occurrence no longer comes out as a line of its own (its
+     * usual surgeon is now absent, the occurrence was cancelled…) keeps its identity, and replaces
+     * the « does not take place » line of that same occurrence: one occurrence, one line.
      *
      * @param array<int, array<string, mixed>> &$lines
      */
@@ -774,12 +838,25 @@ final class PlanningDraftService
             }
 
             $instrumentist = $mission->getInstrumentist();
+            $occurrenceKey = $mission->scheduleOccurrenceKey();
+            if ($occurrenceKey !== null) {
+                $sameOccurrence = array_filter($lines, static fn (array $l) => ($l['lineKey'] ?? null) === $occurrenceKey);
+                if (array_filter($sameOccurrence, static fn (array $l) => $l['status'] !== 'SKIPPED') === []) {
+                    $lines = array_diff_key($lines, $sameOccurrence);
+                } else {
+                    $occurrenceKey = null; // already shown by its line
+                }
+            }
             $lines[] = [
+                'lineKey'                   => $occurrenceKey ?? $mission->getPlanningAdjustment()['key'] ?? 'm' . $mission->getId(),
+                'occurrenceDate'            => $occurrenceKey !== null ? $mission->getScheduleOccurrenceDate()?->format('Y-m-d') : null,
+                'manual'                    => $mission->isManualPlanningAddition(),
+                'existingMissionStatus'     => $mission->getStatus()->value,
                 'date'                      => $mission->getStartAt()->format('Y-m-d'),
                 // 0 = "no real Post", the same sentinel the editor's own negative-decrementing
                 // convention treats as "not a real post" (postId <= 0) — PreviewLineResponse's
                 // frozen shape (docs/planning-v2-architecture-freeze.md §B) requires a real int.
-                'postId'                    => 0,
+                'postId'                    => $occurrenceKey !== null ? (int) $mission->getSchedulePost()?->getId() : 0,
                 'surgeonId'                 => $mission->getSurgeon()?->getId(),
                 'surgeonName'               => $this->displayName($mission->getSurgeon()),
                 'missionType'               => $mission->getType()->value,
@@ -798,6 +875,7 @@ final class PlanningDraftService
                 'instrumentistPhotoPath'    => $instrumentist?->getProfilePicturePath(),
             ];
         }
+        $lines = array_values($lines);
     }
 
     private function displayName(?User $user): string
