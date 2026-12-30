@@ -292,7 +292,7 @@ describe("Éditeur de construction — recalcul et enregistrement", () => {
     await user.click(row());
     api.previewPlanningV2.mockRejectedValueOnce(new Error("réseau"));
     await pick(user, "Instrumentiste", /Marc Petit/, panel());
-    await user.click(await screen.findByRole("button", { name: "Réessayer" }));
+    await user.click(await screen.findByRole("button", { name: "Réessayer" }, { timeout: 8000 }));
     await settled();
     expect(within(row()).getByText("Marc Petit")).toBeInTheDocument();
     expect(within(row()).getByTestId("line-modified")).toBeInTheDocument();

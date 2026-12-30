@@ -1066,7 +1066,7 @@ export function GeneratePlanningTab() {
 
   return (
     <Box>
-      <Stack direction="row" alignItems="flex-start" justifyContent="space-between" spacing={2} sx={{ mb: isModification || isDraft ? 2.25 : 0 }}>
+      <Stack direction={{ xs: "column", md: "row" }} alignItems="flex-start" justifyContent="space-between" spacing={2} sx={{ mb: isModification || isDraft ? 2.25 : 0 }}>
         <Box>
           {isModification && (
             <Box sx={{
@@ -1911,7 +1911,7 @@ export function GeneratePlanningTab() {
                               data-testid={`line-${key}`} direction="row" alignItems="center" spacing={1.5}
                               onClick={lockedExisting ? undefined : () => { setSelectedLineKey(key); setIsCreatingMission(false); setAdding(null); }}
                               sx={{
-                                px: 2, py: 1.1, borderTop: `1px solid ${planningV2Colors.divider}`, cursor: "pointer",
+                                px: 2, py: 1.1, borderTop: `1px solid ${planningV2Colors.divider}`, cursor: "pointer", flexWrap: { xs: "wrap", md: "nowrap" }, rowGap: 0.75,
                                 bgcolor: isSelectedInInspector ? accent.bg : severityOf(line.status) === "crit" ? "#FBF2F1" : "transparent",
                                 borderLeft: isSelectedInInspector ? `3px solid ${accent.main}` : "3px solid transparent",
                                 ...(lockedExisting ? { cursor: "default" } : {}),
@@ -1967,7 +1967,7 @@ export function GeneratePlanningTab() {
                               <Stack
                                 direction="row" alignItems="center" spacing={0.9}
                                 // D-152 — a blocked line keeps its instrumentist's name visible (the post stays identifiable).
-                                sx={{ flex: line.blockedReason ? "1 1 auto" : 1, minWidth: 0, overflow: "hidden" }}
+                                sx={{ flex: { xs: "1 1 150px", md: line.blockedReason ? "1 1 auto" : 1 }, minWidth: 0, overflow: "hidden" }}
                               >
                                 {line.status === "SKIPPED" ? (
                                   // Chirurgien absent — there is no post to cover: never the old

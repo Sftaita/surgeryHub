@@ -1830,6 +1830,32 @@
       "nextAction": "Aucune : déployé le 2026-12-28 (v2026.12.28-prod).",
       "lastReviewed": "2026-12-28",
       "prodEvidence": "v2026.12.28-prod (962d4f54, OFFICIAL) : release active ; merge de #136, arbre identique à la tête testée 6902d1cf ; app:release:show OFFICIAL."
+    },
+    {
+      "id": "D-198",
+      "title": "Éditeur de construction du planning : modification complète et postes ponctuels — BL-141",
+      "description": "Avant publication, le manager modifie chirurgien, site, instrumentiste et horaires d’une seule date, retire ou rétablit une ligne et ajoute des postes ponctuels. Le serveur recompose et contrôle chaque ligne (PlanningConstructionService). Aucun poste récurrent ni aucune mission publiée n’est modifié ; aucune notification avant le déploiement.",
+      "kind": "feature",
+      "priority": "P1",
+      "userImpact": "Le manager ne pouvait changer que l’instrumentiste d’une ligne ; pour une exception d’un jour, il devait modifier le poste récurrent.",
+      "status": "pr-ouverte",
+      "statusSince": "2026-12-30",
+      "refs": {
+        "decision": "D-198",
+        "branches": [
+          "feat/planning-construction-editor"
+        ]
+      },
+      "pendingOps": [
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "utilisateur",
+          "description": "Validation fonctionnelle, puis accord explicite pour la fusion et la mise en production (migration Version20261230100000)."
+        }
+      ],
+      "nextAction": "Revue et validation fonctionnelle par l’utilisateur ; aucune fusion sans accord explicite.",
+      "lastReviewed": "2026-12-30"
     }
   ]
 }

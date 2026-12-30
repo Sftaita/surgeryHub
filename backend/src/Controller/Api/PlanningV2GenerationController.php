@@ -121,7 +121,8 @@ class PlanningV2GenerationController extends AbstractController
 
         $overrideLines = isset($data['lines']) && is_array($data['lines']) ? self::clientLines($data['lines']) : null;
         // D-198 — the editor sends its adjustments: the lines are recomputed here, never trusted.
-        if (isset($data['adjustments'])) {
+        // Without any (older client), still composed: a removed occurrence never comes back silently.
+        if (isset($data['adjustments']) || $overrideLines === null) {
             $composed = $this->compose($request, $month, $siteId, $siteGroupId);
             PlanningConstructionService::assertSavable($composed);
             $overrideLines = $composed['lines'];

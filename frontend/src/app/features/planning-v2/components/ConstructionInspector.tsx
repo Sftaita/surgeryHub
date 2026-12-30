@@ -283,7 +283,7 @@ function AdditionForm({ options, initialDate, dateRange, showNonAffiliated, onSh
         <Button
           fullWidth size="small" variant="contained" disableElevation disabled={!complete}
           onClick={() => complete && onAdd({ date, siteId: siteId!, surgeonId: surgeonId!, missionType, startTime, endTime, instrumentistId })}
-          sx={{ textTransform: "none", fontWeight: 600, bgcolor: planningV2Colors.brand, "&:hover": { bgcolor: planningV2Colors.brandHover } }}
+          sx={{ px: 1, whiteSpace: "nowrap", textTransform: "none", fontWeight: 600, bgcolor: planningV2Colors.brand, "&:hover": { bgcolor: planningV2Colors.brandHover } }}
         >
           Ajouter au planning
         </Button>

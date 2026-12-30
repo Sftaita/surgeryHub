@@ -2443,6 +2443,10 @@ dernière fois lors de la suppression V1 de D-079) : `PlanningVersion`, `Mission
 `PlanningTemplate`/`PlanningSlot`/PAIR/IMPAIR/TOUTES — ce qui a permis de supprimer le
 moteur V1 en D-079 sans toucher à aucun de ces éléments partagés.
 
+**Construction (D-198)** : les modifications du manager sont des ajustements par ligne, envoyés à ① et ② puis au
+brouillon. `PlanningConstructionService` est le seul point qui les applique et les contrôle ; l'éditeur affiche
+le résultat. Un ajustement ne touche jamais un `SurgeonSchedulePost` ni une mission publiée.
+
 **Réouverture/modification/suppression d'un brouillon persisté (CAS D, D-115)** : un
 brouillon (`PlanningVersion` `DRAFT` + `Mission[]` `DRAFT`) créé par ② est un objet
 persistant — jamais reconstruit silencieusement par un nouveau ①. `PlanningDraftService`

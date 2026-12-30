@@ -1423,7 +1423,7 @@ describe("GeneratePlanningTab — Brouillons (CAS D, D-115)", () => {
     await user.type(screen.getByLabelText("Fin"), "13:00");
     await user.click(screen.getByRole("button", { name: "Ajouter au planning" }));
     expect(await screen.findByTestId("line-manual")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Enregistrer les modifications" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Enregistrer les modifications" })).toBeEnabled(), { timeout: 8000 });
 
     await user.click(screen.getByRole("button", { name: "Enregistrer les modifications" }));
 

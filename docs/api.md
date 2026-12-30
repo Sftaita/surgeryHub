@@ -5502,6 +5502,55 @@ Un brouillon (`PlanningVersion` `DRAFT` + ses `Mission` `DRAFT`) est un objet pe
 D-115 dans `docs/decisions.md` pour la décision d'architecture complète (source de vérité,
 gestion des occurrences `SKIPPED`, unicité, divergence de modèle).
 
+##### Ajustements de construction (D-198)
+
+`preview`, `generate`, `drafts/{id}/evaluate` et `PATCH drafts/{id}` acceptent `adjustments` (2 000 au plus, un
+par ligne) et `multiRoomConfirmedKeys` (clés de lignes dont l'exception multi-salles D-156 est confirmée) :
+
+```json
+{
+  "adjustments": [
+    { "lineKey": "12_2026-09-07", "action": "MODIFY", "base": { "siteId": 1 }, "changes": { "siteId": 2 } },
+    { "lineKey": "add:k3f9", "action": "ADD", "values": { "date": "2026-09-08", "siteId": 1, "surgeonId": 3,
+      "missionType": "BLOCK", "startTime": "08:00", "endTime": "13:00", "instrumentistId": null } },
+    { "lineKey": "12_2026-09-14", "action": "REMOVE" },
+    { "lineKey": "12_2026-09-21", "action": "INCLUDE" }
+  ],
+  "multiRoomConfirmedKeys": []
+}
+```
+
+- Champs modifiables : `surgeonId`, `siteId`, `instrumentistId` (`null` = à pourvoir), `startTime`, `endTime`.
+- `base` : valeur affichée au manager quand il a modifié le champ. Différente de la valeur actuelle → `BASE_CHANGED`.
+- `missionType` : `BLOCK` ou `CONSULTATION`. Un corps mal formé donne `400`.
+
+Champs ajoutés à chaque ligne : `lineKey`, `manual`, `modified`, `removed` (avec `status: "SKIPPED"`), `initial`
+(valeurs d'origine) et `issues[]` : `{ code, severity, field, message, current?, relatedLineKey?, relatedMissionId? }`.
+
+| `severity` | Codes |
+|---|---|
+| `BLOCKING` | `BASE_CHANGED`, `DATE_OUT_OF_PERIOD`, `INVALID_HOURS`, `SITE_OUT_OF_SCOPE`, `SURGEON_INVALID`, `SURGEON_ABSENT`, `SURGEON_CONFLICT`, `DUPLICATE_CONSULTATION`, `INSTRUMENTIST_INVALID`, `INSTRUMENTIST_NOT_AFFILIATED`, `INSTRUMENTIST_ABSENT`, `SURGEON_INCOMPATIBILITY`, `INSTRUMENTIST_CONFLICT`, `INSTRUMENTIST_REFUSED`, `ROOM_ALREADY_RELEASED` |
+| `WARNING` | `SURGEON_NOT_AFFILIATED`, `HOURS_OUTSIDE_SITE_PERIODS`, `DOUBLE_ROOM` |
+| `INFO` | `FREE_ROOM_SAME_DAY` |
+
+La réponse porte aussi `unresolvedAdjustments[]` (`LINE_NOT_FOUND`, `LINE_LOCKED`, `LINE_NOT_IN_PLANNING`) :
+ajustements qui n'ont pas pu être appliqués.
+
+**Réponse — 409 `PLANNING_ADJUSTMENTS_INVALID`** (`generate`, `PATCH`) : rien n'est enregistré.
+
+```json
+{ "error": { "code": "PLANNING_ADJUSTMENTS_INVALID", "message": "...",
+  "lines": [{ "lineKey": "12_2026-09-07", "date": "2026-09-07", "issues": [] }], "unresolvedAdjustments": [] } }
+```
+
+**Réponse — 409 `{ "code": "PREVIEW_EXPIRED" }`** (`generate`) : les données ont changé depuis l'aperçu ; relancer
+`preview` avec les mêmes ajustements.
+
+##### `POST /api/planning/v2/drafts/{id}/evaluate` (D-198)
+
+**AuthZ :** `PLANNING_MANAGE` (Voter). Body : `adjustments`, `multiRoomConfirmedKeys`. Même réponse que
+`GET /api/planning/v2/drafts/{id}`, ajustements appliqués. **Aucune écriture.**
+
 ##### `GET /api/planning/v2/drafts/{id}`
 
 Réouvre un brouillon : recharge ses `Mission` `DRAFT` réelles, réaffectations comprises, en
@@ -5548,6 +5597,8 @@ déployée/archivée).
 Enregistre des modifications de lignes directement sur les `Mission` réelles de ce brouillon
 — jamais un nouveau `generate()`/`PlanningVersion`. Même corps que `lines` en 26.5
 (`overrideLines`).
+
+Depuis D-198, l'éditeur envoie `adjustments` (voir « Ajustements de construction ») ; `lines` reste accepté.
 
 **Réponse — 200 :**
 

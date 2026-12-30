@@ -397,6 +397,10 @@ final class PlanningConstructionEditorTest extends WebTestCase
         $second = $this->generate([]);
         self::assertCount(0, $this->missions($second));
         self::assertCount(3, $this->allMissions());
+        // Same result for a body without adjustments (older client).
+        $this->request('DELETE', "/api/planning/versions/$second", status: 204);
+        $third = $this->request('POST', '/api/planning/v2/generate', $this->scope())['versionId'];
+        self::assertCount(0, $this->missions($third));
         self::assertSame($before, $this->postSnapshot($post));
     }
 
