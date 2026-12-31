@@ -1141,7 +1141,7 @@ export function GeneratePlanningTab({ onUnsavedChange }: { onUnsavedChange?: (co
           )}
         </Box>
         {isModification && (
-          <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+          <Stack direction="row" useFlexGap spacing={1} sx={{ flexShrink: 0, flexWrap: "wrap", maxWidth: "100%", "& .MuiButton-root": { whiteSpace: "nowrap" } }}>
             <Button
               startIcon={<DeleteOutlineOutlinedIcon sx={{ fontSize: 16 }} />}
               onClick={() => setDeleteMonthConfirmOpen(true)}
@@ -1159,7 +1159,7 @@ export function GeneratePlanningTab({ onUnsavedChange }: { onUnsavedChange?: (co
           </Stack>
         )}
         {isDraft && (
-          <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+          <Stack direction="row" useFlexGap spacing={1} sx={{ flexShrink: 0, flexWrap: "wrap", maxWidth: "100%", "& .MuiButton-root": { whiteSpace: "nowrap" } }}>
             <Button
               startIcon={<DeleteOutlineOutlinedIcon sx={{ fontSize: 16 }} />}
               disabled={constructionBusy}
@@ -2286,7 +2286,7 @@ export function GeneratePlanningTab({ onUnsavedChange }: { onUnsavedChange?: (co
 function Stepper({ stepIndex }: { stepIndex: number }) {
   const steps = ["Prévisualiser", "Générer les missions", "Déployer"];
   return (
-    <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 3 }}>
+    <Stack direction="row" alignItems="center" useFlexGap spacing={1} sx={{ mb: 3, flexWrap: "wrap" }}>
       {steps.map((label, i) => {
         const state = i < stepIndex ? "done" : i === stepIndex ? "active" : "todo";
         return (
@@ -2294,7 +2294,7 @@ function Stepper({ stepIndex }: { stepIndex: number }) {
             <Stack
               direction="row" alignItems="center" spacing={1}
               sx={{
-                px: 1.5, py: 0.75, borderRadius: planningV2Radii.pill, fontSize: 12.5, fontWeight: 700,
+                px: 1.5, py: 0.75, borderRadius: planningV2Radii.pill, fontSize: 12.5, fontWeight: 700, whiteSpace: "nowrap",
                 color: state === "todo" ? planningV2Colors.textSecondary : "#fff",
                 bgcolor: state === "todo" ? "#F1F4F7" : planningV2Colors.brand,
               }}
@@ -2311,7 +2311,7 @@ function Stepper({ stepIndex }: { stepIndex: number }) {
               </Typography>
             </Stack>
             {i < steps.length - 1 && (
-              <Box sx={{ flex: 1, height: 2, maxWidth: 40, borderRadius: "999px", bgcolor: i < stepIndex ? planningV2Colors.brand : "#E7EBEF" }} />
+              <Box sx={{ display: { xs: "none", sm: "block" }, flex: 1, height: 2, maxWidth: 40, borderRadius: "999px", bgcolor: i < stepIndex ? planningV2Colors.brand : "#E7EBEF" }} />
             )}
           </React.Fragment>
         );

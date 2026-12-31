@@ -45,6 +45,7 @@ import {
   MissionListRow,
   AvailableRoomsListSection,
   EmptyStateRow,
+  onHeaderSurface,
 } from "../../features/mobile-planning/planningPrimitives";
 
 // Planning chirurgien (Lot 2, socle mobile D-095) — réutilise intégralement le moteur
@@ -329,7 +330,7 @@ export default function SurgeonPlanningPage() {
     <Box onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd} sx={{ display: "flex", flexDirection: "column", gap: "20px" }}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1.5} flexWrap="wrap" useFlexGap>
         <SegmentedControl view={view} onChange={(v) => updateSearchParams({ view: v })} />
-        <Stack direction="row" alignItems="center" spacing={0.25}>
+        <Stack direction="row" alignItems="center" spacing={0.25} sx={onHeaderSurface}>
           <IconButton size="small" onClick={() => handlePeriodShift(-1)}>
             <ChevronLeftIcon fontSize="small" />
           </IconButton>

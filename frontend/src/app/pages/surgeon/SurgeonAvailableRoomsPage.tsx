@@ -27,6 +27,7 @@ import {
   formatDateToYmd,
   startOfWeek,
   addDays,
+  onHeaderSurface,
 } from "../../features/mobile-planning/planningPrimitives";
 
 type QuickRange = "today" | "week" | "30d" | "upcoming";
@@ -156,7 +157,7 @@ export default function SurgeonAvailableRoomsPage() {
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-      <Stack direction="row" alignItems="center" spacing={1}>
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ ...onHeaderSurface, pr: 2 }}>
         <IconButton size="small" onClick={() => navigate("/app/s/planning")} aria-label="Retour au planning">
           <ArrowBackIcon fontSize="small" />
         </IconButton>

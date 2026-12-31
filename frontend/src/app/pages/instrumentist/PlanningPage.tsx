@@ -44,6 +44,7 @@ import {
   MonthGrid,
   MissionListRow,
   EmptyStateRow,
+  onHeaderSurface,
 } from "../../features/mobile-planning/planningPrimitives";
 
 // Planning instrumentiste — la grille/calendrier générique (dates, SegmentedControl,
@@ -278,7 +279,7 @@ export default function PlanningPage() {
     <Box onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd} sx={{ display: "flex", flexDirection: "column", gap: "20px" }}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1.5} flexWrap="wrap" useFlexGap>
         <SegmentedControl view={view} onChange={(v) => updateSearchParams({ view: v })} />
-        <Stack direction="row" alignItems="center" spacing={0.25}>
+        <Stack direction="row" alignItems="center" spacing={0.25} sx={onHeaderSurface}>
           <IconButton size="small" onClick={() => handlePeriodShift(-1)}>
             <ChevronLeftIcon fontSize="small" />
           </IconButton>
