@@ -352,9 +352,12 @@ class PlanningConflictDetectionService
      * every DRAFT mission of a freshly-generated PlanningVersion using ONE preloaded
      * cross-site pool instead of per-mission real-time queries.
      *
+     * D-198 — $notify false during the construction of a planning: the alerts are recorded and
+     * shown in the interface, no manager is notified.
+     *
      * @return array{created: PlanningAlert[], resolved: PlanningAlert[]}
      */
-    public function syncAlertsForVersion(PlanningVersion $version): array
+    public function syncAlertsForVersion(PlanningVersion $version, bool $notify = true): array
     {
         /** @var Mission[] $missions */
         $missions = $this->em->createQueryBuilder()
@@ -383,7 +386,7 @@ class PlanningConflictDetectionService
                 $multiRoom = $type === PlanningAlertType::INSTRUMENTIST_CONFLICT ? $mission : null;
                 foreach ($this->findConflictsInPool($person->getId(), $mission->getStartAt(), $mission->getEndAt(), $pool, $mission->getId(), $doubleRoomSite, $multiRoom) as $conflict) {
                     if ($this->conflictWaiver->findActiveWaiver($mission, $conflict) === null) {
-                        $this->raiseOrRefresh($mission, $person, $type, $conflict, $created);
+                        $this->raiseOrRefresh($mission, $person, $type, $conflict, $created, $notify);
                     }
                 }
             }
@@ -450,7 +453,7 @@ class PlanningConflictDetectionService
      *    since → nothing is raised again (an ignored alert is never reopened arbitrarily).
      *  - Otherwise → a new alert, and its notification.
      */
-    private function raiseOrRefresh(Mission $mission, User $person, PlanningAlertType $type, Mission $conflict, array &$created): void
+    private function raiseOrRefresh(Mission $mission, User $person, PlanningAlertType $type, Mission $conflict, array &$created, bool $notify = true): void
     {
         $anchor = $mission->getId() < $conflict->getId() ? $mission : $conflict;
         $other  = $anchor === $mission ? $conflict : $mission;
@@ -493,7 +496,9 @@ class PlanningConflictDetectionService
 
         if ($alert !== null) {
             $created[] = $alert;
-            $this->dispatchNotification($alert, $anchor, $other, $type);
+            if ($notify) {
+                $this->dispatchNotification($alert, $anchor, $other, $type);
+            }
         }
     }
 

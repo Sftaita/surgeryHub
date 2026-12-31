@@ -12,6 +12,7 @@ import type {
   PlanningAlertV2,
   PlanningAlertListResponse,
   PreviewLineV2,
+  PlanningAdjustmentsInput,
   PreviewResponseV2,
   GeneratedPlanningV2,
   DeployResponseV2,
@@ -292,14 +293,15 @@ export interface GenerationTargetInput {
   month: number;
 }
 
-export async function previewPlanningV2(data: GenerationTargetInput): Promise<PreviewResponseV2> {
-  const res = await apiClient.post("/api/planning/v2/preview", data);
+/** D-198 — with adjustments: the planning as the manager is composing it (nothing is written). */
+export async function previewPlanningV2(data: GenerationTargetInput & PlanningAdjustmentsInput): Promise<PreviewResponseV2> {
+  const res = await apiClient.post("/api/planning/v2/preview", data, { timeout: 30_000 });
   return res.data;
 }
 
-export interface GeneratePlanningV2Input extends GenerationTargetInput {
+/** D-198 — the server recomposes the lines from the adjustments, it never trusts lines sent back. */
+export interface GeneratePlanningV2Input extends GenerationTargetInput, PlanningAdjustmentsInput {
   previewVersion?: string;
-  lines?: PreviewLineV2[];
 }
 
 export async function generatePlanningV2(data: GeneratePlanningV2Input): Promise<GeneratedPlanningV2> {
@@ -333,12 +335,18 @@ export async function reopenDraft(versionId: number): Promise<DraftReopenRespons
   return res.data;
 }
 
+/** D-198 — the draft as it would be with these unsaved adjustments (nothing is written). */
+export async function evaluateDraft(versionId: number, input: PlanningAdjustmentsInput): Promise<DraftReopenResponseV2> {
+  const res = await apiClient.post(`/api/planning/v2/drafts/${versionId}/evaluate`, input, { timeout: 30_000 });
+  return res.data;
+}
+
 /**
- * Saves further editor changes directly onto this draft's own Missions — never a new
- * generate()/PlanningVersion. Same `lines` shape the editor already sends to generate().
+ * Saves the editor's adjustments directly onto this draft's own Missions — never a new
+ * generate()/PlanningVersion. All or nothing (409 PLANNING_ADJUSTMENTS_INVALID).
  */
-export async function updateDraft(versionId: number, lines: PreviewLineV2[]): Promise<DraftUpdateResultV2> {
-  const res = await apiClient.patch(`/api/planning/v2/drafts/${versionId}`, { lines }, { timeout: 30_000 });
+export async function updateDraft(versionId: number, input: PlanningAdjustmentsInput): Promise<DraftUpdateResultV2> {
+  const res = await apiClient.patch(`/api/planning/v2/drafts/${versionId}`, input, { timeout: 30_000 });
   return res.data;
 }
 

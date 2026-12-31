@@ -2437,6 +2437,20 @@ calls `reopenDraft()`, "Enregistrer les modifications" calls `updateDraft()`, "S
 (header or list) opens a confirmation before `deletePlanningVersionDraft()`. 36/36
 `GeneratePlanningTab.test.tsx` (5 new CAS D scenarios), full frontend suite 1270/1270.
 
+## D-198 — Construction editor: full edits and one-off posts (BL-141) — branch `feat/planning-construction-editor`, not merged
+
+**Scope delivered:** edit surgeon, site, instrumentist, period and hours on any draft line; remove, put back,
+restore; add one-off posts (global and per-day buttons). Recurring posts are never touched.
+
+- Backend: `PlanningConstructionService` (single place that composes and validates),
+  `POST /api/planning/v2/drafts/{id}/evaluate`, `adjustments` on preview/generate/draft PATCH, migration
+  `Version20261230100000`.
+- Frontend: `usePlanningConstruction` (state and server evaluation), `constructionAdjustments` (pure functions),
+  `ConstructionInspector`. `Inspector` now serves Mode Modification only.
+- Tests: `PlanningConstructionEditorTest` (40), `PlanningConstructionEditor.test.tsx` (12), `usePlanningConstruction.test.ts` (9),
+  `constructionAdjustments.test.ts` (8).
+- Decisions, checks, known limits and rollback: ADR D-198 (`docs/decisions.md`). Contract: `docs/api.md`.
+
 ---
 
 *This document is the definitive implementation reference for Planning V2. All future batches must check the relevant sections of this roadmap before starting implementation and must mark their Definition of Done criteria as complete before merging.*

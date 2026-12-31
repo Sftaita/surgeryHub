@@ -45,7 +45,6 @@ interface InspectorProps {
   /** null = nothing selected — shows the empty state. */
   line: PreviewLineV2 | null;
   isDirty: boolean;
-  isModification: boolean;
   instrumentistOptions: SearchableOption[];
   freedInstrumentists: FreedInstrumentist[];
   absencesLoading: boolean;
@@ -65,12 +64,7 @@ interface InspectorProps {
   nonAffiliatedCount?: number;
   /** D-165 — the line as saved/published, when it has local unsaved edits. */
   previousLine?: PreviewLineV2 | null;
-  // ── Create-new-mission mode (Modification, or a reopened DRAFT — CAS C) ──
-  /** Whether "Ajouter" itself should be offered — Modification (ACTIVE) or a reopened
-   *  DRAFT, never plain Génération/Preview. Deliberately separate from `isModification`,
-   *  which stays strictly "this line belongs to an ACTIVE version" for every other
-   *  Modification-only affordance below (schedule fields, "Remettre au pool", etc.). */
-  canAddMission: boolean;
+  // ── Create-new-mission mode ──
   isCreating: boolean;
   surgeonOptions: SearchableOption[];
   siteOptions: SearchableOption[];
@@ -82,11 +76,11 @@ interface InspectorProps {
 const MISSION_TYPE_LABEL: Record<string, string> = { BLOCK: "Bloc opératoire", CONSULTATION: "Consultation" };
 
 export function Inspector({
-  line, isDirty, isModification, instrumentistOptions, freedInstrumentists, absencesLoading, accent,
+  line, isDirty, instrumentistOptions, freedInstrumentists, absencesLoading, accent,
   onInstrumentistChange, onScheduleChange, onCancelMission, onReleaseMission, onReset,
   editability = { schedule: true, instrumentist: true, cancel: true }, conflictMessage = null, previousLine = null,
   showNonAffiliated = false, onShowNonAffiliatedChange, nonAffiliatedCount = 0,
-  canAddMission, isCreating, surgeonOptions, siteOptions, onStartCreate, onSubmitCreate, onCancelCreate,
+  isCreating, surgeonOptions, siteOptions, onStartCreate, onSubmitCreate, onCancelCreate,
 }: InspectorProps) {
   const [draft, setDraft] = React.useState<NewMissionDraft>({
     date: "", startTime: "08:00", endTime: "13:00", missionType: "BLOCK",
@@ -107,7 +101,7 @@ export function Inspector({
   const createSlot: RosterSlot | null = isCreating && draft.siteId !== null && draft.date !== ""
     ? { siteId: draft.siteId, date: draft.date, startTime: draft.startTime, endTime: draft.endTime, surgeonId: draft.surgeonId }
     : null;
-  const createRosterQuery = useRosterEligibility(createSlot, isModification ? "PLANNING_MODIFICATION" : "STRICT_ASSIGNMENT");
+  const createRosterQuery = useRosterEligibility(createSlot, "PLANNING_MODIFICATION");
   // D-196 — same sections as every manager picker (server pickerGroup).
   const createPicker = React.useMemo(() => {
     if (!createSlot || !createRosterQuery.data) return null;
@@ -140,7 +134,7 @@ export function Inspector({
         <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: planningV2Colors.textTitle }}>
           {isCreating ? "Nouvelle mission" : "Détail"}
         </Typography>
-        {canAddMission && !isCreating && (
+        {!isCreating && (
           <Button
             size="small" startIcon={<AddCircleOutlineOutlinedIcon sx={{ fontSize: 15 }} />}
             onClick={onStartCreate}
@@ -225,8 +219,7 @@ export function Inspector({
               <Typography sx={{ fontSize: 13 }}>{line.siteName ?? "—"} · {MISSION_TYPE_LABEL[line.missionType] ?? line.missionType}</Typography>
             </Box>
 
-            {isModification ? (
-              <Stack direction="row" spacing={1.25}>
+            <Stack direction="row" spacing={1.25}>
                 <TextField
                   label="Début" type="time" size="small" fullWidth InputLabelProps={{ shrink: true }}
                   disabled={!editability.schedule}
@@ -238,12 +231,6 @@ export function Inspector({
                   value={line.endTime} onChange={(e) => onScheduleChange({ endTime: e.target.value })}
                 />
               </Stack>
-            ) : (
-              <Box>
-                <Typography sx={{ fontSize: 11, color: planningV2Colors.textSecondary }}>Horaire</Typography>
-                <Typography sx={{ fontSize: 13, fontVariantNumeric: "tabular-nums" }}>{line.startTime} – {line.endTime}</Typography>
-              </Box>
-            )}
 
             {line.status === "SKIPPED" ? (
               // Chirurgien absent — no post to cover: a neutral, explicit state, never a
@@ -265,7 +252,7 @@ export function Inspector({
                   placeholder="Rechercher un instrumentiste…"
                   footer={editability.instrumentist ? nonAffiliatedToggle(nonAffiliatedCount) : null}
                 />
-                {isModification && line.existingMissionId !== null && !editability.instrumentist && (
+                {line.existingMissionId !== null && !editability.instrumentist && (
                   <Typography data-testid="inspector-locked" sx={{ fontSize: 11.5, color: planningV2Colors.textSecondary, mt: 0.5 }}>
                     {editability.schedule
                       ? "Mission commencée : l'instrumentiste ne peut plus être changé·e ni la mission annulée depuis le planning ; seuls les horaires prévus du jour peuvent être corrigés."
@@ -279,20 +266,13 @@ export function Inspector({
                 )}
                 {previousLine && (previousLine.instrumentistId !== line.instrumentistId || previousLine.startTime !== line.startTime || previousLine.endTime !== line.endTime) && (
                   <Typography data-testid="inspector-previous" sx={{ fontSize: 11.5, color: planningV2Colors.textSecondary, mt: 0.75 }}>
-                    {isModification ? "Actuellement publié" : "Avant modification"} : {previousLine.startTime}–{previousLine.endTime} · {previousLine.instrumentistName ?? "sans instrumentiste"}
+                    Actuellement publié : {previousLine.startTime}–{previousLine.endTime} · {previousLine.instrumentistName ?? "sans instrumentiste"}
                   </Typography>
                 )}
                 {absencesLoading && (
                   <Typography sx={{ fontSize: 11, color: planningV2Colors.textSecondary, mt: 0.5 }}>
                     Vérification des disponibilités…
                   </Typography>
-                )}
-                {line.blockedReason && (
-                  <Alert severity="error" sx={{ mt: 1, py: 0, fontSize: 12 }} data-testid="inspector-blocked">
-                    Bloqué — instrumentiste incompatible : {line.instrumentistName} ne sera pas affecté·e à
-                    cette mission. Choisissez un autre instrumentiste, ou corrigez le poste récurrent dans
-                    l'onglet Postes.
-                  </Alert>
                 )}
               </Box>
             )}
@@ -322,7 +302,7 @@ export function Inspector({
             )}
 
             <Stack spacing={0.75} sx={{ pt: 1, borderTop: `1px dashed ${planningV2Colors.divider}` }}>
-              {isModification && line.status !== "SKIPPED" && line.instrumentistId !== null && editability.instrumentist && (
+              {line.status !== "SKIPPED" && line.instrumentistId !== null && editability.instrumentist && (
                 <Button
                   size="small" color="inherit" startIcon={<UnpublishedOutlinedIcon sx={{ fontSize: 15 }} />}
                   onClick={onReleaseMission}
@@ -337,9 +317,7 @@ export function Inspector({
                 onClick={onCancelMission}
                 sx={{ justifyContent: "flex-start", textTransform: "none", fontSize: 12.5 }}
               >
-                {isModification
-                  ? (line.existingMissionId === null ? "Supprimer" : "Annuler la mission")
-                  : "Ignorer cette ligne"}
+                {line.existingMissionId === null ? "Supprimer" : "Annuler la mission"}
               </Button>
               <Button
                 size="small" color="inherit" disabled={!isDirty} startIcon={<CloseOutlinedIcon sx={{ fontSize: 15 }} />}

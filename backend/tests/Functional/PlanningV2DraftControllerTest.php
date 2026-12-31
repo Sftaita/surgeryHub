@@ -528,9 +528,13 @@ final class PlanningV2DraftControllerTest extends WebTestCase
 
         $reopen = $this->json($this->getJson($client, $token, "/api/planning/v2/drafts/{$versionId}"));
 
-        $lineA = current(array_filter($reopen['lines'], static fn (array $l) => $l['surgeonId'] === $surgeonA->getId()));
-        self::assertNotFalse($lineA);
-        self::assertSame('SKIPPED', $lineA['status'], 'surgeonA\'s occurrence must be re-derived as SKIPPED now that they are absent');
+        // D-198 — one line for that occurrence (formerly a SKIPPED line plus its mission as an
+        // unrelated COVERED/UNCOVERED one): the mission, with the absence said explicitly.
+        $linesA = array_values(array_filter($reopen['lines'], static fn (array $l) => $l['surgeonId'] === $surgeonA->getId()));
+        self::assertCount(1, $linesA);
+        self::assertSame('CONFLICT', $linesA[0]['status']);
+        self::assertContains('SURGEON_ABSENT', array_column($linesA[0]['issues'], 'code'));
+        self::assertNotNull($linesA[0]['existingMissionId']);
 
         $lineB = current(array_filter($reopen['lines'], static fn (array $l) => $l['surgeonId'] === $surgeonB->getId()));
         self::assertNotFalse($lineB);

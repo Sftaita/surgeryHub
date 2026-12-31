@@ -1,13 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
   monthIdToYearMonth, yearMonthToMonthId, buildMonthChipIds,
-  mergePreviewResponses, aggregateGenerated, aggregateDeploy,
+  aggregateGenerated, aggregateDeploy,
   severityOf, filterLines, countBySeverity,
   groupLinesByDayAndSurgeon, formatDayHeader,
   lineKeyV2, getFreedInstrumentists, buildRosterProposals,
   missionToPreviewLine,
 } from "./generatePreviewGrouping";
-import type { PreviewLineV2, PreviewResponseV2, GeneratedPlanningV2 } from "./planningV2.types";
+import type { PreviewLineV2, GeneratedPlanningV2 } from "./planningV2.types";
 import type { Mission } from "../../missions/api/missions.types";
 
 function line(overrides: Partial<PreviewLineV2>): PreviewLineV2 {
@@ -40,37 +40,6 @@ describe("month id encoding", () => {
     expect(ids.map(monthIdToYearMonth)).toEqual([
       { year: 2026, month: 11 }, { year: 2026, month: 12 }, { year: 2027, month: 1 },
     ]);
-  });
-});
-
-describe("mergePreviewResponses()", () => {
-  it("flattens lines across months, sorted by date, and sums summaries", () => {
-    const june: PreviewResponseV2 = {
-      lines: [line({ date: "2026-06-15" }), line({ date: "2026-06-01" })],
-      summary: { total: 2, covered: 2, uncovered: 0, skipped: 0, conflict: 0, modified: 0 },
-      previewVersion: "v-june",
-      generatedAt: "2026-06-01T00:00:00Z",
-    };
-    const july: PreviewResponseV2 = {
-      lines: [line({ date: "2026-07-01", status: "CONFLICT" })],
-      summary: { total: 1, covered: 0, uncovered: 0, skipped: 0, conflict: 1, modified: 0 },
-      previewVersion: "v-july",
-      generatedAt: "2026-07-01T00:00:00Z",
-    };
-
-    const merged = mergePreviewResponses([june, july]);
-
-    expect(merged.lines.map((l) => l.date)).toEqual(["2026-06-01", "2026-06-15", "2026-07-01"]);
-    expect(merged.summary).toEqual({ total: 3, covered: 2, uncovered: 0, skipped: 0, conflict: 1, modified: 0 });
-    expect(merged.previewVersion).toBe("v-june");
-    expect(merged.generatedAt).toBe("2026-06-01T00:00:00Z");
-  });
-
-  it("returns an empty merge for no responses", () => {
-    expect(mergePreviewResponses([])).toEqual({
-      lines: [], summary: { total: 0, covered: 0, uncovered: 0, skipped: 0, conflict: 0, modified: 0 },
-      previewVersion: "", generatedAt: "",
-    });
   });
 });
 

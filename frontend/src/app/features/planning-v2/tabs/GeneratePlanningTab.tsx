@@ -11,6 +11,7 @@ import SyncOutlinedIcon from "@mui/icons-material/SyncOutlined";
 import EventBusyOutlinedIcon from "@mui/icons-material/EventBusyOutlined";
 import CalendarTodayOutlinedIcon from "@mui/icons-material/CalendarTodayOutlined";
 import ChevronRightOutlinedIcon from "@mui/icons-material/ChevronRightOutlined";
+import AddIcon from "@mui/icons-material/Add";
 import CheckIcon from "@mui/icons-material/Check";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import ArrowBackOutlinedIcon from "@mui/icons-material/ArrowBackOutlined";
@@ -22,16 +23,21 @@ import { fetchSites } from "../../sites/api/sites.api";
 import { getSurgeons } from "../../manager-surgeons/api/surgeons.api";
 import { fetchAllMissions } from "../../missions/api/missions.api";
 import {
-  getSiteGroups, getSurgeonPosts, previewPlanningV2, generatePlanningV2, deployPlanningV2,
+  getSiteGroups, getSurgeonPosts, deployPlanningV2,
   applyModifications, cancelAllMissions, resendPlanning, verifyConflicts, extractErrorV2, type ApplyModificationsResult,
-  reopenDraft, updateDraft, deletePlanningVersionDraft, confirmDraftScope,
+  reopenDraft, deletePlanningVersionDraft, confirmDraftScope,
 } from "../api/planningV2.api";
 import { listPlanningVersions } from "../../planning-manager/api/planning.api";
-import type { PreviewLineStatus, PreviewLineV2, PreviewResponseV2, VerifyConflictsResponse } from "../api/planningV2.types";
+import type { DraftReopenResponseV2, PlanningLineValues, PreviewLineStatus, PreviewLineV2, RejectedAssignmentV2, VerifyConflictsResponse } from "../api/planningV2.types";
+import { usePlanningConstruction } from "../api/usePlanningConstruction";
+import {
+  confirmChange, discardAdjustment, dropChange, editLine, putBackLine, removeLine, restoreLine,
+  type AdditionValues, type LineNames,
+} from "../api/constructionAdjustments";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import FolderOpenOutlinedIcon from "@mui/icons-material/FolderOpenOutlined";
 import {
-  buildMonthChipIds, monthIdToYearMonth, yearMonthToMonthId, mergePreviewResponses,
+  buildMonthChipIds, monthIdToYearMonth, yearMonthToMonthId,
   aggregateGenerated, aggregateDeploy, type AggregatedGenerated, type AggregatedDeploy,
   severityOf, filterLines, countBySeverity, type SeverityFilter,
   groupLinesByDayAndSurgeon, formatDayHeader,
@@ -44,6 +50,7 @@ import { SearchableSelect, type SearchableOption } from "../components/Searchabl
 import { candidatePickerOptions } from "../components/candidatePickerOptions";
 import { NonAffiliatedToggle } from "../components/NonAffiliatedToggle";
 import { Inspector, type LineEditability, type NewMissionDraft } from "../components/Inspector";
+import { ConstructionInspector } from "../components/ConstructionInspector";
 import { PersonAvatar, EmptyAvatar } from "../../../ui/avatar/PersonAvatar";
 import { resolveApiAssetUrl } from "../../../api/apiAssetUrl";
 import { planningV2Colors, planningV2Radii, planningV2Shadows } from "../theme/tokens";
@@ -82,6 +89,10 @@ const MISSION_STATUS_LABELS: Record<string, string> = {
 
 // D-152 — a CONFLICT line whose instrumentist is incompatible with the surgeon.
 const BLOCKED_TOKENS = { ...STATUS_TOKENS.CONFLICT, label: "Bloqué — instrumentiste incompatible" };
+// D-198 — taken out of the planning being built, by the manager.
+const REMOVED_TOKENS = { ...STATUS_TOKENS.SKIPPED, label: "Retiré", fg: planningV2Colors.textSecondary, bg: "#F1F4F7", dot: "#98A2AE" };
+// D-198 — just edited: the server has not said yet whether it is possible.
+const CHECKING_TOKENS = { ...REMOVED_TOKENS, label: "Vérification…" };
 
 const FILTER_CHIPS: Array<{ key: SeverityFilter; label: string; dot: string }> = [
   { key: "all", label: "Tout", dot: "#98A2AE" },
@@ -95,6 +106,15 @@ const MONTH_LABELS = [
   "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
   "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre",
 ];
+
+/** First and last day of consecutive or separate months (min and max of the date field). */
+function monthRange(monthIds: number[]): { min: string; max: string } {
+  if (monthIds.length === 0) return { min: "", max: "" };
+  const first = monthIdToYearMonth(Math.min(...monthIds));
+  const last = monthIdToYearMonth(Math.max(...monthIds));
+  const prefix = ({ year, month }: { year: number; month: number }) => `${year}-${String(month).padStart(2, "0")}`;
+  return { min: `${prefix(first)}-01`, max: `${prefix(last)}-${String(new Date(last.year, last.month, 0).getDate()).padStart(2, "0")}` };
+}
 
 function defaultYearMonth(): { year: number; month: number } {
   const now = new Date();
@@ -113,12 +133,6 @@ export function GeneratePlanningTab() {
   const [selectedMonthIds, setSelectedMonthIds] = React.useState<number[]>([monthChipIds[0]]);
   const [targetId, setTargetId] = React.useState<number | null>(null);
 
-  const [preview, setPreview] = React.useState<PreviewResponseV2 | null>(null);
-  // Per-month raw responses, aligned with selectedMonthIds at the time of preview — each
-  // generate() call is scoped to one month and needs its own previewVersion token; the merged
-  // `preview` above only keeps the first month's token (see mergePreviewResponses), so it can't
-  // be reused for later months.
-  const [previewResponses, setPreviewResponses] = React.useState<PreviewResponseV2[]>([]);
   const [generated, setGenerated] = React.useState<AggregatedGenerated | null>(null);
   const [deployed, setDeployed] = React.useState<AggregatedDeploy | null>(null);
   const [sendPdf, setSendPdf] = React.useState(true);
@@ -164,7 +178,6 @@ export function GeneratePlanningTab() {
   // flow (preview/generated/deployed), its lines come from reopenDraft() (real Missions,
   // overlaid with a fresh SKIPPED/UNCOVERED computation), and further edits are saved onto
   // the SAME version via updateDraft() — never generate() again (409 guard would refuse it).
-  const [draftVersionId, setDraftVersionId] = React.useState<number | null>(null);
   const [draftDivergent, setDraftDivergent] = React.useState(false);
   const [deleteDraftTarget, setDeleteDraftTarget] = React.useState<{ id: number; label: string } | null>(null);
   // D-115bis follow-up — a legacy group-scoped draft whose scope was only ever
@@ -175,17 +188,16 @@ export function GeneratePlanningTab() {
   const [draftScopeSource, setDraftScopeSource] = React.useState<"SNAPSHOT" | "RECONSTRUCTED" | "CONFIRMED" | null>(null);
   const [draftScopeSiteIds, setDraftScopeSiteIds] = React.useState<number[] | null>(null);
   const [confirmScopeSelection, setConfirmScopeSelection] = React.useState<Set<number> | null>(null);
-  const draftScopeNeedsConfirmation = draftVersionId !== null && draftScopeSource === "RECONSTRUCTED";
-
   const mode: PlanningEditorMode = modificationVersionId !== null ? "modification" : "generation";
   const isModification = mode === "modification";
-  // CAS D (D-115) — a reopened draft stays in the "generation" flow (preview/generated/
-  // deployed), this only flags it for the header badge/actions and the save-vs-generate
-  // button swap below.
-  const isDraft = draftVersionId !== null;
   const accent = isModification ? MODIFICATION_ACCENT : GENERATION_ACCENT;
 
-  // ── Preview Editor: local instrumentist reassignment before generate/redeploy ────────────
+  // D-198 — « + Ajouter un poste »: the date is prefilled when opened from a day.
+  const [adding, setAdding] = React.useState<{ date: string } | null>(null);
+  // D-198 — leaving with unsaved changes is confirmed: `proceed` runs once accepted.
+  const [discardPrompt, setDiscardPrompt] = React.useState<{ count: number; proceed: () => void } | null>(null);
+
+  // ── Mode Modification: local edits before redeploy ───────────────────────────────────────
   const [editedLines, setEditedLines] = React.useState<Map<string, Partial<PreviewLineV2>>>(new Map());
   const [selectedKeys, setSelectedKeys] = React.useState<Set<string>>(new Set());
   const [bulkInstrumentistId, setBulkInstrumentistId] = React.useState<number | "">("");
@@ -214,6 +226,25 @@ export function GeneratePlanningTab() {
     id: s.id, label: s.displayName, avatarUrl: resolveApiAssetUrl(s.profilePicturePath) ?? null,
   }));
   const siteOptionsForCreate: SearchableOption[] = (sitesQuery.data ?? []).map((s) => ({ id: s.id, label: s.name }));
+
+  // ── D-198 — the planning being built (preview, then draft): the manager's changes are kept in
+  // the hook, evaluated by the server after each edit, and replayed on every recalculation.
+  const lineNames = React.useMemo<LineNames>(() => {
+    const surgeons = new Map((surgeonsQuery.data?.items ?? []).map((s) => [s.id, s.displayName]));
+    const sites = new Map((sitesQuery.data ?? []).map((s) => [s.id, s.name]));
+    const people = new Map((instrumentistsQuery.data ?? []).map((i) => [i.id, i.displayName]));
+    return { surgeon: (id) => surgeons.get(id), site: (id) => sites.get(id), instrumentist: (id) => people.get(id) };
+  }, [surgeonsQuery.data, sitesQuery.data, instrumentistsQuery.data]);
+  const construction = usePlanningConstruction(
+    lineNames,
+    (err) => toast.error(`Vos modifications sont conservées mais n'ont pas pu être vérifiées — ${extractErrorV2(err)}`),
+  );
+  // CAS D (D-115) — a reopened draft stays in the "generation" flow (preview/generated/
+  // deployed), this only flags it for the header badge/actions and the save-vs-generate
+  // button swap below.
+  const draftVersionId = construction.versionIds?.length === 1 ? construction.versionIds[0] : null;
+  const isDraft = draftVersionId !== null;
+  const draftScopeNeedsConfirmation = isDraft && draftScopeSource === "RECONSTRUCTED";
 
   // Mode Modification — loads the real Missions of the month being edited, mapped to the
   // same PreviewLineV2 shape so every render/filter/edit path below stays unchanged.
@@ -259,7 +290,7 @@ export function GeneratePlanningTab() {
   const historyQuery = useQuery({
     queryKey: ["planning-v2", "versions-history", targetId],
     queryFn: () => listPlanningVersions({ limit: 10, siteId: targetId !== null && targetId < GROUP_ID_OFFSET ? targetId : undefined }),
-    enabled: !preview && !generated,
+    enabled: !construction.isOpen && !generated,
   });
 
   // D-156 lot 1 — the month ↔ ACTIVE/DRAFT version match below must never depend on the
@@ -276,7 +307,7 @@ export function GeneratePlanningTab() {
       ]);
       return [...active.items, ...draft.items];
     },
-    enabled: !preview && !generated,
+    enabled: !construction.isOpen && !generated,
   });
 
   function toggleMonth(id: number) {
@@ -284,14 +315,7 @@ export function GeneratePlanningTab() {
   }
 
   function enterModification(version: { id: number; periodStart: string; site?: { name: string } | null }) {
-    setPreview(null);
-    setPreviewResponses([]);
-    setGenerated(null);
-    setDeployed(null);
-    setGenFilter("all");
-    setEditedLines(new Map());
-    setSelectedKeys(new Set());
-    setSelectedLineKey(null);
+    resetGen();
     setNewLines([]);
     setIsCreatingMission(false);
     setModificationApplied(null);
@@ -313,41 +337,40 @@ export function GeneratePlanningTab() {
 
   // ── CAS D (D-115) — reopen an already-persisted draft ───────────────────────
 
-  function exitDraft() {
-    resetGen();
+  /** Runs `proceed` at once, or after confirmation when it would lose unsaved changes. */
+  function confirmDiscard(count: number, proceed: () => void) {
+    if (count === 0) proceed();
+    else setDiscardPrompt({ count, proceed });
   }
 
+  function exitDraft() {
+    confirmDiscard(construction.pendingCount, resetGen);
+  }
+
+  /** What the header says about the draft on screen. */
+  function showDraftVersion(data: DraftReopenResponseV2) {
+    setDraftDivergent(data.divergent);
+    setDraftScopeSource(data.version.scopeSource);
+    setDraftScopeSiteIds(data.version.scopeSiteIds);
+  }
 
   const openDraftMutation = useMutation({
     mutationFn: (versionId: number) => reopenDraft(versionId),
     onSuccess: (data) => {
       // A draft reopen always supersedes whatever the screen was showing before —
       // Modification mode, a fresh unsaved preview, all of it.
-      setModificationVersionId(null);
-      setModificationLabel(null);
-      setPreview({ lines: data.lines, summary: data.summary, previewVersion: data.previewVersion, generatedAt: data.generatedAt });
-      setPreviewResponses([{ lines: data.lines, summary: data.summary, previewVersion: data.previewVersion, generatedAt: data.generatedAt }]);
-      setGenerated(null);
-      setDeployed(null);
-      setGenFilter("all");
-      setEditedLines(new Map());
-      setSelectedKeys(new Set());
-      setSelectedLineKey(null);
-      setNewLines([]);
-      setIsCreatingMission(false);
-      setDraftVersionId(data.version.id);
-      setDraftDivergent(data.divergent);
-      setDraftScopeSource(data.version.scopeSource);
-      setDraftScopeSiteIds(data.version.scopeSiteIds);
+      exitModification();
+      resetGen();
       const d = new Date(data.version.periodStart);
-      setSelectedMonthIds([yearMonthToMonthId({ year: d.getFullYear(), month: d.getMonth() + 1 })]);
+      const monthId = yearMonthToMonthId({ year: d.getFullYear(), month: d.getMonth() + 1 });
       // D-115bis — a group-scoped draft's selector entry is offset the same way the
       // options list itself builds group ids (see targetOptions above).
-      if (data.version.siteId !== null) {
-        setTargetId(data.version.siteId);
-      } else if (data.version.siteGroupId !== null) {
-        setTargetId(data.version.siteGroupId + GROUP_ID_OFFSET);
-      }
+      const { siteId, siteGroupId } = data.version;
+      const openedTargetId = siteId ?? (siteGroupId != null ? siteGroupId + GROUP_ID_OFFSET : 0);
+      construction.openDraft(data, { targetId: openedTargetId, siteId, siteGroupId: siteId === null ? siteGroupId : null }, monthId);
+      setSelectedMonthIds([monthId]);
+      if (openedTargetId !== 0) setTargetId(openedTargetId);
+      showDraftVersion(data);
       if (data.divergent) {
         toast.warning("Le modèle de planning (postes, absences…) a changé depuis la création de ce brouillon — les lignes ci-dessous reflètent l'état actuel, vos affectations déjà enregistrées sont conservées.");
       }
@@ -355,52 +378,49 @@ export function GeneratePlanningTab() {
     onError: (err) => toast.error(extractErrorV2(err)),
   });
 
-  // Recette D-156 (A9) — once missions are generated, the editor must show the persisted
-  // draft itself (real existingMissionId on every line), so that a later edit is saved onto
-  // it via updateDraft() — never kept only locally while deploy() publishes the draft
-  // without it. Keeps `generated` (the deploy step) untouched.
-  async function reloadDraftLines(versionId: number): Promise<boolean> {
-    try {
-      const data = await reopenDraft(versionId);
-      setPreview({ lines: data.lines, summary: data.summary, previewVersion: data.previewVersion, generatedAt: data.generatedAt });
-      setPreviewResponses([{ lines: data.lines, summary: data.summary, previewVersion: data.previewVersion, generatedAt: data.generatedAt }]);
-      setEditedLines(new Map());
-      setNewLines([]);
-      setDraftVersionId(data.version.id);
-      setDraftScopeSource(data.version.scopeSource);
-      setDraftScopeSiteIds(data.version.scopeSiteIds);
-      // The draft's missions just changed: availabilities computed against the old ones are stale.
-      void queryClient.invalidateQueries({ queryKey: ["planning-v2", "roster-eligibility"] });
-      return true;
-    } catch {
+  // Recette D-156 (A9) — once missions are generated or saved, the editor shows the persisted
+  // draft itself, so that a later edit is saved onto it — never kept only locally while deploy()
+  // publishes the draft without it. The hook reloads it; `generated` is the deploy step.
+  function onDraftsWritten({ drafts, reloaded }: { drafts: DraftReopenResponseV2[]; reloaded: boolean }) {
+    // The drafts' missions just changed: availabilities computed against the old ones are stale.
+    void queryClient.invalidateQueries({ queryKey: ["planning-v2", "roster-eligibility"] });
+    setSelectedKeys(new Set());
+    if (drafts.length === 1) showDraftVersion(drafts[0]);
+    if (!reloaded) {
       toast.warning("Brouillon enregistré, mais l'affichage n'a pas pu être rechargé — ouvrez le brouillon avant toute nouvelle modification.");
-      return false;
     }
   }
 
+  // D-101 — never silent: the backend refused to keep an ABSENT/SCHEDULE_CONFLICT/
+  // INACTIVE/NO_SITE_MEMBERSHIP candidate on a line, and left it UNCOVERED instead.
+  function warnRejections(rejections: RejectedAssignmentV2[]) {
+    if (rejections.length === 0) return;
+    const detail = rejections
+      .map((r) => `${r.requestedInstrumentistName} — ${r.date ?? "date inconnue"} (${r.reasons.map(reasonLabel).join(", ")})`)
+      .join(" · ");
+    toast.warning(`${rejections.length} affectation(s) refusée(s) et laissée(s) non couverte(s) : ${detail}`);
+  }
+
+  /** D-198 — nothing was saved: the changes stay, the planning is recomputed with the reasons. */
+  function onSaveRefused(err: any) {
+    if (err?.response?.data?.error?.code === "PLANNING_ADJUSTMENTS_INVALID") {
+      const first = err.response.data.error.lines?.[0]?.lineKey;
+      if (first) setSelectedLineKey(first);
+      void construction.refresh();
+    }
+    toast.error(extractErrorV2(err));
+  }
+
   const saveDraftMutation = useMutation({
-    mutationFn: () => updateDraft(draftVersionId!, effectiveLines),
-    onSuccess: (result) => {
+    mutationFn: () => construction.save(),
+    onSuccess: (saved) => {
+      const { result } = saved;
       toast.success(`Brouillon enregistré — ${result.created} créée(s), ${result.updated} mise(s) à jour, ${result.removed} retirée(s)`);
-      setGenerated({
-        versions: [{ versionId: draftVersionId!, created: result.created, updated: result.updated, skipped: result.skipped, rejectedAssignments: result.rejectedAssignments }],
-        created: result.created, updated: result.updated, skipped: result.skipped,
-      });
-      setEditedLines(new Map());
-      // CAS C — staged additions just became real, persisted Missions (with a real
-      // existingMissionId on the next reopen). Clearing here prevents resending the same
-      // negative-postId line (and re-creating a duplicate Mission) on a later save.
-      setNewLines([]);
-      setIsCreatingMission(false);
-      void reloadDraftLines(draftVersionId!);
-      if (result.rejectedAssignments.length > 0) {
-        const detail = result.rejectedAssignments
-          .map((r) => `${r.requestedInstrumentistName} — ${r.date ?? "date inconnue"} (${r.reasons.map(reasonLabel).join(", ")})`)
-          .join(" · ");
-        toast.warning(`${result.rejectedAssignments.length} affectation(s) refusée(s) et laissée(s) non couverte(s) : ${detail}`);
-      }
+      setGenerated(aggregateGenerated(saved.versions));
+      onDraftsWritten(saved);
+      warnRejections(result.rejectedAssignments);
     },
-    onError: (err) => toast.error(extractErrorV2(err)),
+    onError: onSaveRefused,
   });
 
   const deleteDraftMutation = useMutation({
@@ -436,18 +456,17 @@ export function GeneratePlanningTab() {
   });
 
   const previewMutation = useMutation({
+    // D-198 — same months, same site: a recalculation, every change is replayed on fresh data.
     mutationFn: async () => {
-      const months = selectedMonthIds.map(monthIdToYearMonth);
-      const responses = await Promise.all(
-        months.map((ym) => previewPlanningV2({ siteId: target!.siteId, siteGroupId: target!.siteGroupId, ...ym })),
-      );
-      return { merged: mergePreviewResponses(responses), responses };
+      const recalculation = construction.covers(targetId, selectedMonthIds);
+      await construction.preview({ targetId: targetId!, ...target! }, selectedMonthIds);
+      return recalculation;
     },
-    onSuccess: ({ merged, responses }) => {
-      setPreview(merged);
-      setPreviewResponses(responses);
-      setEditedLines(new Map());
+    onSuccess: (recalculation) => {
+      if (recalculation) return;
       setSelectedKeys(new Set());
+      setSelectedLineKey(null);
+      setAdding(null);
       setGenerated(null);
       setDeployed(null);
       setGenFilter("all");
@@ -456,53 +475,20 @@ export function GeneratePlanningTab() {
   });
 
   const generateMutation = useMutation({
-    mutationFn: async () => {
-      const months = selectedMonthIds.map(monthIdToYearMonth);
-      const versions = [];
-      for (let i = 0; i < months.length; i++) {
-        const ym = months[i];
-        const monthKey = `${ym.year}-${String(ym.month).padStart(2, "0")}`;
-        const monthLines = effectiveLines.filter((l) => l.date.startsWith(monthKey));
-        versions.push(await generatePlanningV2({
-          siteId: target!.siteId,
-          siteGroupId: target!.siteGroupId,
-          ...ym,
-          previewVersion: previewResponses[i]?.previewVersion,
-          lines: monthLines.length > 0 ? monthLines : undefined,
-        }));
-      }
-      return aggregateGenerated(versions);
-    },
-    onSuccess: (data) => {
+    mutationFn: () => construction.generate(),
+    onSuccess: (written) => {
+      const data = aggregateGenerated(written.versions);
       setGenerated(data);
       toast.success(`Brouillon créé — ${data.created} mission(s) créée(s)`);
-      // A9 — one month generated: the editor switches to the persisted draft, so further
-      // edits are saved onto it. Several months: edits stay blocked from deploy (below).
-      if (data.versions.length === 1) {
-        void reloadDraftLines(data.versions[0].versionId);
-      }
-
-      // D-101 — never silent: the backend refused to keep an ABSENT/SCHEDULE_CONFLICT/
-      // INACTIVE/NO_SITE_MEMBERSHIP candidate on a line (e.g. an instrumentiste absent on
-      // the mission's own date), and generated it UNCOVERED instead. Surface every
-      // rejection explicitly rather than letting the manager discover an uncovered slot
-      // with no explanation.
-      const rejections = data.versions.flatMap((v) => v.rejectedAssignments ?? []);
-      if (rejections.length > 0) {
-        const detail = rejections
-          .map((r) => `${r.requestedInstrumentistName} — ${r.date ?? "date inconnue"} (${r.reasons.map(reasonLabel).join(", ")})`)
-          .join(" · ");
-        toast.warning(
-          `${rejections.length} affectation(s) refusée(s) et laissée(s) non couverte(s) : ${detail}`,
-        );
-      }
+      onDraftsWritten(written);
+      warnRejections(data.versions.flatMap((v) => v.rejectedAssignments ?? []));
     },
     onError: (err: any) => {
       if (err?.response?.status === 409 && err?.response?.data?.code === "PREVIEW_EXPIRED") {
-        toast.error("Le planning a changé depuis la prévisualisation — régénérez l'aperçu.");
-        resetGen();
+        toast.warning("Le planning a changé depuis la prévisualisation : il vient d'être recalculé et vos modifications sont conservées. Vérifiez-le, puis relancez la génération.");
+        void construction.refresh(true);
       } else {
-        toast.error(extractErrorV2(err));
+        onSaveRefused(err);
       }
     },
   });
@@ -657,30 +643,24 @@ export function GeneratePlanningTab() {
   });
 
   function resetGen() {
-    setPreview(null);
-    setPreviewResponses([]);
+    construction.clear();
     setGenerated(null);
     setDeployed(null);
     setGenFilter("all");
     setEditedLines(new Map());
     setSelectedKeys(new Set());
-    setDraftVersionId(null);
+    setSelectedLineKey(null);
+    setAdding(null);
     setDraftDivergent(false);
     setDraftScopeSource(null);
     setDraftScopeSiteIds(null);
     setConfirmScopeSelection(null);
   }
 
-  // Génération sources lines from the backend Preview; Modification sources them from the real
-  // Missions of the PlanningVersion being edited, plus any not-yet-applied local draft creations.
-  // CAS C — newLines (staged via Inspector's "Ajouter") must flow into whichever base the
-  // current mode actually sources from. Only ever populated when canAddMission was true at
-  // staging time (Modification or a reopened draft) — pure Génération never shows the
-  // button, so this is a no-op there regardless.
-  const lines: PreviewLineV2[] = [
-    ...(isModification ? (modificationMissionsQuery.data ?? []) : (preview?.lines ?? [])),
-    ...newLines,
-  ];
+  // The planning being built comes from the server with the manager's changes already in it;
+  // Modification sources the real Missions of the PlanningVersion being edited, plus any
+  // not-yet-applied local creations.
+  const lines: PreviewLineV2[] = isModification ? [...(modificationMissionsQuery.data ?? []), ...newLines] : construction.lines;
 
   // Merge local edits (reassignment, schedule, cancel, release) over the base lines for display and submit.
   const effectiveLines = React.useMemo<PreviewLineV2[]>(
@@ -701,7 +681,7 @@ export function GeneratePlanningTab() {
   const filteredLines = filterLines(displayLines, genFilter);
   const dayGroups = groupLinesByDayAndSurgeon(filteredLines);
   const severityCounts = countBySeverity(displayLines);
-  const dirtyCount = editedLines.size;
+  const dirtyCount = isModification ? editedLines.size : construction.pendingCount;
   const baseByKey = React.useMemo(() => new Map(lines.map((l) => [lineKeyV2(l), l])), [lines]);
 
   // D-165 — what the backend lets the manager change on a saved mission in Mode
@@ -718,18 +698,27 @@ export function GeneratePlanningTab() {
   }
   // A9 — edits made once the missions exist (draft generated or reopened) that are not yet
   // saved onto the draft: deploy() would publish the draft without them.
-  const pendingDraftEdits = generated && !isModification ? dirtyCount + newLines.length : 0;
+  const pendingDraftEdits = generated && !isModification ? construction.pendingCount : 0;
   // D-156 — multi-room groups proposed by the posts and still to confirm (server state of the
   // draft, minus what the manager has just confirmed or reassigned locally). Deploy is also
   // refused server-side (409 MULTI_ROOM_CONFIRMATION_REQUIRED); this only explains it upfront.
-  const pendingMultiRoomGroups = isModification ? 0 : new Set(
-    effectiveLines
-      .filter((l) => multiRoomPending(l) && !("instrumentistId" in (editedLines.get(lineKeyV2(l)) ?? {})))
-      .map((l) => l.multiRoomGroupKey),
-  ).size;
-  const deployBlockedByMultiRoom = !!generated && draftVersionId !== null && pendingDraftEdits === 0 && pendingMultiRoomGroups > 0;
+  const pendingMultiRoomGroups = isModification ? 0 : new Set(effectiveLines.filter(multiRoomPending).map((l) => l.multiRoomGroupKey)).size;
+  const deployBlockedByMultiRoom = !!generated && construction.versionIds !== null && pendingDraftEdits === 0 && pendingMultiRoomGroups > 0;
+  // D-198 — the selectors moved since the preview: what is on screen is no longer what is selected.
+  const selectionMoved = !isModification && construction.isOpen && !construction.covers(targetId, selectedMonthIds);
+  // Editing stays possible while the server works (what is entered meanwhile is kept); a second
+  // operation on the same planning, or leaving it, waits for the first one.
+  const constructionBusy = previewMutation.isPending || generateMutation.isPending || saveDraftMutation.isPending || deployMutation.isPending;
+  // While it is being published, the draft is read-only: an edit made then could no longer be saved.
+  const constructionLocked = draftScopeNeedsConfirmation || deployMutation.isPending;
+  const saveBlocked = constructionBusy || construction.isChecking || construction.unresolved.length > 0;
 
   // ── Line edit helpers ──────────────────────────────────────────────────────
+
+  /** D-198 — the lines behind a selection, that can still be changed. */
+  function selectedLines(): PreviewLineV2[] {
+    return effectiveLines.filter((l) => selectedKeys.has(lineKeyV2(l)) && l.status !== "SKIPPED");
+  }
 
   function handleEditLine(key: string, patch: Partial<PreviewLineV2>) {
     setEditedLines((prev) => {
@@ -785,6 +774,12 @@ export function GeneratePlanningTab() {
     if (bulkInstrumentistId === "") return;
     const inst = instrumentists.find((i) => i.id === bulkInstrumentistId);
     if (!inst) return;
+    if (!isModification) {
+      construction.change(selectedLines(), (map, l) => editLine(map, l, { instrumentistId: inst.id }));
+      setSelectedKeys(new Set());
+      setBulkInstrumentistId("");
+      return;
+    }
     setEditedLines((prev) => {
       const next = new Map(prev);
       for (const key of selectedKeys) {
@@ -806,27 +801,17 @@ export function GeneratePlanningTab() {
 
   // ── D-156 — targeted confirmation of the multi-room assignments proposed by the posts ──
   // The server computes the groups (multiRoomGroupKey) and their state; the editor only
-  // records "confirmed this exact group" (multiRoomConfirmedKey), saved with the draft and
+  // records "confirmed this exact group", saved with the draft and
   // checked again by deploy() — a group whose composition or times changed no longer matches.
 
   /** Still to confirm: proposed by the posts, not confirmed in the draft nor locally. */
   function multiRoomPending(line: PreviewLineV2): boolean {
-    return line.multiRoomConfirmation === "REQUIRED"
-      && !(line.multiRoomGroupKey && line.multiRoomConfirmedKey === line.multiRoomGroupKey);
+    return line.multiRoomConfirmation === "REQUIRED" && !multiRoomConfirmedHere(line);
   }
 
-  function confirmMultiRoomGroups(keys: string[]) {
-    const wanted = new Set(keys);
-    setEditedLines((prev) => {
-      const next = new Map(prev);
-      for (const line of effectiveLines) {
-        if (line.multiRoomGroupKey && wanted.has(line.multiRoomGroupKey)) {
-          const k = lineKeyV2(line);
-          next.set(k, { ...(next.get(k) ?? {}), multiRoomConfirmedKey: line.multiRoomGroupKey });
-        }
-      }
-      return next;
-    });
+  /** Confirmed in the editor, maybe not saved yet. */
+  function multiRoomConfirmedHere(line: PreviewLineV2): boolean {
+    return !!line.multiRoomGroupKey && construction.isConfirmed(line.multiRoomGroupKey);
   }
 
   /** Applies "confirm the common assignment" to every group touched by the selection (several dates at once). */
@@ -834,12 +819,17 @@ export function GeneratePlanningTab() {
     const keys = effectiveLines
       .filter((l) => selectedKeys.has(lineKeyV2(l)) && multiRoomPending(l))
       .map((l) => l.multiRoomGroupKey!);
-    confirmMultiRoomGroups(keys);
+    construction.confirmMultiRoom([...new Set(keys)]);
     setSelectedKeys(new Set());
   }
 
   /** "Laisser à pourvoir" for the selection — the post keeps its usual instrumentist. */
   function handleBulkLeaveOpen() {
+    if (!isModification) {
+      construction.change(selectedLines(), (map, l) => editLine(map, l, { instrumentistId: null }));
+      setSelectedKeys(new Set());
+      return;
+    }
     setEditedLines((prev) => {
       const next = new Map(prev);
       for (const key of selectedKeys) {
@@ -853,6 +843,11 @@ export function GeneratePlanningTab() {
   }
 
   function handleBulkSkip() {
+    if (!isModification) {
+      construction.change(selectedLines(), removeLine);
+      setSelectedKeys(new Set());
+      return;
+    }
     setEditedLines((prev) => {
       const next = new Map(prev);
       for (const key of selectedKeys) {
@@ -879,7 +874,7 @@ export function GeneratePlanningTab() {
     // instead of marking it SKIPPED, which would still submit it to apply-modifications as
     // a brand-new mission (createFromLine() branches only on existingMissionId, not status).
     const key = lineKeyV2(line);
-    if (isModification && newLines.some((l) => lineKeyV2(l) === key)) {
+    if (newLines.some((l) => lineKeyV2(l) === key)) {
       setNewLines((prev) => prev.filter((l) => lineKeyV2(l) !== key));
       setEditedLines((prev) => {
         if (!prev.has(key)) return prev;
@@ -935,6 +930,18 @@ export function GeneratePlanningTab() {
     setSelectedLineKey(lineKeyV2(newLine));
   }
 
+  function openAddition(date: string) {
+    setSelectedLineKey(null);
+    setAdding({ date });
+  }
+
+  /** D-198 — a one-off post of the planning being built: shown at once, evaluated by the server. */
+  function handleAdd(values: AdditionValues) {
+    setAdding(null);
+    setGenFilter("all");
+    setSelectedLineKey(construction.add(values));
+  }
+
   const selectedLine = selectedLineKey ? effectiveLines.find((l) => lineKeyV2(l) === selectedLineKey) ?? null : null;
 
   // D-102 — eligibility-aware roster for the line currently selected in the inspector,
@@ -945,7 +952,10 @@ export function GeneratePlanningTab() {
   // D-165 — the editor's other unsaved lines of that day go with the request, so the
   // backend's SCHEDULE_CONFLICT reflects the day being composed (and says whether the
   // conflict is with a saved mission or a proposed line) — never decided client-side.
-  const editedKeys = React.useMemo(() => new Set(editedLines.keys()), [editedLines]);
+  const editedKeys = React.useMemo(
+    () => (isModification ? new Set(editedLines.keys()) : construction.adjustedKeys),
+    [isModification, editedLines, construction.adjustedKeys],
+  );
   const selectedLineSlot: RosterSlot | null = selectedLine
     ? {
         siteId: selectedLine.siteId,
@@ -1037,17 +1047,30 @@ export function GeneratePlanningTab() {
   }, [instrumentistOptions, bulkSlots.length, bulkRoster.candidates, showNonAffiliated]);
   const bulkInstrumentistOptions: SearchableOption[] = bulkPicker?.options ?? instrumentistOptions;
 
+  // D-198 — sites of the planning being built: a saved draft's own scope, else the selected site or group.
+  const constructionSiteIds = draftScopeSiteIds
+    ?? (construction.scope?.siteId != null
+      ? [construction.scope.siteId]
+      : groupsQuery.data?.items.find((g) => g.id === construction.scope?.siteGroupId)?.sites.map((s) => s.id) ?? []);
+  const constructionOptions = {
+    surgeons: surgeonOptions,
+    sites: siteOptionsForCreate.filter((s) => constructionSiteIds.includes(s.id)),
+    instrumentists: instrumentistOptions,
+  };
+  const canAddPost = !isModification && !constructionLocked;
+  const constructionRange = monthRange(construction.monthIds);
+
   const monthsLabel = selectedMonthIds.length === 0
     ? "Sélectionnez au moins un mois"
     : selectedMonthIds.length === 1
       ? `${MONTH_LABELS[monthIdToYearMonth(selectedMonthIds[0]).month - 1]} ${monthIdToYearMonth(selectedMonthIds[0]).year}`
       : `${selectedMonthIds.length} mois`;
 
-  const stepIndex = deployed ? 3 : generated ? 2 : preview ? 1 : 0;
+  const stepIndex = deployed ? 3 : generated ? 2 : construction.isOpen ? 1 : 0;
 
   return (
     <Box>
-      <Stack direction="row" alignItems="flex-start" justifyContent="space-between" spacing={2} sx={{ mb: isModification || isDraft ? 2.25 : 0 }}>
+      <Stack direction={{ xs: "column", md: "row" }} alignItems="flex-start" justifyContent="space-between" spacing={2} sx={{ mb: isModification || isDraft ? 2.25 : 0 }}>
         <Box>
           {isModification && (
             <Box sx={{
@@ -1125,6 +1148,7 @@ export function GeneratePlanningTab() {
           <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
             <Button
               startIcon={<DeleteOutlineOutlinedIcon sx={{ fontSize: 16 }} />}
+              disabled={constructionBusy}
               onClick={() => setDeleteDraftTarget({ id: draftVersionId!, label: monthsLabel })}
               sx={{ height: 38, px: 2, borderRadius: planningV2Radii.button, textTransform: "none", fontWeight: 600, color: "#B42318", border: "1px solid #FDA29B", "&:hover": { bgcolor: "#FEF3F2" } }}
             >
@@ -1132,6 +1156,7 @@ export function GeneratePlanningTab() {
             </Button>
             <Button
               startIcon={<ArrowBackOutlinedIcon sx={{ fontSize: 16 }} />}
+              disabled={constructionBusy}
               onClick={exitDraft}
               sx={{ height: 38, px: 2, borderRadius: planningV2Radii.button, textTransform: "none", fontWeight: 600, color: planningV2Colors.textStrong, border: "1px solid #DDE2E8" }}
             >
@@ -1140,6 +1165,27 @@ export function GeneratePlanningTab() {
           </Stack>
         )}
       </Stack>
+
+      {/* D-198 — unsaved changes are never dropped without saying so. */}
+      <Dialog open={discardPrompt !== null} onClose={() => setDiscardPrompt(null)} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ fontSize: 16, fontWeight: 700 }}>Abandonner vos modifications ?</DialogTitle>
+        <DialogContent>
+          <Typography sx={{ fontSize: 13.5, color: planningV2Colors.textMuted }}>
+            {discardPrompt?.count} modification{(discardPrompt?.count ?? 0) > 1 ? "s" : ""} de ce planning ne {(discardPrompt?.count ?? 0) > 1 ? "sont" : "est"} pas
+            encore enregistrée{(discardPrompt?.count ?? 0) > 1 ? "s" : ""} et {(discardPrompt?.count ?? 0) > 1 ? "seront perdues" : "sera perdue"}.
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button onClick={() => setDiscardPrompt(null)} sx={{ textTransform: "none", fontWeight: 600 }}>Continuer l&apos;édition</Button>
+          <Button
+            variant="contained" disableElevation color="error"
+            onClick={() => { discardPrompt?.proceed(); setDiscardPrompt(null); }}
+            sx={{ textTransform: "none", fontWeight: 600 }}
+          >
+            Abandonner
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* CAS D (D-115) — "Supprimer ce brouillon ?" confirmation, from the header action above
           or from the idle-state "Brouillon existant" card / history list below. */}
@@ -1503,8 +1549,8 @@ export function GeneratePlanningTab() {
             <Box sx={{ display: "flex", alignItems: "flex-end" }}>
               <Button
                 variant="contained" disableElevation
-                disabled={!target || selectedMonthIds.length === 0 || previewMutation.isPending}
-                onClick={() => previewMutation.mutate()}
+                disabled={!target || selectedMonthIds.length === 0 || constructionBusy}
+                onClick={() => confirmDiscard(construction.pendingOutside(targetId, selectedMonthIds), () => previewMutation.mutate())}
                 sx={{
                   height: 42, px: 2.5, borderRadius: planningV2Radii.button, textTransform: "none", fontWeight: 600,
                   bgcolor: !target || selectedMonthIds.length === 0 ? "#E7EBEF" : planningV2Colors.textTitle,
@@ -1522,7 +1568,7 @@ export function GeneratePlanningTab() {
       )}
 
       {/* Idle state: ready prompt + generation history */}
-      {!isModification && !preview && !previewMutation.isPending && (
+      {!isModification && !construction.isOpen && !previewMutation.isPending && (
         <>
           <Box sx={{ bgcolor: "#fff", border: "1px dashed #DDE2E8", borderRadius: planningV2Radii.cardLg, p: 7, textAlign: "center" }}>
             <Box sx={{ width: 52, height: 52, borderRadius: planningV2Radii.cardLg, bgcolor: planningV2Colors.infoBg, display: "flex", alignItems: "center", justifyContent: "center", mx: "auto", mb: 1.75 }}>
@@ -1681,7 +1727,7 @@ export function GeneratePlanningTab() {
       )}
 
       {/* Preview / Modification editor — same two-pane layout, same filters/selection/list for both modes */}
-      {(preview || (isModification && modificationMissionsQuery.data)) && !deployed && !modificationApplied && (
+      {(construction.isOpen || (isModification && modificationMissionsQuery.data)) && !deployed && !modificationApplied && (
         <Stack direction={{ xs: "column", md: "row" }} spacing={2.5} alignItems={{ xs: "stretch", md: "flex-start" }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Stack direction="row" spacing={1.25} sx={{ mb: 1.75, flexWrap: "wrap" }} useFlexGap>
@@ -1707,10 +1753,50 @@ export function GeneratePlanningTab() {
                 </Box>
               );
             })}
+            {canAddPost && (
+              <Button
+                size="small" onClick={() => openAddition("")}
+                startIcon={<AddIcon sx={{ fontSize: 16 }} />}
+                sx={{ ml: "auto", height: 34, px: 1.5, borderRadius: planningV2Radii.pill, textTransform: "none", fontWeight: 700, fontSize: 12.5, color: planningV2Colors.brand, border: `1px solid ${planningV2Colors.brand}` }}
+              >
+                Ajouter un poste
+              </Button>
+            )}
           </Stack>
 
+          {!isModification && construction.unresolved.length > 0 && (
+            <Box data-testid="unresolved-adjustments" sx={{ mb: 1.75, p: 1.5, borderRadius: planningV2Radii.cardLg, bgcolor: "#FBF2F1", border: "1px solid #F0D8D6" }}>
+              <Typography sx={{ fontSize: 13, fontWeight: 700, color: "#A8554F" }}>
+                {construction.unresolved.length} modification{construction.unresolved.length > 1 ? "s" : ""} à revoir : le planning a changé entre-temps
+              </Typography>
+              {construction.unresolved.map((u) => (
+                <Stack key={u.lineKey} direction="row" alignItems="center" justifyContent="space-between" spacing={1} flexWrap="wrap" sx={{ mt: 0.75 }}>
+                  <Typography sx={{ fontSize: 12.5, flex: 1, minWidth: 200 }}>
+                    {[u.date && formatDayHeader(u.date), u.surgeonName].filter(Boolean).join(" · ")}{u.date || u.surgeonName ? " — " : ""}{u.message}
+                  </Typography>
+                  <Button size="small" onClick={() => construction.changeByKey(u.lineKey, (map) => discardAdjustment(map, u.lineKey))} sx={{ textTransform: "none", fontWeight: 600 }}>
+                    Abandonner cette modification
+                  </Button>
+                </Stack>
+              ))}
+            </Box>
+          )}
+
+          {!isModification && construction.evaluationFailed && (
+            <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1.75, p: 1.25, borderRadius: planningV2Radii.cardLg, bgcolor: planningV2Colors.warnBg }}>
+              <Typography sx={{ fontSize: 12.5, flex: 1, color: planningV2Colors.warnFg, fontWeight: 600 }}>Vos dernières modifications n&apos;ont pas pu être vérifiées. Elles sont conservées.</Typography>
+              <Button size="small" onClick={() => void construction.refresh()} sx={{ textTransform: "none", fontWeight: 600 }}>Réessayer</Button>
+            </Stack>
+          )}
+
           {/* Bulk action bar */}
-          {selectedKeys.size > 0 && (
+          {!isModification && deployMutation.isPending && (
+            <Stack data-testid="deploying" role="status" direction="row" alignItems="center" spacing={1.25} sx={{ mb: 1.75, p: 1.25, borderRadius: planningV2Radii.cardLg, bgcolor: planningV2Colors.infoBg }}>
+              <CircularProgress size={16} />
+              <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: planningV2Colors.textStrong }}>Déploiement en cours : le planning n&apos;est plus modifiable jusqu&apos;à la fin de l&apos;opération.</Typography>
+            </Stack>
+          )}
+          {selectedKeys.size > 0 && !deployMutation.isPending && (
             <Stack
               direction="row" alignItems="center" spacing={1.5} flexWrap="wrap"
               sx={{ mb: 1.75, p: 1.25, borderRadius: planningV2Radii.cardLg, bgcolor: planningV2Colors.infoBg, border: `1px solid ${planningV2Colors.cardBorder}` }}
@@ -1761,7 +1847,7 @@ export function GeneratePlanningTab() {
                   ? `non enregistrée${dirtyCount > 1 ? "s" : ""} dans le brouillon`
                   : `non générée${dirtyCount > 1 ? "s" : ""}`}
               </Typography>
-              <Button size="small" color="inherit" onClick={() => setEditedLines(new Map())} sx={{ textTransform: "none" }}>
+              <Button size="small" color="inherit" onClick={() => (isModification ? setEditedLines(new Map()) : construction.discardAll())} sx={{ textTransform: "none" }}>
                 Tout réinitialiser
               </Button>
             </Stack>
@@ -1789,6 +1875,15 @@ export function GeneratePlanningTab() {
                       label={`${day.postsCount} poste${day.postsCount > 1 ? "s" : ""}`}
                       sx={{ height: 22, fontSize: 11, fontWeight: 700, bgcolor: "#F1F4F7", color: planningV2Colors.textSecondary }}
                     />
+                    {canAddPost && (
+                      <Button
+                        size="small" startIcon={<AddIcon sx={{ fontSize: 14 }} />} onClick={() => openAddition(day.dateKey)}
+                        aria-label={`Ajouter un poste le ${formatDayHeader(day.dateKey)}`}
+                        sx={{ minWidth: 0, height: 24, px: 1, textTransform: "none", fontSize: 11.5, fontWeight: 700, color: planningV2Colors.brand, "& .MuiButton-startIcon": { mr: 0.4 } }}
+                      >
+                        Ajouter
+                      </Button>
+                    )}
                   </Stack>
 
                   <Box sx={{ bgcolor: "#fff", border: `1px solid ${planningV2Colors.cardBorder}`, borderRadius: planningV2Radii.cardLg, overflow: "hidden", boxShadow: planningV2Shadows.card }}>
@@ -1802,9 +1897,11 @@ export function GeneratePlanningTab() {
                           </Typography>
                         </Stack>
                         {surgeon.lines.map((line, lIdx) => {
-                          const tokens = line.blockedReason ? BLOCKED_TOKENS : STATUS_TOKENS[line.status];
+                          const tokens = line.checking ? CHECKING_TOKENS : line.removed ? REMOVED_TOKENS : line.blockedReason ? BLOCKED_TOKENS : STATUS_TOKENS[line.status];
                           const key = lineKeyV2(line);
-                          const dirty = editedLines.has(key);
+                          const dirty = isModification && editedLines.has(key);
+                          const blocking = line.issues?.filter((i) => i.severity === "BLOCKING") ?? [];
+                          const notes = line.issues?.filter((i) => i.severity !== "BLOCKING") ?? [];
                           const isSelectedInInspector = selectedLineKey === key;
                           // D-125 — a pre-existing, already-published mission is never modified by
                           // generate() (backend R-01): shown as the existing reality, not editable here.
@@ -1821,11 +1918,12 @@ export function GeneratePlanningTab() {
                             ? `${isModification ? "Publié" : "Avant"} : ${STATUS_TOKENS[base.status].label}${base.instrumentistName && base.instrumentistId !== line.instrumentistId ? ` · ${base.instrumentistName}` : ""}`
                             : null;
                           return (
+                            <React.Fragment key={lIdx}>
                             <Stack
-                              key={lIdx} direction="row" alignItems="center" spacing={1.5}
-                              onClick={lockedExisting ? undefined : () => { setSelectedLineKey(key); setIsCreatingMission(false); }}
+                              data-testid={`line-${key}`} direction="row" alignItems="center" spacing={1.5}
+                              onClick={lockedExisting ? undefined : () => { setSelectedLineKey(key); setIsCreatingMission(false); setAdding(null); }}
                               sx={{
-                                px: 2, py: 1.1, borderTop: `1px solid ${planningV2Colors.divider}`, cursor: "pointer",
+                                px: 2, py: 1.1, borderTop: `1px solid ${planningV2Colors.divider}`, cursor: "pointer", flexWrap: { xs: "wrap", md: "nowrap" }, rowGap: 0.75,
                                 bgcolor: isSelectedInInspector ? accent.bg : severityOf(line.status) === "crit" ? "#FBF2F1" : "transparent",
                                 borderLeft: isSelectedInInspector ? `3px solid ${accent.main}` : "3px solid transparent",
                                 ...(lockedExisting ? { cursor: "default" } : {}),
@@ -1833,7 +1931,7 @@ export function GeneratePlanningTab() {
                             >
                               <Checkbox
                                 size="small"
-                                disabled={lockedExisting || !editability.instrumentist}
+                                disabled={lockedExisting || !editability.instrumentist || constructionLocked}
                                 checked={selectedKeys.has(key)}
                                 onClick={(e) => e.stopPropagation()}
                                 onChange={() => toggleSelected(key)}
@@ -1848,7 +1946,7 @@ export function GeneratePlanningTab() {
                                 {/* D-156 — server-computed multi-room group; once the instrumentist is
                                     edited locally the server decides again on save (an explicit
                                     assignment counts as confirmation). */}
-                                {!("instrumentistId" in (editedLines.get(key) ?? {})) && line.multiRoomCount != null && line.multiRoomCount > 1 && (
+                                {!("instrumentistId" in (editedLines.get(key) ?? {})) && !line.checking && line.multiRoomCount != null && line.multiRoomCount > 1 && (
                                   multiRoomPending(line) ? (
                                     <Box data-testid="multi-room-required" sx={{ lineHeight: 1.2 }}>
                                       <Typography
@@ -1860,7 +1958,7 @@ export function GeneratePlanningTab() {
                                       </Typography>{" "}
                                       <Box
                                         component="button" type="button" data-testid="multi-room-confirm"
-                                        onClick={(e: React.MouseEvent) => { e.stopPropagation(); confirmMultiRoomGroups([line.multiRoomGroupKey!]); }}
+                                        onClick={(e: React.MouseEvent) => { e.stopPropagation(); construction.confirmMultiRoom([line.multiRoomGroupKey!]); }}
                                         sx={{ border: 0, background: "none", p: 0, cursor: "pointer", fontFamily: "inherit", fontSize: 10.5, fontWeight: 800, color: planningV2Colors.brand, textDecoration: "underline" }}
                                       >
                                         Confirmer
@@ -1873,7 +1971,7 @@ export function GeneratePlanningTab() {
                                       sx={{ fontSize: 10.5, fontWeight: 700, color: planningV2Colors.brand, lineHeight: 1.2 }}
                                     >
                                       Multi-salles · {line.multiRoomCount} missions
-                                      {line.multiRoomConfirmation === "CONFIRMED" || line.multiRoomConfirmedKey === line.multiRoomGroupKey ? " · confirmée" : ""}
+                                      {line.multiRoomConfirmation === "CONFIRMED" || multiRoomConfirmedHere(line) ? " · confirmée" : ""}
                                     </Typography>
                                   )
                                 )}
@@ -1881,7 +1979,7 @@ export function GeneratePlanningTab() {
                               <Stack
                                 direction="row" alignItems="center" spacing={0.9}
                                 // D-152 — a blocked line keeps its instrumentist's name visible (the post stays identifiable).
-                                sx={{ flex: line.blockedReason ? "1 1 auto" : 1, minWidth: 0, overflow: "hidden" }}
+                                sx={{ flex: { xs: "1 1 150px", md: line.blockedReason ? "1 1 auto" : 1 }, minWidth: 0, overflow: "hidden" }}
                               >
                                 {line.status === "SKIPPED" ? (
                                   // Chirurgien absent — there is no post to cover: never the old
@@ -1907,6 +2005,20 @@ export function GeneratePlanningTab() {
                                 )}
                                 {line.status !== "SKIPPED" && !lockedExisting && !dirty && (
                                   <EditOutlinedIcon sx={{ fontSize: 13, color: planningV2Colors.textSecondary, flex: "none" }} />
+                                )}
+                                {/* D-198 — what the manager did on this occurrence, never a new status. */}
+                                {!isModification && !line.removed && (line.manual ? (
+                                  <Chip label="Ajout manuel" size="small" data-testid="line-manual" title="Poste ponctuel, sans poste récurrent." sx={{ height: 18, fontSize: 10, fontWeight: 700, bgcolor: "#EEF3FB", color: planningV2Colors.brand, flex: "none" }} />
+                                ) : line.modified && (
+                                  <Chip
+                                    label="Modifié" size="small" data-testid="line-modified" title="Différent du poste récurrent, pour cette date uniquement."
+                                    sx={{ height: 18, fontSize: 10, fontWeight: 700, bgcolor: planningV2Colors.warnBg, color: planningV2Colors.warnFg, flex: "none" }}
+                                  />
+                                ))}
+                                {!line.removed && notes.length > 0 && (
+                                  <Tooltip title={notes.map((n) => n.message).join(" ")}>
+                                    <InfoOutlinedIcon aria-label={notes.map((n) => n.message).join(" ")} sx={{ fontSize: 15, flex: "none", color: notes.some((n) => n.severity === "WARNING") ? planningV2Colors.warnFg : planningV2Colors.textSecondary }} />
+                                  </Tooltip>
                                 )}
                                 {lockedExisting && (
                                   <Chip
@@ -1958,6 +2070,12 @@ export function GeneratePlanningTab() {
                                 )}
                               </Box>
                             </Stack>
+                            {!line.checking && !line.removed && !line.blockedReason && blocking.length > 0 && (
+                              <Typography data-testid="line-blocking" sx={{ px: 2, pb: 1, pl: 6.5, fontSize: 11.5, color: "#A8554F", bgcolor: isSelectedInInspector ? accent.bg : "#FBF2F1" }}>
+                                {blocking.map((b) => b.message).join(" ")}
+                              </Typography>
+                            )}
+                            </React.Fragment>
                           );
                         })}
                       </Box>
@@ -1977,7 +2095,7 @@ export function GeneratePlanningTab() {
             </Typography>
             <Stack direction="row" spacing={1.25}>
               {!isModification && (
-                <Button onClick={resetGen} sx={{ height: 40, px: 2, borderRadius: planningV2Radii.button, border: "1px solid #DDE2E8", color: planningV2Colors.textStrong, textTransform: "none", fontWeight: 600 }}>
+                <Button disabled={constructionBusy} onClick={() => confirmDiscard(construction.pendingCount, resetGen)} sx={{ height: 40, px: 2, borderRadius: planningV2Radii.button, border: "1px solid #DDE2E8", color: planningV2Colors.textStrong, textTransform: "none", fontWeight: 600 }}>
                   Recommencer
                 </Button>
               )}
@@ -2007,11 +2125,11 @@ export function GeneratePlanningTab() {
                   </Button>
                 </>
               ) : !generated ? (
-                draftVersionId !== null ? (
+                construction.versionIds !== null ? (
                   <Tooltip title={draftScopeNeedsConfirmation ? "Confirmez d'abord le périmètre de ce brouillon (voir le bandeau ci-dessus)." : ""}>
                     <span>
                       <Button
-                        variant="contained" disableElevation disabled={saveDraftMutation.isPending || draftScopeNeedsConfirmation} onClick={() => saveDraftMutation.mutate()}
+                        variant="contained" disableElevation disabled={draftScopeNeedsConfirmation || saveBlocked} onClick={() => saveDraftMutation.mutate()}
                         sx={{ height: 40, px: 2.25, borderRadius: planningV2Radii.button, textTransform: "none", fontWeight: 600, bgcolor: planningV2Colors.brand, boxShadow: planningV2Shadows.button, "&:hover": { bgcolor: planningV2Colors.brandHover } }}
                       >
                         {saveDraftMutation.isPending ? "Enregistrement…" : "Enregistrer les modifications"}
@@ -2020,16 +2138,16 @@ export function GeneratePlanningTab() {
                   </Tooltip>
                 ) : (
                   <Button
-                    variant="contained" disableElevation disabled={generateMutation.isPending} onClick={() => generateMutation.mutate()}
+                    variant="contained" disableElevation disabled={saveBlocked || selectionMoved} onClick={() => generateMutation.mutate()}
                     sx={{ height: 40, px: 2.25, borderRadius: planningV2Radii.button, textTransform: "none", fontWeight: 600, bgcolor: planningV2Colors.brand, boxShadow: planningV2Shadows.button, "&:hover": { bgcolor: planningV2Colors.brandHover } }}
                   >
                     {dirtyCount > 0 ? "Générer avec modifications" : "Générer les missions"}
                   </Button>
                 )
-              ) : pendingDraftEdits > 0 && draftVersionId !== null ? (
+              ) : pendingDraftEdits > 0 ? (
                 // A9 — edits after generation are saved onto the draft first, never lost.
                 <Button
-                  variant="contained" disableElevation disabled={saveDraftMutation.isPending || draftScopeNeedsConfirmation} onClick={() => saveDraftMutation.mutate()}
+                  variant="contained" disableElevation disabled={draftScopeNeedsConfirmation || saveBlocked} onClick={() => saveDraftMutation.mutate()}
                   data-testid="save-draft-before-deploy"
                   sx={{ height: 40, px: 2.25, borderRadius: planningV2Radii.button, textTransform: "none", fontWeight: 600, bgcolor: planningV2Colors.brand, boxShadow: planningV2Shadows.button, "&:hover": { bgcolor: planningV2Colors.brandHover } }}
                 >
@@ -2037,15 +2155,21 @@ export function GeneratePlanningTab() {
                 </Button>
               ) : (
                 <Button
-                  variant="contained" disableElevation disabled={deployMutation.isPending || pendingDraftEdits > 0 || deployBlockedByMultiRoom} onClick={() => deployMutation.mutate()}
+                  variant="contained" disableElevation disabled={constructionBusy || deployBlockedByMultiRoom} onClick={() => deployMutation.mutate()}
                   startIcon={<RocketLaunchOutlinedIcon />}
                   sx={{ height: 40, px: 2.25, borderRadius: planningV2Radii.button, textTransform: "none", fontWeight: 600, bgcolor: planningV2Colors.brand, boxShadow: planningV2Shadows.button, "&:hover": { bgcolor: planningV2Colors.brandHover } }}
                 >
-                  Déployer le planning
+                  {deployMutation.isPending ? "Déploiement…" : "Déployer le planning"}
                 </Button>
               )}
             </Stack>
           </Stack>
+
+          {selectionMoved && !generated && !isDraft && (
+            <Typography data-testid="selection-moved" sx={{ mt: 1.5, fontSize: 12.5, fontWeight: 600, color: planningV2Colors.warnFg }}>
+              Le site ou les mois sélectionnés ont changé : relancez « Prévisualiser » avant de générer.
+            </Typography>
+          )}
 
           {pendingMultiRoomGroups > 0 && (
             <Typography data-testid="multi-room-pending" sx={{ mt: 1.5, fontSize: 12.5, fontWeight: 600, color: planningV2Colors.warnFg }}>
@@ -2055,9 +2179,7 @@ export function GeneratePlanningTab() {
 
           {pendingDraftEdits > 0 && (
             <Typography data-testid="pending-draft-edits" sx={{ mt: 1.5, fontSize: 12.5, fontWeight: 600, color: planningV2Colors.warnFg }}>
-              {draftVersionId !== null
-                ? `${pendingDraftEdits} modification(s) faite(s) après la génération ne sont pas encore dans le brouillon : enregistrez-les avant de déployer, ou réinitialisez-les.`
-                : `${pendingDraftEdits} modification(s) faite(s) après la génération ne sont pas dans les brouillons générés : réinitialisez-les, ou ouvrez le brouillon du mois concerné pour les enregistrer avant de déployer.`}
+              {`${pendingDraftEdits} modification(s) faite(s) après la génération ne sont pas encore dans le brouillon : enregistrez-les avant de déployer, ou réinitialisez-les.`}
             </Typography>
           )}
 
@@ -2071,10 +2193,37 @@ export function GeneratePlanningTab() {
           )}
         </Box>
 
-        <Inspector
+        {!isModification && (
+          <ConstructionInspector
+            options={constructionOptions}
+            line={selectedLine}
+            isAdjusted={!!selectedLineKey && construction.isAdjusted(selectedLineKey)}
+            isDraft={construction.versionIds !== null}
+            instrumentistOptions={instrumentistOptionsForSelected}
+            rosterLoading={!!selectedLine && selectedLineRosterQuery.isLoading}
+            nonAffiliatedCount={selectedPicker?.nonAffiliatedCount ?? 0}
+            showNonAffiliated={showNonAffiliated}
+            onShowNonAffiliatedChange={setShowNonAffiliated}
+            freedInstrumentists={freedForSelected}
+            readOnly={constructionLocked}
+            readOnlyHint={draftScopeNeedsConfirmation ? "Confirmez d'abord le périmètre de ce brouillon." : "Déploiement en cours…"}
+            adding={adding}
+            dateRange={constructionRange}
+            onEdit={(patch) => selectedLine && construction.change([selectedLine], (map, l) => editLine(map, l, patch))}
+            onRestore={() => selectedLine && construction.change([selectedLine], restoreLine)}
+            onDiscard={() => selectedLineKey && construction.changeByKey(selectedLineKey, (map) => discardAdjustment(map, selectedLineKey))}
+            onRemove={() => selectedLine && construction.change([selectedLine], removeLine)}
+            onPutBack={() => selectedLine && construction.change([selectedLine], putBackLine)}
+            onKeepChange={(issue) => selectedLineKey && construction.changeByKey(selectedLineKey, (map) => confirmChange(map, selectedLineKey, issue.field as keyof PlanningLineValues, issue.current))}
+            onDropChange={(issue) => selectedLineKey && construction.changeByKey(selectedLineKey, (map) => dropChange(map, selectedLineKey, issue.field as keyof PlanningLineValues))}
+            onStartAdd={openAddition}
+            onAdd={handleAdd}
+            onCancelAdd={() => setAdding(null)}
+          />
+        )}
+        {isModification && <Inspector
           line={selectedLine}
           isDirty={!!selectedLineKey && editedLines.has(selectedLineKey)}
-          isModification={isModification}
           instrumentistOptions={instrumentistOptionsForSelected}
           freedInstrumentists={freedForSelected}
           absencesLoading={!!selectedLine && selectedLineRosterQuery.isLoading}
@@ -2090,14 +2239,13 @@ export function GeneratePlanningTab() {
           onShowNonAffiliatedChange={setShowNonAffiliated}
           nonAffiliatedCount={selectedPicker?.nonAffiliatedCount ?? 0}
           previousLine={selectedLine && selectedLineKey && editedLines.has(selectedLineKey) ? baseByKey.get(selectedLineKey) ?? null : null}
-          canAddMission={isModification || (draftVersionId !== null && !draftScopeNeedsConfirmation)}
           isCreating={isCreatingMission}
           surgeonOptions={surgeonOptions}
           siteOptions={siteOptionsForCreate}
           onStartCreate={handleStartCreate}
           onSubmitCreate={handleSubmitCreate}
           onCancelCreate={handleCancelCreate}
-        />
+        />}
         </Stack>
       )}
 

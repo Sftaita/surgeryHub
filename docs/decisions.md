@@ -18547,3 +18547,90 @@ Recommandation : ne rien changer avant un retour d'usage des postes libres en pr
 - Conversion d'un poste nominatif (Batch 02b).
 - Préaffectation (Batches 04 et 05).
 - Activation du cron `app:free-posts:materialize` (autorisation distincte, D-9).
+
+## D-198 — Éditeur de construction du planning : modification complète et postes ponctuels (BL-141, 2026-12-30)
+
+**Contexte.** Dans « Construire », le manager ne pouvait changer que l'instrumentiste d'une ligne. Pour
+corriger un chirurgien, un site ou un horaire sur une seule date, il devait modifier le poste récurrent.
+Il ne pouvait pas non plus ajouter un poste ponctuel avant la publication.
+
+**Décision.** Chaque ligne du planning en construction peut être modifiée (chirurgien, site, instrumentiste,
+période, horaires), retirée ou rétablie, et des postes ponctuels peuvent être ajoutés. Seule la date choisie
+change. Aucun `SurgeonSchedulePost` n'est créé ni modifié.
+
+### Arbitrages de l'utilisateur
+
+1. Un changement de site se limite aux sites **du planning en construction**.
+2. Une salle occupée par un chirurgien remplaçant n'est pas proposée comme libre quand le chirurgien prévu
+   par le poste s'absente.
+3. Les conflits s'affichent dans l'interface. **Aucune notification** ne part vers les managers pendant la
+   construction.
+4. Un chirurgien non affilié au site donne un **avertissement non bloquant**, pour une modification comme
+   pour un ajout : aucune confirmation supplémentaire, aucune affiliation créée ou modifiée, aucune alerte.
+5. Les restrictions d'affiliation restent entières pour les réservations autonomes (D-194) et les demandes
+   de mission des chirurgiens.
+6. Les incompatibilités chirurgien / instrumentiste fonctionnent comme avant.
+
+### Choix techniques
+
+- **Intentions, pas lignes.** L'éditeur envoie des ajustements (`MODIFY`, `ADD`, `REMOVE`, `INCLUDE`) ; le
+  serveur recompose les lignes (`PlanningConstructionService`) à chaque aperçu, évaluation, génération et
+  enregistrement. Le frontend ne porte aucune règle : il affiche les `issues` reçues.
+- **Clé stable.** `lineKey` vaut `{postId}_{date d'occurrence}`, `add:<id>` pour un ajout, `m{missionId}` pour
+  une mission de brouillon sans origine connue. Un recalcul retrouve donc la même ligne.
+- **Jamais d'écrasement silencieux.** Chaque champ modifié est envoyé avec la valeur vue par le manager
+  (`base`). Si elle a changé entre-temps, la ligne porte `BASE_CHANGED` : le manager garde son choix ou
+  reprend la nouvelle valeur. Un ajustement dont la ligne n'existe plus est rendu dans
+  `unresolvedAdjustments`.
+- **Tout ou rien.** Une ligne modifiée ou ajoutée qui porte un problème bloquant fait refuser tout
+  l'enregistrement (409 `PLANNING_ADJUSTMENTS_INVALID`, avec la liste des lignes). Une affectation n'est jamais
+  retirée pour faire passer l'enregistrement.
+- **Saisie pendant une opération du serveur.** L'édition reste possible pendant un recalcul, une génération ou
+  un enregistrement. Au retour, seul ce qui a été saisi depuis l'envoi reste à enregistrer, exprimé par rapport
+  aux valeurs enregistrées. Une seconde opération, ou la sortie du planning, attend la fin de la première.
+- **Déploiement du planning.** Pendant « Déployer », l'éditeur est en lecture seule : aucune saisie, aucun ajout,
+  aucun retrait. Il redevient modifiable si le serveur refuse le déploiement.
+- **Retraits d'abord.** Les missions retirées sont supprimées avant tout contrôle, dans la même transaction :
+  leur instrumentiste peut être réaffecté dans le même enregistrement, quel que soit l'ordre des lignes. Un refus
+  annule aussi les retraits. À la génération, cela vaut pour une mission `DRAFT` reprise d'un autre brouillon,
+  jamais pour une mission créée à la main dans « Missions » (D-156).
+- **Anciens formats d'appel.** Une occurrence `SKIPPED` envoyée dans `lines` vaut retrait, sauf absence du
+  chirurgien ou mission publiée. Une occurrence déjà retirée le reste, qu'elle soit renvoyée ou omise : seul
+  `INCLUDE` la remet.
+- **Persistance.** Migration `Version20261230100000`, deux colonnes JSON nullables :
+  `mission.planning_adjustment` (marque « ajout manuel », clé, valeurs initiales) et
+  `planning_version.removed_occurrences` (occurrences retirées). Les retraits sont repris à la réouverture du
+  brouillon et à une nouvelle génération de la même période.
+- **Autorisations.** `PLANNING_MANAGE` (`PlanningVoter`), inchangé. Il n'existe pas de droits manager par site.
+
+### Contrôles
+
+| Bloquant | Avertissement ou information |
+|---|---|
+| Date hors période, horaires invalides, site hors du planning | Horaires hors des périodes du site |
+| Chirurgien invalide, absent ou en conflit horaire, y compris entre sites | Chirurgien non affilié au site |
+| Consultation en double | Double salle au bloc (D-119) |
+| Instrumentiste invalide, non affilié, absent, incompatible ou en conflit horaire | Salle libre D-194 le même jour, qui n'est pas réservée |
+| Valeur de départ changée ; salle déjà libérée | |
+
+### Compatibilité
+
+- Les missions qui ne sont plus `DRAFT` ne sont jamais modifiées (R-01). Le Mode Modification d'un planning
+  publié et les workflows post-déploiement sont inchangés.
+- D-194 : l'éditeur ne réserve, ne modifie et ne crée aucune salle libre. Un ajout exige un chirurgien.
+- Les anciens corps `overrideLines` et `lines` restent acceptés.
+
+### Limites connues
+
+- Avant la génération, les modifications vivent dans la page : recharger le navigateur les perd. Dès que le
+  brouillon existe, « Enregistrer les modifications » les conserve.
+- `previewVersion` ne couvre pas les missions déjà existantes ; leurs conflits sont recontrôlés à
+  l'enregistrement et au déploiement.
+- Un poste retiré d'un brouillon avant cette version n'a pas laissé de trace : il peut réapparaître.
+- Un poste ponctuel publié n'a pas de poste récurrent : il n'est pas relisté dans un nouvel aperçu du même
+  mois, mais il compte dans les conflits.
+- Une salle tenue par un remplaçant dans un brouillon supprimé ensuite n'est pas reproposée automatiquement.
+
+**Repli.** L'ancien code ignore les deux colonnes : aucune mission n'est perdue. Il ne connaît en revanche ni
+les marques ni les retraits. Avant un repli, publier ou supprimer les brouillons déjà modifiés, sinon il peut
+y afficher des doublons.

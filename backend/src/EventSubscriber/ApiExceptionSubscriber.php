@@ -108,6 +108,13 @@ final class ApiExceptionSubscriber implements EventSubscriberInterface
             $status = 409;
             $code = 'MISSION_NOT_DRAFT';
             $message = $e->getMessage() ?: 'Mission is not DRAFT';
+        } elseif ($e instanceof \App\Exception\PlanningAdjustmentsInvalidException) {
+            // D-198 — nothing was saved; each line says what to correct.
+            $status = 409;
+            $code = 'PLANNING_ADJUSTMENTS_INVALID';
+            $message = $e->getMessage();
+            $extra['lines'] = $e->getInvalidLines();
+            $extra['unresolvedAdjustments'] = $e->getUnresolved();
         } elseif ($e instanceof PlanningVersionNotDraftException) {
             $status = 409;
             $code = 'PLANNING_VERSION_NOT_DRAFT';

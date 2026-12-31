@@ -24,6 +24,7 @@ use App\Enum\OccurrenceExceptionType;
 use App\Enum\PlanningVersionScopeSource;
 use App\Enum\PlanningVersionStatus;
 use App\Enum\SchedulePrecision;
+use App\Exception\PlanningAdjustmentsInvalidException;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -299,6 +300,7 @@ class PlanningGeneratorServiceV2
                 $existingBlocked ? EligibilityReason::SURGEON_INCOMPATIBILITY->value : null,
                 $occurrenceDate,
             );
+            $lines[array_key_last($lines)] = array_merge($lines[array_key_last($lines)], self::missionSlotValues($existingMission, $this->displayName($existingMission->getSurgeon())));
             return;
         }
 
@@ -368,6 +370,30 @@ class PlanningGeneratorServiceV2
             $blocked ? EligibilityReason::SURGEON_INCOMPATIBILITY->value : null,
             $occurrenceDate,
         );
+        // D-198 — an existing DRAFT mission is shown with ITS surgeon, site and times: they are what
+        // is persisted (generate() never rewrites them unasked), and what will be published.
+        if ($existingMission !== null && $existingMission->getStatus() === MissionStatus::DRAFT) {
+            $lines[array_key_last($lines)] = array_merge($lines[array_key_last($lines)], self::missionSlotValues($existingMission, $this->displayName($existingMission->getSurgeon())));
+        }
+    }
+
+    /**
+     * D-198 — surgeon, site, date and times of a line, read from its mission.
+     *
+     * @return array<string, mixed>
+     */
+    public static function missionSlotValues(Mission $mission, string $surgeonName): array
+    {
+        return [
+            'date'             => $mission->getStartAt()->format('Y-m-d'),
+            'surgeonId'        => $mission->getSurgeon()->getId(),
+            'surgeonName'      => $surgeonName,
+            'surgeonPhotoPath' => $mission->getSurgeon()->getProfilePicturePath(),
+            'siteId'           => $mission->getSite()->getId(),
+            'siteName'         => $mission->getSite()->getName(),
+            'startTime'        => $mission->getStartAt()->format('H:i'),
+            'endTime'          => $mission->getEndAt()->format('H:i'),
+        ];
     }
 
     /**
@@ -427,7 +453,63 @@ class PlanningGeneratorServiceV2
         $absencesByUser = $this->loadAbsencesMap($from, $to);
         $shiftConfigs   = $this->loadShiftPeriodConfigs($siteIds);
 
-        return $this->hashPreviewInputs($allPosts, $absencesByUser, $shiftConfigs);
+        // D-198 — also covers each post's type, period and instrumentist, and its exceptions.
+        return hash('sha256', json_encode([
+            $this->hashPreviewInputs($allPosts, $absencesByUser, $shiftConfigs),
+            $this->hashOccurrenceInputs($allPosts, $from, $to),
+        ], \JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * Does $stored (PlanningVersion::previewHash) still describe the current planning inputs?
+     * D-198 — a draft generated before the fingerprint was extended carries the former one: it is
+     * still compared with the former computation, so no existing draft becomes « divergent » only
+     * because the computation changed.
+     */
+    public function matchesPreviewVersion(string $stored, string $month, ?int $siteId, ?array $explicitSiteIds = null): bool
+    {
+        if ($stored === $this->computePreviewVersion($month, $siteId, null, $explicitSiteIds)) {
+            return true;
+        }
+        [$periodStart, $periodEnd] = $this->monthRange($month);
+        $siteIds = $this->resolveSiteIds($siteId, null, $explicitSiteIds);
+        $from    = $periodStart->format('Y-m-d');
+        $to      = $periodEnd->format('Y-m-d');
+
+        return $stored === $this->hashPreviewInputs(
+            $this->loadActivePosts($siteIds, $from, $to, null),
+            $this->loadAbsencesMap($from, $to),
+            $this->loadShiftPeriodConfigs($siteIds),
+        );
+    }
+
+    /**
+     * @param SurgeonSchedulePost[] $allPosts
+     * @return array<string, list<int|string|null>>
+     */
+    private function hashOccurrenceInputs(array $allPosts, string $from, string $to): array
+    {
+        $data = [];
+        foreach ($allPosts as $post) {
+            $data['p' . $post->getId()] = [$post->getType()->value, $post->getPeriod()->value, $post->getInstrumentist()?->getId()];
+        }
+        [$byOriginal] = $this->loadOccurrenceExceptions(array_map(static fn (SurgeonSchedulePost $p) => $p->getId(), $allPosts));
+        foreach ($byOriginal as $key => $exception) {
+            $inMonth = static fn (?\DateTimeImmutable $d) => $d !== null && $d->format('Y-m-d') >= $from && $d->format('Y-m-d') <= $to;
+            if (!$inMonth($exception->getOccurrenceDate()) && !$inMonth($exception->getOverrideDate())) {
+                continue;
+            }
+            $data['e' . $key] = [
+                $exception->getType()->value,
+                $exception->getOverrideDate()?->format('Y-m-d'),
+                $exception->getOverrideStartTime()?->format('H:i'),
+                $exception->getOverrideEndTime()?->format('H:i'),
+                $exception->getOverrideInstrumentist()?->getId(),
+            ];
+        }
+        ksort($data);
+
+        return $data;
     }
 
     private function hashPreviewInputs(array $allPosts, array $absencesByUser, array $shiftConfigs): string
@@ -552,6 +634,37 @@ class PlanningGeneratorServiceV2
             // confirm a decision he just took). Recorded once the missions exist.
             $confirmedKeys    = [];
             $explicitMissions = [];
+            // D-198 — occurrences the manager removed: never recreated by a later save or reopen.
+            $version->setRemovedOccurrences(self::removedOccurrenceKeys($lines));
+            // D-198 — an existing DRAFT mission taken over by this generation leaves with its removed
+            // occurrence, before any check: its instrumentist is free for the other lines. A mission
+            // created by hand in Missions is never this planning's to delete (D-156).
+            $removedMissions = [];
+            foreach ($lines as $line) {
+                if (($line['removed'] ?? false) === true && ($line['existingMissionId'] ?? null) !== null) {
+                    $mission = $this->em->find(Mission::class, $line['existingMissionId']);
+                    if ($mission !== null && $mission->getStatus() === MissionStatus::DRAFT) {
+                        $removedMissions[(int) $mission->getId()] = $mission;
+                    }
+                }
+            }
+            foreach (PlanningDraftService::manuallyCreatedMissionIds($this->em, array_keys($removedMissions)) as $manualId) {
+                unset($removedMissions[$manualId]);
+            }
+            foreach ($removedMissions as $mission) {
+                PlanningDraftService::removeDraftMission($this->em, $mission);
+            }
+            // D-198 — existing DRAFT missions the manager modified get their new slot before any
+            // instrumentist is checked (two lines may exchange theirs).
+            foreach ($lines as $line) {
+                if (($line['adjusted'] ?? false) && $line['status'] !== 'SKIPPED' && ($line['existingMissionId'] ?? null) !== null) {
+                    $mission = $this->em->find(Mission::class, $line['existingMissionId']);
+                    if ($mission !== null && $mission->getStatus() === MissionStatus::DRAFT) {
+                        $this->applyAdjustedSlot($mission, $line);
+                    }
+                }
+            }
+            $this->em->flush();
 
             foreach ($lines as $line) {
                 if (is_string($line['multiRoomConfirmedKey'] ?? null) && $line['status'] !== 'SKIPPED') {
@@ -575,6 +688,7 @@ class PlanningGeneratorServiceV2
                         ? $this->em->find(User::class, $line['instrumentistId'])
                         : null;
                     $newInstrumentist = $this->guardInstrumentist($mission, $newInstrumentist, $rejected);
+                    self::assertAdjustmentAccepted($line, $newInstrumentist, $rejected);
                     $mission->setInstrumentist($newInstrumentist);
                     if ($newInstrumentist !== null && $this->isExplicitAssignment($line)) {
                         $explicitMissions[] = $mission;
@@ -660,7 +774,8 @@ class PlanningGeneratorServiceV2
         // not the enforcement gate). Bulk/pool-based: one extra preload query for the whole
         // version's period, not per-mission, to stay within the fixed-query-budget
         // discipline the rest of this generator already follows.
-        $this->conflictDetection->syncAlertsForVersion($version);
+        // D-198 — alerts only: no manager is notified while a planning is being constructed.
+        $this->conflictDetection->syncAlertsForVersion($version, notify: false);
 
         return $result;
     }
@@ -740,8 +855,140 @@ class PlanningGeneratorServiceV2
         return $post === null || $post->getInstrumentist()?->getId() !== (int) $instrumentistId;
     }
 
+    /**
+     * D-198 — keys ("postId_Y-m-d") of the occurrences the manager removed from this construction.
+     *
+     * @param array<int, array<string, mixed>> $lines
+     * @return list<string>
+     */
+    public static function removedOccurrenceKeys(array $lines): array
+    {
+        $keys = [];
+        foreach ($lines as $line) {
+            if (($line['removed'] ?? false) === true && (int) ($line['postId'] ?? 0) > 0) {
+                $keys[] = self::occurrenceKeyOf($line);
+            }
+        }
+
+        return $keys;
+    }
+
+    /** @param array<string, mixed> $line */
+    public static function occurrenceKeyOf(array $line): string
+    {
+        return $line['postId'] . '_' . self::occurrenceDateOf($line)->format('Y-m-d');
+    }
+
+    /**
+     * D-198 — writes a line's surgeon, site and times on its DRAFT mission (never on the recurring
+     * post). The instrumentist is taken off: the caller gives it back through guardInstrumentist(),
+     * checked against the new slot.
+     *
+     * @param array<string, mixed> $line composed by PlanningConstructionService, never by the client
+     */
+    public function applyAdjustedSlot(Mission $mission, array $line): void
+    {
+        $surgeon = $this->em->find(User::class, $line['surgeonId']);
+        $site    = $this->em->find(Hospital::class, $line['siteId']);
+        if ($surgeon === null || $site === null) {
+            throw new PlanningAdjustmentsInvalidException([$line]);
+        }
+        $mission->setSurgeon($surgeon);
+        $mission->setSite($site);
+        $this->setLineTimes($mission, $line);
+        $mission->setInstrumentist(null);
+        $this->setModificationMark($mission, $line);
+    }
+
+    /** @param array<string, mixed> $line */
+    private function setModificationMark(Mission $mission, array $line): void
+    {
+        if ($mission->isManualPlanningAddition()) {
+            return;
+        }
+        $mission->setPlanningAdjustment(($line['modified'] ?? false) === true && is_array($line['initial'] ?? null)
+            ? ['initial' => array_intersect_key($line['initial'], array_flip(PlanningConstructionService::FIELDS))]
+            : null);
+    }
+
+    /** @param array<string, mixed> $line */
+    private function setLineTimes(Mission $mission, array $line): void
+    {
+        // Same Brussels wall-clock construction as createMissionFromLine() — see D-066.
+        $day = new \DateTimeImmutable($line['date'], new \DateTimeZone(\App\Doctrine\Type\BusinessDateTimeImmutableType::BUSINESS_TIMEZONE));
+        [$h1, $m1] = explode(':', $line['startTime']);
+        [$h2, $m2] = explode(':', $line['endTime']);
+        $mission->setStartAt($day->setTime((int) $h1, (int) $m1));
+        $mission->setEndAt($day->setTime((int) $h2, (int) $m2));
+    }
+
+    /**
+     * D-198 — a person the manager put on a line himself is never silently dropped: when the
+     * check under lock refuses her after all (concurrent change), nothing is saved.
+     *
+     * @param array<string, mixed> $line
+     * @param array<int, array<string, mixed>> $rejected
+     */
+    public static function assertAdjustmentAccepted(array $line, ?User $accepted, array $rejected): void
+    {
+        if (($line['adjusted'] ?? false) !== true || ($line['instrumentistId'] ?? null) === null || $accepted !== null) {
+            return;
+        }
+        $reasons = ($rejected[array_key_last($rejected)] ?? [])['reasons'] ?? [];
+        $line['issues'][] = [
+            'code'     => 'INSTRUMENTIST_REFUSED',
+            'severity' => PlanningConstructionService::BLOCKING,
+            'field'    => 'instrumentistId',
+            'message'  => "L'instrumentiste choisi n'est plus disponible pour ce créneau.",
+            'reasons'  => $reasons,
+        ];
+        throw new PlanningAdjustmentsInvalidException([$line]);
+    }
+
+    /**
+     * CAS C (D-116) / D-198 — a one-off addition of the construction editor, never tied to a
+     * SurgeonSchedulePost (never invent a Post for a punctual add), and marked as such so that no
+     * recurring post claims it as its own occurrence. The mission stays DRAFT, pre-publication:
+     * no AuditEvent, no message — same convention as every other draft line.
+     *
+     * @param array<string, mixed> $line
+     * @param array<int, array<string, mixed>> $rejected
+     */
+    public function createAdHocMission(array $line, PlanningVersion $version, User $actor, array &$rejected): ?Mission
+    {
+        $site    = ($line['siteId'] ?? null) !== null ? $this->em->find(Hospital::class, $line['siteId']) : null;
+        $surgeon = ($line['surgeonId'] ?? null) !== null ? $this->em->find(User::class, $line['surgeonId']) : null;
+        $type    = MissionType::tryFrom((string) ($line['missionType'] ?? ''));
+        if ($site === null || $surgeon === null || $type === null) {
+            return null;
+        }
+        $instrumentist = ($line['instrumentistId'] ?? null) !== null
+            ? $this->em->find(User::class, $line['instrumentistId'])
+            : null;
+
+        $mission = new Mission();
+        $mission->setStatus(MissionStatus::DRAFT);
+        $mission->setType($type);
+        $mission->setSurgeon($surgeon);
+        $mission->setSite($site);
+        $this->setLineTimes($mission, $line);
+        $mission->setSchedulePrecision(SchedulePrecision::EXACT);
+        $mission->setCreatedBy($actor);
+        $mission->setPlanningVersion($version);
+        $key = (string) ($line['lineKey'] ?? '');
+        $mission->setPlanningAdjustment(['manual' => true] + (str_starts_with($key, PlanningConstructionService::ADDITION_PREFIX) ? ['key' => $key] : []));
+        $accepted = $this->guardInstrumentist($mission, $instrumentist, $rejected);
+        self::assertAdjustmentAccepted($line, $accepted, $rejected);
+        $mission->setInstrumentist($accepted);
+
+        return $mission;
+    }
+
     public function createMissionFromLine(array $line, PlanningVersion $version, User $actor, array &$rejected): ?Mission
     {
+        if ((int) ($line['postId'] ?? 0) <= 0) {
+            return $this->createAdHocMission($line, $version, $actor, $rejected);
+        }
         $post = $this->em->find(SurgeonSchedulePost::class, $line['postId']);
         if ($post === null) { return null; }
 
@@ -775,7 +1022,10 @@ class PlanningGeneratorServiceV2
         $mission->setCreatedBy($actor);
         $mission->setPlanningVersion($version);
         $mission->linkToScheduleOccurrence($post, self::occurrenceDateOf($line));
-        $mission->setInstrumentist($this->guardInstrumentist($mission, $instrumentist, $rejected));
+        $this->setModificationMark($mission, $line);
+        $accepted = $this->guardInstrumentist($mission, $instrumentist, $rejected);
+        self::assertAdjustmentAccepted($line, $accepted, $rejected);
+        $mission->setInstrumentist($accepted);
 
         return $mission;
     }
@@ -792,7 +1042,7 @@ class PlanningGeneratorServiceV2
     public function adoptOccurrenceLink(Mission $mission, array $line): void
     {
         $postId = (int) ($line['postId'] ?? 0);
-        if ($postId <= 0 || $mission->getStatus() !== MissionStatus::DRAFT || $mission->getSchedulePost() !== null) {
+        if ($postId <= 0 || $mission->getStatus() !== MissionStatus::DRAFT || $mission->getSchedulePost() !== null || $mission->isManualPlanningAddition()) {
             return;
         }
         $post = $this->em->find(SurgeonSchedulePost::class, $postId);
@@ -864,7 +1114,7 @@ class PlanningGeneratorServiceV2
      * @param int[]|null $explicitSiteIds
      * @return int[]
      */
-    private function resolveSiteIds(?int $siteId, ?int $siteGroupId, ?array $explicitSiteIds = null): array
+    public function resolveSiteIds(?int $siteId, ?int $siteGroupId, ?array $explicitSiteIds = null): array
     {
         if ($explicitSiteIds !== null) {
             return $explicitSiteIds;
@@ -1102,10 +1352,11 @@ class PlanningGeneratorServiceV2
 
         $q = $this->em->createQuery(
             'SELECT m FROM App\Entity\Mission m
+             LEFT JOIN m.schedulePost occurrencePost
              WHERE m.startAt >= :poolFrom
                AND m.startAt <= :poolTo
                AND m.status NOT IN (:excluded)
-               AND (m.site IN (:poolSiteIds) OR m.instrumentist IS NOT NULL)'
+               AND (m.site IN (:poolSiteIds) OR m.instrumentist IS NOT NULL OR occurrencePost.site IN (:poolSiteIds))'
         )
             ->setParameter('poolFrom', $fromDt, \Doctrine\DBAL\Types\Types::DATETIME_IMMUTABLE)
             ->setParameter('poolTo', $toDt, \Doctrine\DBAL\Types\Types::DATETIME_IMMUTABLE)
@@ -1118,6 +1369,10 @@ class PlanningGeneratorServiceV2
         $poolSites = array_flip(array_map('intval', $siteIds));
         $pool      = [];
         foreach ($missions as $mission) {
+            // D-198 — by its stable link too, whatever its surgeon, site or times have become.
+            if ($mission->scheduleOccurrenceKey() !== null) {
+                $pool[self::OCCURRENCE_POOL_PREFIX . $mission->scheduleOccurrenceKey()][] = $mission;
+            }
             $surgeon = $mission->getSurgeon();
             $site    = $mission->getSite();
             if ($surgeon === null || $site === null || !isset($poolSites[(int) $site->getId()])) {
@@ -1130,6 +1385,8 @@ class PlanningGeneratorServiceV2
         // D-196 — the instrumentist index spans every site (not only the generation's).
         return [$pool, $this->buildInstrumentistIndex([$missions])];
     }
+
+    private const OCCURRENCE_POOL_PREFIX = 'occurrence:';
 
     /**
      * Same multi-room claim priority as V1 (D-035): exact instrumentist match first,
@@ -1160,19 +1417,15 @@ class PlanningGeneratorServiceV2
             return null;
         }
 
-        $key        = $surgeon->getId() . '_' . $site->getId() . '_' . $day->format('Y-m-d');
-        $candidates = $pool[$key] ?? [];
-        if (empty($candidates)) {
-            return null;
-        }
-
         // D-156 — the occurrence's OWN mission first, by its stable link (post + occurrence
         // date), never by the times: two rooms of the same surgeon, site and identical times
         // are never swapped. A live mission is preferred to a cancelled one of the same
         // occurrence (a cancelled mission keeps its link, its successor carries it too).
+        // D-198 — looked up by the link alone: a mission whose surgeon, site or times were
+        // changed is still this occurrence, never a reason to propose it a second time.
         if ($post !== null && $occurrenceDate !== null) {
             $occurrenceKey = $post->getId() . '_' . $occurrenceDate;
-            $own = array_values(array_filter($candidates, static fn (Mission $m) => !isset($claimedIds[$m->getId()]) && $m->scheduleOccurrenceKey() === $occurrenceKey));
+            $own = array_values(array_filter($pool[self::OCCURRENCE_POOL_PREFIX . $occurrenceKey] ?? [], static fn (Mission $m) => !isset($claimedIds[$m->getId()])));
             usort($own, static fn (Mission $a, Mission $b) => [(int) ($a->getStatus() === MissionStatus::CANCELLED), $a->getId()]
                 <=> [(int) ($b->getStatus() === MissionStatus::CANCELLED), $b->getId()]);
             if ($own !== []) {
@@ -1184,7 +1437,12 @@ class PlanningGeneratorServiceV2
         // A mission linked to another occurrence is never claimed by this one. Only missions
         // without a link (manual, surgeon request, room takeover, generated before the link
         // existed) fall back to the historical matching by times below.
-        $candidates = array_filter($candidates, static fn (Mission $m) => $m->scheduleOccurrenceKey() === null);
+        // D-198 — a manual addition of the construction editor is nobody's occurrence.
+        $key        = $surgeon->getId() . '_' . $site->getId() . '_' . $day->format('Y-m-d');
+        $candidates = array_filter($pool[$key] ?? [], static fn (Mission $m) => $m->scheduleOccurrenceKey() === null && !$m->isManualPlanningAddition());
+        if ($candidates === []) {
+            return null;
+        }
 
         $slotStartMins = $this->hhmm2mins($slotStart->format('H:i'));
         $slotInstId    = $slotInstrumentist?->getId();
@@ -1362,6 +1620,8 @@ class PlanningGeneratorServiceV2
         return [
             'date'                      => $day->format('Y-m-d'),
             'postId'                    => $post->getId(),
+            // D-198 — stable identity of the line in the construction editor.
+            'lineKey'                   => $post->getId() . '_' . ($occurrenceDate ?? $day->format('Y-m-d')),
             // D-156 — the post occurrence this line stands for (original date of a MOVED one):
             // with postId, the stable identity createMissionFromLine() stores on the mission.
             'occurrenceDate'            => $occurrenceDate ?? $day->format('Y-m-d'),

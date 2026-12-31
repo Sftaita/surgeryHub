@@ -4,6 +4,8 @@
 > Planning V2). Créé par l'audit global du 2026-12-12 (`docs/audits/2026-12-12-audit-global.md`).
 > Règles de tenue : `CLAUDE.md` § « Gouvernance du backlog ».
 >
+> - **Mise à jour du 2026-12-30** : BL-141 (D-198, éditeur de construction du planning) ouvert,
+>   implémenté sur `feat/planning-construction-editor`, non fusionné.
 > - **Mise à jour du 2026-12-28 (mise en production)** : #134, #135 et #136 fusionnées, `v2026.12.28-prod`
 >   (`962d4f54`, OFFICIAL) ; BL-138 clos (DEPLOYED) ; D-194 (BL-074) reste ouvert pour les Batches 02b,
 >   04 et 05 ; cron des postes libres activé ; BL-140 noté (le cron du serveur ignore `CRON_TZ`).
@@ -209,6 +211,17 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 
   Chaque batch fait l'objet d'une PR distincte. Aucune fusion, migration de production, activation de cron ni
   déploiement sans accord explicite.
+
+### BL-141 — D-198 : éditeur de construction du planning, modification complète et postes ponctuels
+- **Module** : Planning V2. **Statut** : `IN_PROGRESS` depuis le 2026-12-30 (implémenté sur branche, non
+  fusionné). **Priorité** : P1 (demande de l'utilisateur).
+- **Réf.** : registre `D-198` ; ADR D-198 (`docs/decisions.md`) ; branche `feat/planning-construction-editor`.
+- **Besoin.** Avant publication, modifier chirurgien, site, instrumentiste et horaires d'une seule date, et
+  ajouter un poste ponctuel, sans toucher aux postes récurrents.
+- **État réel.** Backend, interface, tests et recette navigateur locale terminés. Migration additive
+  `Version20261230100000` (deux colonnes JSON nullables).
+- **Prochaine action.** Revue et validation fonctionnelle par l'utilisateur. Aucune fusion ni mise en production
+  sans accord explicite.
 
 ## 3. Améliorations P2
 
@@ -608,6 +621,7 @@ l'est. Tout élément ouvert du registre doit avoir au moins un lien.
 | `D-196` | BL-060 | livraison |
 | `D-194` | BL-074 | livraison |
 | `BL-138-AFFILIATION-CHIRURGIEN` | BL-138 | livraison |
+| `D-198` | BL-141 | livraison |
 | `D-193` | BL-062 | livraison |
 | `D-195` | BL-093 | livraison |
 | `D-197` | BL-123 | livraison |

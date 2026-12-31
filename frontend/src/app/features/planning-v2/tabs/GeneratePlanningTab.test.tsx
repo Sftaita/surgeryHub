@@ -4,7 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { GeneratePlanningTab } from "./GeneratePlanningTab";
-import type { PreviewLineV2, PreviewResponseV2 } from "../api/planningV2.types";
+import type { PlanningAdjustmentsInput, PreviewLineV2, PreviewResponseV2 } from "../api/planningV2.types";
+import { composeLines } from "./constructionServer.testutil";
 
 // Recette D-156 (2026-10-19) — these full-editor flows (MUI Autocomplete, many userEvent
 // steps) take 5–11 s on a loaded machine, already timing out on main at 5/10 s: a
@@ -46,6 +47,8 @@ vi.mock("../api/planningV2.api", () => ({
     lines: [], summary: { total: 0, covered: 0, uncovered: 0, skipped: 0, conflict: 0, modified: 0 },
     previewVersion: "hash", divergent: false, generatedAt: "2026-06-01T00:00:00Z",
   }),
+  evaluateDraft: vi.fn(),
+  getShiftPeriods: vi.fn().mockResolvedValue({ items: [] }),
   updateDraft: vi.fn(),
   deletePlanningVersionDraft: vi.fn(),
   // D-091 follow-up
@@ -113,6 +116,16 @@ function line(overrides: Partial<PreviewLineV2>): PreviewLineV2 {
     existingInstrumentistName: null, freedFrom: false,
     ...overrides,
   };
+}
+
+/** D-198 — the server replays the editor's adjustments on its own lines. */
+function mockPreview(preview: PreviewResponseV2) {
+  (planningV2Api.previewPlanningV2 as ReturnType<typeof vi.fn>).mockImplementation(async (input: PlanningAdjustmentsInput) => ({ ...preview, lines: composeLines(preview.lines, input) }));
+}
+
+function mockDraft<T extends { lines: PreviewLineV2[] }>(draft: T) {
+  (planningV2Api.reopenDraft as ReturnType<typeof vi.fn>).mockReset().mockResolvedValue(draft);
+  (planningV2Api.evaluateDraft as ReturnType<typeof vi.fn>).mockReset().mockImplementation(async (_id: number, input: PlanningAdjustmentsInput) => ({ ...draft, lines: composeLines(draft.lines, input) }));
 }
 
 function renderTab() {
@@ -255,7 +268,7 @@ describe("GeneratePlanningTab — réaffectation d'instrumentiste (Preview Edito
       previewVersion: "v-1",
       generatedAt: "2026-06-01T00:00:00Z",
     };
-    (planningV2Api.previewPlanningV2 as ReturnType<typeof vi.fn>).mockResolvedValue(preview);
+    mockPreview(preview);
     (planningV2Api.generatePlanningV2 as ReturnType<typeof vi.fn>).mockResolvedValue({ versionId: 1, created: 1, updated: 0, skipped: 0 });
 
     renderTab();
@@ -272,18 +285,19 @@ describe("GeneratePlanningTab — réaffectation d'instrumentiste (Preview Edito
     await waitFor(() => expect(screen.getByRole("option", { name: /Diane Lefebvre/ })).not.toHaveAttribute("aria-disabled", "true"));
     await user.click(screen.getByRole("option", { name: /Diane Lefebvre/ }));
 
-    // The line now shows the new instrumentist and an "Édité" badge instead of the popover trigger text.
+    // The line now shows the new instrumentist and a « Modifié » badge instead of the popover trigger text.
     await waitFor(() => expect(screen.queryByText("À pourvoir")).not.toBeInTheDocument());
     expect(screen.getAllByText("Diane Lefebvre").length).toBeGreaterThan(0);
-    expect(screen.getByText("Édité")).toBeInTheDocument();
+    expect(await screen.findByTestId("line-modified")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Générer avec modifications" }));
 
     await waitFor(() => expect(planningV2Api.generatePlanningV2).toHaveBeenCalled());
     const call = (planningV2Api.generatePlanningV2 as ReturnType<typeof vi.fn>).mock.calls[0][0];
     expect(call.previewVersion).toBe("v-1");
-    expect(call.lines).toHaveLength(1);
-    expect(call.lines[0]).toMatchObject({ instrumentistId: 9, instrumentistName: "Diane Lefebvre", status: "COVERED" });
+    // D-198 — only what the manager changed; the server recomposes the lines itself.
+    expect(call.lines).toBeUndefined();
+    expect(call.adjustments).toEqual([{ lineKey: `${currentMonthDate}-1`, action: "MODIFY", base: { instrumentistId: null }, changes: { instrumentistId: 9 } }]);
   });
 
   it("D-152 — un poste dont l'instrumentiste par défaut est incompatible s'affiche « Bloqué », jamais « OK », et se corrige", async () => {
@@ -296,7 +310,7 @@ describe("GeneratePlanningTab — réaffectation d'instrumentiste (Preview Edito
       previewVersion: "v-1",
       generatedAt: "2026-06-01T00:00:00Z",
     };
-    (planningV2Api.previewPlanningV2 as ReturnType<typeof vi.fn>).mockResolvedValue(preview);
+    mockPreview(preview);
     (planningV2Api.fetchRosterEligibility as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       policy: "STRICT_ASSIGNMENT",
       candidates: [
@@ -326,7 +340,7 @@ describe("GeneratePlanningTab — réaffectation d'instrumentiste (Preview Edito
     // Another instrumentist: the line is no longer blocked.
     await user.click(screen.getByRole("option", { name: /Marc Petit/ }));
     await waitFor(() => expect(screen.queryByText("Bloqué — instrumentiste incompatible")).not.toBeInTheDocument());
-    expect(screen.getAllByText("OK")).toHaveLength(okBefore + 1);
+    await waitFor(() => expect(screen.getAllByText("OK")).toHaveLength(okBefore + 1));
   });
 
   it("D-101 — signale explicitement au manager une affectation refusée par le backend (jamais silencieuse)", async () => {
@@ -400,7 +414,7 @@ describe("GeneratePlanningTab — réaffectation d'instrumentiste (Preview Edito
       previewVersion: "v-1",
       generatedAt: "2026-06-01T00:00:00Z",
     };
-    (planningV2Api.previewPlanningV2 as ReturnType<typeof vi.fn>).mockResolvedValue(preview);
+    mockPreview(preview);
 
     renderTab();
     await selectSite(user);
@@ -420,7 +434,7 @@ describe("GeneratePlanningTab — réaffectation d'instrumentiste (Preview Edito
     await user.click(screen.getByRole("button", { name: "Assigner" }));
 
     await waitFor(() => expect(screen.getAllByText("Marc Petit").length).toBeGreaterThanOrEqual(2));
-    expect(screen.getAllByText("Édité")).toHaveLength(2);
+    expect(await screen.findAllByTestId("line-modified")).toHaveLength(2);
   });
 });
 
@@ -475,7 +489,7 @@ describe("GeneratePlanningTab — indicateurs congé / déjà affecté dans le s
       previewVersion: "v-1",
       generatedAt: "2026-06-01T00:00:00Z",
     };
-    (planningV2Api.previewPlanningV2 as ReturnType<typeof vi.fn>).mockResolvedValue(preview);
+    mockPreview(preview);
 
     renderTab();
     await selectSite(user);
@@ -499,7 +513,7 @@ describe("GeneratePlanningTab — indicateurs congé / déjà affecté dans le s
     await user.click(dianeOption);
 
     // Only the edited line is touched; the 08:00–13:00 line keeps Diane (never emptied).
-    await waitFor(() => expect(screen.getAllByText("Édité")).toHaveLength(1));
+    await waitFor(() => expect(screen.getAllByTestId("line-modified")).toHaveLength(1));
     expect(screen.queryByText("À pourvoir")).not.toBeInTheDocument();
     expect(screen.getAllByText("Diane Lefebvre").length).toBeGreaterThanOrEqual(2);
   });
@@ -1342,9 +1356,9 @@ describe("GeneratePlanningTab — Brouillons (CAS D, D-115)", () => {
     await user.click(screen.getByRole("button", { name: "Enregistrer les modifications" }));
 
     await waitFor(() => expect(planningV2Api.updateDraft).toHaveBeenCalled());
-    const [versionId, lines] = (planningV2Api.updateDraft as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [versionId, input] = (planningV2Api.updateDraft as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(versionId).toBe(77);
-    expect(lines[0]).toMatchObject({ existingMissionId: 501, instrumentistId: 9 });
+    expect(input).toEqual({ adjustments: [], multiRoomConfirmedKeys: [] });
     // Reuses the exact same post-generate() UI (Déployer becomes available) — no separate draft-save screen.
     expect(await screen.findByRole("button", { name: /Déployer/ })).toBeInTheDocument();
   });
@@ -1374,7 +1388,7 @@ describe("GeneratePlanningTab — Brouillons (CAS D, D-115)", () => {
   // PlanningV2DraftControllerTest's backend regressions for the same invariant).
   it("'Ajouter' est disponible sur un brouillon rouvert et envoie la nouvelle ligne via updateDraft, jamais applyModifications", async () => {
     mockHistoryWithOneDraft();
-    (planningV2Api.reopenDraft as ReturnType<typeof vi.fn>).mockResolvedValue(draftReopenResponse());
+    mockDraft(draftReopenResponse());
     (planningV2Api.updateDraft as ReturnType<typeof vi.fn>).mockResolvedValue({ created: 1, updated: 1, removed: 0, skipped: 0, rejectedAssignments: [] });
     // Shared, never-reset module-level mock — an earlier Modification-mode test in this
     // file already called applyModifications; the "never called" assertion below must
@@ -1386,9 +1400,10 @@ describe("GeneratePlanningTab — Brouillons (CAS D, D-115)", () => {
     await user.click(await screen.findByText("Ouvrir"));
     await screen.findByText("Diane Lefebvre");
 
-    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+    await user.click(screen.getByRole("button", { name: "Ajouter un poste" }));
 
     const dateField = await screen.findByLabelText("Date");
+    // The draft covers June 2026 only: a date outside of it is not taken.
     await user.type(dateField, "2026-06-20");
 
     // "Dr Martin" already appears as the existing mission's surgeon in the background
@@ -1401,29 +1416,26 @@ describe("GeneratePlanningTab — Brouillons (CAS D, D-115)", () => {
     // match by regex rather than the exact visible label.
     await user.click(await screen.findByRole("option", { name: /Dr Martin/ }));
 
-    const siteLabel = screen.getByText("Site");
-    const siteInput = siteLabel.closest("div")!.querySelector("input")!;
-    await user.click(siteInput);
-    await user.click(await screen.findByRole("option", { name: "Delta" }));
+    // Single-site draft: its site is already chosen.
+    expect(screen.getByText("Site").closest("div")!.querySelector("input")).toHaveValue("Delta");
 
-    const submitButtons = screen.getAllByRole("button", { name: "Ajouter" });
-    await user.click(submitButtons[submitButtons.length - 1]);
+    await user.type(screen.getByLabelText("Début"), "08:00");
+    await user.type(screen.getByLabelText("Fin"), "13:00");
+    await user.click(screen.getByRole("button", { name: "Ajouter au planning" }));
+    expect(await screen.findByTestId("line-manual")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Enregistrer les modifications" })).toBeEnabled(), { timeout: 8000 });
 
     await user.click(screen.getByRole("button", { name: "Enregistrer les modifications" }));
 
     await waitFor(() => expect(planningV2Api.updateDraft).toHaveBeenCalled());
     // .lastCall, not .calls[0] — an earlier test in this file already called updateDraft
     // once (shared, never-reset module-level mock), so [0] would grab that stale call.
-    const [versionId, lines] = (planningV2Api.updateDraft as ReturnType<typeof vi.fn>).mock.lastCall!;
+    const [versionId, input] = (planningV2Api.updateDraft as ReturnType<typeof vi.fn>).mock.lastCall!;
     expect(versionId).toBe(77);
-    // The staged addition has no existingMissionId yet — this is what tells
-    // PlanningDraftService::update() to route it to createAdHocDraftMission(), never
-    // createMissionFromLine()/createPostDeploy() (postId <= 0, the editor's own
-    // negative-decrementing convention for a manual, non-Post add).
-    const newLine = lines.find((l: PreviewLineV2) => l.existingMissionId === null);
-    expect(newLine).toBeDefined();
-    expect(newLine.postId).toBeLessThanOrEqual(0);
-    expect(newLine.date).toBe("2026-06-20");
+    expect(input.adjustments).toEqual([{
+      lineKey: expect.stringMatching(/^add:/), action: "ADD",
+      values: { date: "2026-06-20", siteId: 1, surgeonId: 1, missionType: "BLOCK", startTime: "08:00", endTime: "13:00", instrumentistId: null },
+    }]);
     expect((planningV2Api.applyModifications as ReturnType<typeof vi.fn>).mock.calls.length).toBe(applyModificationsCallsBefore);
     // Stabilisation pré-déploiement D-118 (2026-09-12) — correctif indépendant, sans
     // rapport avec D-118 : cette séquence enchaîne 7+ interactions userEvent réalistes
@@ -1456,7 +1468,7 @@ describe("GeneratePlanningTab — Brouillons (CAS D, D-115)", () => {
       lines: [line({ date, status: "UNCOVERED", existingMissionId: 601 })],
       summary: { total: 1, covered: 0, uncovered: 1, skipped: 0, conflict: 0, modified: 0 },
     };
-    (planningV2Api.reopenDraft as ReturnType<typeof vi.fn>).mockReset().mockResolvedValue(persisted);
+    mockDraft(persisted);
     (planningV2Api.updateDraft as ReturnType<typeof vi.fn>).mockReset().mockResolvedValue({ created: 0, updated: 1, removed: 0, skipped: 0, rejectedAssignments: [] });
     const deployCallsBefore = (planningV2Api.deployPlanningV2 as ReturnType<typeof vi.fn>).mock.calls.length;
     const user = userEvent.setup();
@@ -1477,11 +1489,12 @@ describe("GeneratePlanningTab — Brouillons (CAS D, D-115)", () => {
     expect(await screen.findByTestId("pending-draft-edits")).toHaveTextContent("pas encore dans le brouillon");
     expect(screen.queryByRole("button", { name: /Déployer le planning/ })).not.toBeInTheDocument();
 
+    await waitFor(() => expect(screen.getByTestId("save-draft-before-deploy")).toBeEnabled());
     await user.click(screen.getByTestId("save-draft-before-deploy"));
     await waitFor(() => expect(planningV2Api.updateDraft).toHaveBeenCalledTimes(1));
     const [versionId, sent] = (planningV2Api.updateDraft as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(versionId).toBe(88);
-    expect(sent[0]).toMatchObject({ existingMissionId: 601, instrumentistId: 9 });
+    expect(sent.adjustments).toEqual([{ lineKey: "m601", action: "MODIFY", base: { instrumentistId: null }, changes: { instrumentistId: 9 } }]);
 
     // Saved: the persisted draft is reloaded, deploy is available again, nothing was deployed meanwhile.
     await waitFor(() => expect(planningV2Api.reopenDraft).toHaveBeenCalledTimes(2));
@@ -1583,7 +1596,7 @@ describe("GeneratePlanningTab — confirmation ciblée multi-salles (D-156)", ()
     const user = userEvent.setup();
     (planningV2Api.previewPlanningV2 as ReturnType<typeof vi.fn>).mockResolvedValue({ ...draft, lines: draft.lines.map((l) => ({ ...l, existingMissionId: null })) });
     (planningV2Api.generatePlanningV2 as ReturnType<typeof vi.fn>).mockResolvedValue({ versionId: 91, created: 4, updated: 0, skipped: 0, rejectedAssignments: [] });
-    (planningV2Api.reopenDraft as ReturnType<typeof vi.fn>).mockReset().mockResolvedValue(draft);
+    mockDraft(draft);
     (planningV2Api.updateDraft as ReturnType<typeof vi.fn>).mockReset().mockResolvedValue({ created: 0, updated: 4, removed: 0, skipped: 0, rejectedAssignments: [] });
     renderTab();
     await selectSite(user);
@@ -1611,11 +1624,10 @@ describe("GeneratePlanningTab — confirmation ciblée multi-salles (D-156)", ()
     expect(screen.getAllByText("Multi-salles — affectation à confirmer")).toHaveLength(2);
     expect(screen.getByTestId("multi-room-pending")).toHaveTextContent("1 affectation(s)");
 
+    await waitFor(() => expect(screen.getByTestId("save-draft-before-deploy")).toBeEnabled());
     await user.click(screen.getByTestId("save-draft-before-deploy"));
     await waitFor(() => expect(planningV2Api.updateDraft).toHaveBeenCalledTimes(1));
-    const sent = (planningV2Api.updateDraft as ReturnType<typeof vi.fn>).mock.calls[0][1] as PreviewLineV2[];
-    expect(sent.filter((l) => l.multiRoomConfirmedKey === "k1").map((l) => l.existingMissionId)).toEqual([701, 702]);
-    expect(sent.filter((l) => l.multiRoomGroupKey === "k2").every((l) => !l.multiRoomConfirmedKey)).toBe(true);
+    expect((planningV2Api.updateDraft as ReturnType<typeof vi.fn>).mock.calls[0][1]).toEqual({ adjustments: [], multiRoomConfirmedKeys: ["k1"] });
   });
 
   it("confirme plusieurs dates sélectionnées en une fois, et autorise le déploiement une fois confirmées côté serveur", async () => {
@@ -1628,6 +1640,7 @@ describe("GeneratePlanningTab — confirmation ciblée multi-salles (D-156)", ()
     expect(screen.queryByText("Multi-salles — affectation à confirmer")).not.toBeInTheDocument();
 
     (planningV2Api.reopenDraft as ReturnType<typeof vi.fn>).mockResolvedValue(draftWithGroups(d1, d2, "CONFIRMED"));
+    await waitFor(() => expect(screen.getByTestId("save-draft-before-deploy")).toBeEnabled());
     await user.click(screen.getByTestId("save-draft-before-deploy"));
     await waitFor(() => expect(planningV2Api.reopenDraft).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole("button", { name: /Déployer le planning/ })).toBeEnabled();

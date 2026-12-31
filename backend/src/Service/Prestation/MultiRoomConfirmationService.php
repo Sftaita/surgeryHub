@@ -181,6 +181,32 @@ class MultiRoomConfirmationService
     }
 
     /**
+     * D-198 — confirmation state of the groups of a planning being composed (unsaved adjustments
+     * included): exactly what recordFromSave() would confirm if it were saved now.
+     *
+     * @param array<int, array<string, mixed>> &$lines already annotated by PrestationGrouping
+     * @param list<string> $confirmedKeys groups confirmed in the editor
+     */
+    public function annotateComposedLines(array &$lines, ?PlanningVersion $version, array $confirmedKeys): void
+    {
+        $confirmed = array_fill_keys($confirmedKeys, true);
+        foreach ($lines as $line) {
+            if (($line['multiRoomGroupKey'] ?? null) !== null && ($line['instrumentistAdjusted'] ?? false)) {
+                $confirmed[$line['multiRoomGroupKey']] = true;
+            }
+        }
+        $saved = $version !== null ? $this->confirmedFingerprints($version) : [];
+        foreach ($lines as &$line) {
+            $key = $line['multiRoomGroupKey'] ?? null;
+            $line['multiRoomConfirmation'] = $key === null ? null : (isset($confirmed[$key]) || isset($saved[$key]) ? 'CONFIRMED' : 'REQUIRED');
+            if ($key !== null && in_array($key, $confirmedKeys, true)) {
+                $line['multiRoomConfirmedKey'] = $key;
+            }
+        }
+        unset($line);
+    }
+
+    /**
      * Shape of the 409 MULTI_ROOM_CONFIRMATION_REQUIRED entries.
      *
      * @param list<list<Mission>> $groups

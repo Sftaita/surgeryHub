@@ -22,8 +22,8 @@ final class MissionInstrumentistWriteArchitectureTest extends TestCase
     private const EXCEPTIONS = [
         'src/Service/MissionAssignmentService.php' => [3, 'D-150 — the single writer for published missions (assign / unassign / same-person continuation)'],
         'src/Service/MissionService.php' => [3, 'DRAFT only — create() builds a DRAFT, assignInstrumentistDraft() guards status DRAFT'],
-        'src/Service/PlanningDraftService.php' => [2, 'DRAFT only — planning editor of a version not yet deployed'],
-        'src/Service/PlanningGeneratorServiceV2.php' => [4, 'DRAFT only — generator of a version not yet deployed'],
+        'src/Service/PlanningDraftService.php' => [1, 'DRAFT only — planning editor of a version not yet deployed'],
+        'src/Service/PlanningGeneratorServiceV2.php' => [6, 'DRAFT only — generator of a version not yet deployed, including the manual additions and slot changes of the construction editor (D-198)'],
         'src/Service/PlanningAlertActionService.php' => [2, 'DRAFT-only branches; every published status goes through MissionAssignmentService'],
         'src/Service/MissionPostDeployService.php' => [1, 'MissionClaim (pool-claim history, D-117) — not Mission'],
         'src/Service/FinancialCorrectionService.php' => [1, 'FinancialCorrection — not Mission'],

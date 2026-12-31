@@ -249,6 +249,23 @@ class AbsenceImpactResolver
             }
         }
 
+        // Q — D-198: occurrences whose own mission (stable link) was given to another surgeon or
+        // another site by the construction editor: resolved by that Mission too, never as an
+        // occurrence without a mission.
+        $linkedMissions = [];
+        foreach ($this->em->createQuery(
+            'SELECT IDENTITY(m.schedulePost) AS postId, m.scheduleOccurrenceDate AS date FROM App\Entity\Mission m
+             WHERE m.schedulePost IN (:posts) AND m.status NOT IN (:gone)
+               AND m.scheduleOccurrenceDate >= :windowStart AND m.scheduleOccurrenceDate <= :windowEnd'
+        )
+            ->setParameter('posts', $posts)
+            ->setParameter('gone', [MissionStatus::CANCELLED, MissionStatus::REJECTED])
+            ->setParameter('windowStart', $from, Types::DATE_IMMUTABLE)
+            ->setParameter('windowEnd', $to, Types::DATE_IMMUTABLE)
+            ->getArrayResult() as $row) {
+            $linkedMissions[$row['postId'] . '|' . $row['date']->format('Y-m-d')] = true;
+        }
+
         $impacts = [];
         foreach ($posts as $post) {
             $surgeon = $post->getSurgeon();
@@ -259,6 +276,9 @@ class AbsenceImpactResolver
                 $key = $post->getId() . '|' . $date->format('Y-m-d');
                 if ($isOverridePost && !isset($overrideKeys[$key])) {
                     continue; // she is only planned on this post through an override of THIS date
+                }
+                if (isset($linkedMissions[$key])) {
+                    continue;
                 }
 
                 $exception     = $exceptions[$key] ?? null;

@@ -1,4 +1,4 @@
-import type { GeneratedPlanningV2, PreviewLineStatus, PreviewLineV2, PreviewResponseV2 } from "./planningV2.types";
+import type { GeneratedPlanningV2, PreviewLineStatus, PreviewLineV2 } from "./planningV2.types";
 import type { Mission } from "../../missions/api/missions.types";
 import type { RosterProposal } from "./planningV2.api";
 
@@ -24,29 +24,6 @@ export function yearMonthToMonthId({ year, month }: YearMonth): number {
 export function buildMonthChipIds(base: YearMonth, count = 6): number[] {
   const baseId = yearMonthToMonthId(base);
   return Array.from({ length: count }, (_, i) => baseId + i);
-}
-
-// ── Preview merging (multi-month) ────────────────────────────────────────────
-
-export function mergePreviewResponses(responses: PreviewResponseV2[]): PreviewResponseV2 {
-  const lines = responses.flatMap((r) => r.lines).sort((a, b) => a.date.localeCompare(b.date));
-  const summary = responses.reduce(
-    (acc, r) => ({
-      total: acc.total + r.summary.total,
-      covered: acc.covered + r.summary.covered,
-      uncovered: acc.uncovered + r.summary.uncovered,
-      skipped: acc.skipped + r.summary.skipped,
-      conflict: acc.conflict + r.summary.conflict,
-      modified: acc.modified + r.summary.modified,
-    }),
-    { total: 0, covered: 0, uncovered: 0, skipped: 0, conflict: 0, modified: 0 },
-  );
-  return {
-    lines,
-    summary,
-    previewVersion: responses[0]?.previewVersion ?? "",
-    generatedAt: responses[0]?.generatedAt ?? "",
-  };
 }
 
 // ── Generate/deploy aggregation across multiple per-month versions ──────────
@@ -100,12 +77,13 @@ export function severityOf(status: PreviewLineStatus): Exclude<SeverityFilter, "
 
 export function filterLines(lines: PreviewLineV2[], filter: SeverityFilter): PreviewLineV2[] {
   if (filter === "all") return lines;
-  return lines.filter((l) => severityOf(l.status) === filter);
+  return lines.filter((l) => !l.removed && severityOf(l.status) === filter);
 }
 
 export function countBySeverity(lines: PreviewLineV2[]): Record<Exclude<SeverityFilter, "all">, number> {
   const counts = { ok: 0, info: 0, warn: 0, crit: 0 };
-  for (const l of lines) counts[severityOf(l.status)]++;
+  // D-198 — a line removed on purpose is a decision, not something to watch.
+  for (const l of lines) if (!l.removed) counts[severityOf(l.status)]++;
   return counts;
 }
 
@@ -161,8 +139,10 @@ export function groupLinesByDayAndSurgeon(lines: PreviewLineV2[]): DayGroup[] {
  * (never slotId, which doesn't exist pre-generation). Modification mode (editing an
  * already-deployed version): existingMissionId — stable even if the line's own date/site/
  * surgeon fields are edited, which date-postId would not survive.
+ * D-198 — while building a planning, the server gives each line its own stable key.
  */
 export function lineKeyV2(line: PreviewLineV2): string {
+  if (line.lineKey) return line.lineKey;
   return line.existingMissionId != null ? `m${line.existingMissionId}` : `${line.date}-${line.postId}`;
 }
 
@@ -257,7 +237,7 @@ export function getFreedInstrumentists(lines: PreviewLineV2[], target: PreviewLi
       freed.set(l.instrumentistId, {
         id: l.instrumentistId,
         name: l.instrumentistName,
-        reason: `Libéré — ${l.surgeonName} est absent ce jour-là`,
+        reason: l.removed ? "Libéré — poste retiré du planning" : `Libéré — ${l.surgeonName} est absent ce jour-là`,
       });
     }
   }

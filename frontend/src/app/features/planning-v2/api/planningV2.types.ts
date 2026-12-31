@@ -487,6 +487,63 @@ export interface PreviewLineV2 {
    * picks someone else.
    */
   blockedReason?: "SURGEON_INCOMPATIBILITY" | null;
+  // ── D-198 — construction editor (absent in Mode Modification) ──
+  /** Stable identity of the line, sent back in the adjustments. */
+  lineKey?: string | null;
+  /** Added by hand: no recurring post behind it. */
+  manual?: boolean;
+  /** Differs from what its recurring post proposed (`initial`). */
+  modified?: boolean;
+  /** Taken out of this planning by hand (status SKIPPED) — can be put back. */
+  removed?: boolean;
+  /** What the recurring post proposed, to restore. */
+  initial?: PlanningLineValues | null;
+  /** What the server finds impossible (BLOCKING) or worth knowing about this line. */
+  issues?: PlanningLineIssue[];
+  /** Editor only: just changed, the server has not evaluated it yet (no status to show). */
+  checking?: boolean;
+}
+
+/** D-198 — the values of a line the manager may change while building a planning. */
+export interface PlanningLineValues {
+  surgeonId: number;
+  siteId: number;
+  instrumentistId: number | null;
+  startTime: string;
+  endTime: string;
+}
+
+export interface PlanningLineIssue {
+  code: string;
+  severity: "BLOCKING" | "WARNING" | "INFO";
+  field: keyof PlanningLineValues | "date" | null;
+  message: string;
+  /** BASE_CHANGED — the value the line would have today without the adjustment. */
+  current?: number | string | null;
+  relatedLineKey?: string | null;
+  relatedMissionId?: number | null;
+}
+
+/** D-198 — one adjustment per line, replayed by the server on the current data. */
+export type PlanningAdjustment =
+  | { lineKey: string; action: "MODIFY" | "INCLUDE"; base: Partial<PlanningLineValues>; changes: Partial<PlanningLineValues> }
+  | { lineKey: string; action: "REMOVE" }
+  | { lineKey: string; action: "ADD"; values: PlanningLineValues & { date: string; missionType: MissionType } };
+
+/** D-198 — an adjustment kept, but whose line no longer exists or is locked. */
+export interface UnresolvedAdjustment {
+  lineKey: string;
+  action: PlanningAdjustment["action"];
+  code: string;
+  message: string;
+  date: string | null;
+  surgeonName: string | null;
+}
+
+export interface PlanningAdjustmentsInput {
+  adjustments: PlanningAdjustment[];
+  /** D-156 — multi-room groups confirmed in the editor. */
+  multiRoomConfirmedKeys: string[];
 }
 
 export interface PreviewSummaryV2 {
@@ -503,6 +560,7 @@ export interface PreviewResponseV2 {
   summary: PreviewSummaryV2;
   previewVersion: string;
   generatedAt: string;
+  unresolvedAdjustments?: UnresolvedAdjustment[];
 }
 
 /** D-101 — an instrumentist the backend refused to keep (ABSENT/SCHEDULE_CONFLICT/INACTIVE/NO_SITE_MEMBERSHIP). */
@@ -561,6 +619,7 @@ export interface DraftReopenResponseV2 {
    *  generated. Never blocks the reopen, never replaces anything already saved. */
   divergent: boolean;
   generatedAt: string;
+  unresolvedAdjustments?: UnresolvedAdjustment[];
 }
 
 export interface DraftUpdateResultV2 {
