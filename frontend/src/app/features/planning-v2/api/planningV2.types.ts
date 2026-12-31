@@ -938,7 +938,7 @@ export interface FreePostPreviewV2 {
   impact: FreePostImpactV2 | null;
 }
 
-export type FreePostWithdrawnReason = "MANAGER_EXCEPTION" | "POST_DEACTIVATED" | "POST_CHANGED";
+export type FreePostWithdrawnReason = "MANAGER_EXCEPTION" | "POST_DEACTIVATED" | "POST_CHANGED" | "RESERVATION_CANCELLED";
 
 export interface FreePostOccurrenceV2 {
   id: number;
