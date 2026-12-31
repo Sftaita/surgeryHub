@@ -124,7 +124,8 @@ function defaultYearMonth(): { year: number; month: number } {
 // D-101/D-102 — shared reason labels (eligibilityReasons.ts), not duplicated here.
 const reasonLabel = eligibilityReasonLabel;
 
-export function GeneratePlanningTab() {
+/** `onUnsavedChange` — how many changes would be lost by leaving the screen. */
+export function GeneratePlanningTab({ onUnsavedChange }: { onUnsavedChange?: (count: number) => void } = {}) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const { year: defYear, month: defMonth } = defaultYearMonth();
@@ -682,6 +683,9 @@ export function GeneratePlanningTab() {
   const dayGroups = groupLinesByDayAndSurgeon(filteredLines);
   const severityCounts = countBySeverity(displayLines);
   const dirtyCount = isModification ? editedLines.size : construction.pendingCount;
+  const unsavedCount = isModification ? dirtyCount + newLines.length : construction.pendingCount;
+  React.useEffect(() => { onUnsavedChange?.(unsavedCount); }, [onUnsavedChange, unsavedCount]);
+  React.useEffect(() => () => onUnsavedChange?.(0), [onUnsavedChange]);
   const baseByKey = React.useMemo(() => new Map(lines.map((l) => [lineKeyV2(l), l])), [lines]);
 
   // D-165 — what the backend lets the manager change on a saved mission in Mode
@@ -712,6 +716,16 @@ export function GeneratePlanningTab() {
   // While it is being published, the draft is read-only: an edit made then could no longer be saved.
   const constructionLocked = draftScopeNeedsConfirmation || deployMutation.isPending;
   const saveBlocked = constructionBusy || construction.isChecking || construction.unresolved.length > 0;
+
+  // `isPending` only disables the buttons at the next render: a double click would still send the
+  // operation twice, and the second answer would turn a saved addition into a pending removal.
+  const operationRunning = React.useRef(false);
+  function runOnce(mutation: { mutateAsync: () => Promise<unknown> }) {
+    if (operationRunning.current) return;
+    operationRunning.current = true;
+    // Failures are already reported by the mutation's own onError.
+    mutation.mutateAsync().catch(() => undefined).finally(() => { operationRunning.current = false; });
+  }
 
   // ── Line edit helpers ──────────────────────────────────────────────────────
 
@@ -1137,7 +1151,7 @@ export function GeneratePlanningTab() {
             </Button>
             <Button
               startIcon={<ArrowBackOutlinedIcon sx={{ fontSize: 16 }} />}
-              onClick={exitModification}
+              onClick={() => confirmDiscard(unsavedCount, exitModification)}
               sx={{ height: 38, px: 2, borderRadius: planningV2Radii.button, textTransform: "none", fontWeight: 600, color: planningV2Colors.textStrong, border: "1px solid #DDE2E8" }}
             >
               Quitter la modification
@@ -1277,7 +1291,7 @@ export function GeneratePlanningTab() {
           </Button>
           <Button
             variant="contained" disableElevation color="error" disabled={cancelAllMutation.isPending}
-            onClick={() => cancelAllMutation.mutate()}
+            onClick={() => runOnce(cancelAllMutation)}
             sx={{ textTransform: "none", fontWeight: 600 }}
           >
             {cancelAllMutation.isPending ? "Suppression…" : "Confirmer la suppression"}
@@ -1307,7 +1321,7 @@ export function GeneratePlanningTab() {
           </Button>
           <Button
             variant="contained" disableElevation disabled={resendUserId === "" || resendMutation.isPending}
-            onClick={() => resendMutation.mutate()}
+            onClick={() => runOnce(resendMutation)}
             sx={{ textTransform: "none", fontWeight: 600 }}
           >
             {resendMutation.isPending ? "Envoi…" : "Envoyer"}
@@ -1550,7 +1564,7 @@ export function GeneratePlanningTab() {
               <Button
                 variant="contained" disableElevation
                 disabled={!target || selectedMonthIds.length === 0 || constructionBusy}
-                onClick={() => confirmDiscard(construction.pendingOutside(targetId, selectedMonthIds), () => previewMutation.mutate())}
+                onClick={() => confirmDiscard(construction.pendingOutside(targetId, selectedMonthIds), () => runOnce(previewMutation))}
                 sx={{
                   height: 42, px: 2.5, borderRadius: planningV2Radii.button, textTransform: "none", fontWeight: 600,
                   bgcolor: !target || selectedMonthIds.length === 0 ? "#E7EBEF" : planningV2Colors.textTitle,
@@ -2117,7 +2131,7 @@ export function GeneratePlanningTab() {
                   </Button>
                   <Button
                     variant="contained" disableElevation disabled={applyModsMutation.isPending || dirtyCount + newLines.length === 0}
-                    onClick={() => applyModsMutation.mutate()}
+                    onClick={() => runOnce(applyModsMutation)}
                     startIcon={<RocketLaunchOutlinedIcon />}
                     sx={{ height: 40, px: 2.25, borderRadius: planningV2Radii.button, textTransform: "none", fontWeight: 600, bgcolor: accent.main, boxShadow: planningV2Shadows.button, "&:hover": { bgcolor: accent.hover } }}
                   >
@@ -2129,7 +2143,7 @@ export function GeneratePlanningTab() {
                   <Tooltip title={draftScopeNeedsConfirmation ? "Confirmez d'abord le périmètre de ce brouillon (voir le bandeau ci-dessus)." : ""}>
                     <span>
                       <Button
-                        variant="contained" disableElevation disabled={draftScopeNeedsConfirmation || saveBlocked} onClick={() => saveDraftMutation.mutate()}
+                        variant="contained" disableElevation disabled={draftScopeNeedsConfirmation || saveBlocked} onClick={() => runOnce(saveDraftMutation)}
                         sx={{ height: 40, px: 2.25, borderRadius: planningV2Radii.button, textTransform: "none", fontWeight: 600, bgcolor: planningV2Colors.brand, boxShadow: planningV2Shadows.button, "&:hover": { bgcolor: planningV2Colors.brandHover } }}
                       >
                         {saveDraftMutation.isPending ? "Enregistrement…" : "Enregistrer les modifications"}
@@ -2138,7 +2152,7 @@ export function GeneratePlanningTab() {
                   </Tooltip>
                 ) : (
                   <Button
-                    variant="contained" disableElevation disabled={saveBlocked || selectionMoved} onClick={() => generateMutation.mutate()}
+                    variant="contained" disableElevation disabled={saveBlocked || selectionMoved} onClick={() => runOnce(generateMutation)}
                     sx={{ height: 40, px: 2.25, borderRadius: planningV2Radii.button, textTransform: "none", fontWeight: 600, bgcolor: planningV2Colors.brand, boxShadow: planningV2Shadows.button, "&:hover": { bgcolor: planningV2Colors.brandHover } }}
                   >
                     {dirtyCount > 0 ? "Générer avec modifications" : "Générer les missions"}
@@ -2147,7 +2161,7 @@ export function GeneratePlanningTab() {
               ) : pendingDraftEdits > 0 ? (
                 // A9 — edits after generation are saved onto the draft first, never lost.
                 <Button
-                  variant="contained" disableElevation disabled={draftScopeNeedsConfirmation || saveBlocked} onClick={() => saveDraftMutation.mutate()}
+                  variant="contained" disableElevation disabled={draftScopeNeedsConfirmation || saveBlocked} onClick={() => runOnce(saveDraftMutation)}
                   data-testid="save-draft-before-deploy"
                   sx={{ height: 40, px: 2.25, borderRadius: planningV2Radii.button, textTransform: "none", fontWeight: 600, bgcolor: planningV2Colors.brand, boxShadow: planningV2Shadows.button, "&:hover": { bgcolor: planningV2Colors.brandHover } }}
                 >
@@ -2155,7 +2169,7 @@ export function GeneratePlanningTab() {
                 </Button>
               ) : (
                 <Button
-                  variant="contained" disableElevation disabled={constructionBusy || deployBlockedByMultiRoom} onClick={() => deployMutation.mutate()}
+                  variant="contained" disableElevation disabled={constructionBusy || deployBlockedByMultiRoom} onClick={() => runOnce(deployMutation)}
                   startIcon={<RocketLaunchOutlinedIcon />}
                   sx={{ height: 40, px: 2.25, borderRadius: planningV2Radii.button, textTransform: "none", fontWeight: 600, bgcolor: planningV2Colors.brand, boxShadow: planningV2Shadows.button, "&:hover": { bgcolor: planningV2Colors.brandHover } }}
                 >

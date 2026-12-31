@@ -59,7 +59,13 @@ export function extractErrorV2(err: unknown): string {
   if (e?.response?.status === 401) {
     return "Votre session a expiré. Reconnectez-vous pour enregistrer vos modifications.";
   }
-  return e?.response?.data?.error?.message ?? e?.message ?? String(err);
+  // Some refusals (409 PLANNING_DRAFT_ALREADY_EXISTS, DRAFT_CONFLICTS…) carry their message at the root.
+  const fromServer = e?.response?.data?.error?.message ?? e?.response?.data?.message;
+  if (fromServer) return fromServer;
+  // Never the technical English text of axios ("Request failed with status code 500").
+  if (e?.response) return `Le serveur n'a pas pu traiter la demande (erreur ${e.response.status}). Réessayez.`;
+  if (e?.isAxiosError) return "Le serveur ne répond pas. Vérifiez votre connexion, puis réessayez.";
+  return e?.message ?? String(err);
 }
 
 // ── Surgeon posts (Batch 6) ──────────────────────────────────────────────────
