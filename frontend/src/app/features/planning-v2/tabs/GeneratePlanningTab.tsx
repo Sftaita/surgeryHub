@@ -486,10 +486,10 @@ export function GeneratePlanningTab({ onUnsavedChange }: { onUnsavedChange?: (co
     onError: (err: any) => {
       if (err?.response?.status === 409 && err?.response?.data?.code === "PREVIEW_EXPIRED") {
         toast.warning("Le planning a changé depuis la prévisualisation : il vient d'être recalculé et vos modifications sont conservées. Vérifiez-le, puis relancez la génération.");
-        void construction.refresh(true);
-      } else {
-        onSaveRefused(err);
+        // The operation lasts until the recalculation is done: a new attempt at once would be refused again.
+        return construction.refresh(true);
       }
+      onSaveRefused(err);
     },
   });
 
