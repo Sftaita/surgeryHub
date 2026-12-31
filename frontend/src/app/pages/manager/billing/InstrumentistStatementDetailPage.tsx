@@ -16,7 +16,7 @@ import {
   Typography,
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
+import { DocumentPdfButton } from "../../../features/billing-shared/components/DocumentPdfButton";
 import SendIcon from "@mui/icons-material/Send";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -185,9 +185,7 @@ export default function InstrumentistStatementDetailPage() {
         <Stack spacing={2}>
           <Typography variant="subtitle2" fontWeight={700}>Actions</Typography>
           <Stack direction="row" spacing={1}>
-            <Button variant="outlined" startIcon={<PictureAsPdfIcon />} href={getStatementPdfUrl(stmt.id)} target="_blank">
-              Télécharger PDF
-            </Button>
+            <DocumentPdfButton url={getStatementPdfUrl(stmt.id)} />
             {stmt.status !== "PAID" && (
               <Button variant="outlined" color="success" onClick={() => markPaidMutation.mutate()} disabled={markPaidMutation.isPending}>
                 Marquer payé

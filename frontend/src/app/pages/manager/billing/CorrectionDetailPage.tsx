@@ -13,7 +13,7 @@ import {
   Typography,
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
+import { DocumentPdfButton } from "../../../features/billing-shared/components/DocumentPdfButton";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import { useParams, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -149,14 +149,7 @@ export default function CorrectionDetailPage({ resource }: Props) {
         <Stack spacing={2}>
           <Typography variant="subtitle2" fontWeight={700}>Actions</Typography>
           <Stack direction="row" spacing={1}>
-            <Button
-              variant="outlined"
-              startIcon={<PictureAsPdfIcon />}
-              href={`${import.meta.env.VITE_API_BASE_URL}/api/${resource}/${c.id}/pdf`}
-              target="_blank"
-            >
-              Télécharger PDF
-            </Button>
+            <DocumentPdfButton url={`/api/${resource}/${c.id}/pdf`} />
             {c.status === "GENERATED" && (
               <Button
                 variant="contained"

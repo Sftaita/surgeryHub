@@ -22,7 +22,7 @@ import {
   Typography,
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
+import { DocumentPdfButton } from "../../../features/billing-shared/components/DocumentPdfButton";
 import SendIcon from "@mui/icons-material/Send";
 import RemoveCircleOutlineIcon from "@mui/icons-material/RemoveCircleOutline";
 import { Link as RouterLink, useParams, useNavigate, useSearchParams } from "react-router-dom";
@@ -382,14 +382,7 @@ export default function FirmInvoiceDetailPage() {
           <Typography variant="subtitle2" fontWeight={700}>Actions</Typography>
 
           <Stack direction="row" spacing={1}>
-            <Button
-              variant="outlined"
-              startIcon={<PictureAsPdfIcon />}
-              href={getFirmInvoicePdfUrl(inv.id)}
-              target="_blank"
-            >
-              Télécharger PDF
-            </Button>
+            <DocumentPdfButton url={getFirmInvoicePdfUrl(inv.id)} />
             {allowed.includes("markPaid") && (
               <Button
                 variant="outlined"
