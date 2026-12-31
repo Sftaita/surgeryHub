@@ -2,7 +2,7 @@ import * as React from "react";
 import type { DraftReopenResponseV2, DraftUpdateResultV2, GeneratedPlanningV2, PlanningAdjustmentsInput, PreviewLineV2, PreviewResponseV2, UnresolvedAdjustment } from "./planningV2.types";
 import { evaluateDraft, generatePlanningV2, previewPlanningV2, reopenDraft, updateDraft } from "./planningV2.api";
 import { lineKeyV2, monthIdToYearMonth } from "./generatePreviewGrouping";
-import { addLine, overlayPending, type AdditionValues, type AdjustmentMap, type LineNames } from "./constructionAdjustments";
+import { addLine, overlayPending, rebaseAdjustments, type AdditionValues, type AdjustmentMap, type LineNames } from "./constructionAdjustments";
 
 const NO_ADJUSTMENTS: AdjustmentMap = new Map();
 const NO_KEYS: ReadonlySet<string> = new Set();
@@ -46,6 +46,15 @@ function evaluatedSlot(slot: MonthSlot, response: PreviewResponseV2 | DraftReope
     evaluated: { adjustments: slot.adjustments, confirmed: slot.confirmed },
     failed: null,
   };
+}
+
+const NOTHING_EVALUATED = { adjustments: NO_ADJUSTMENTS, confirmed: NO_KEYS };
+
+/** `sent` is now in the draft: only what the manager changed since is still to be saved. */
+function pendingSince(slot: MonthSlot, sent: MonthSlot): Pick<MonthSlot, "adjustments" | "confirmed"> {
+  const adjustments = rebaseAdjustments(slot.adjustments, sent.adjustments);
+  const confirmed = [...slot.confirmed].filter((k) => !sent.confirmed.has(k));
+  return { adjustments: adjustments.size ? adjustments : NO_ADJUSTMENTS, confirmed: confirmed.length ? new Set(confirmed) : NO_KEYS };
 }
 
 /**
@@ -117,20 +126,35 @@ export function usePlanningConstruction(names: LineNames, onEvaluationError: (er
     scope !== null && scope.targetId === targetId
     && slots.length === monthIds.length && slots.every((s) => monthIds.includes(s.monthId));
 
-  /** « Prévisualiser »: the same months keep their changes (and their draft), replayed on fresh data. */
+  /**
+   * « Prévisualiser »: the same months keep their changes (and their draft), replayed on fresh
+   * data. What is edited while the server answers is kept too, and evaluated right after.
+   */
   async function preview(target: ConstructionScope, monthIds: number[]): Promise<void> {
     const current = ++session.current;
-    const kept = scope?.targetId === target.targetId ? slotsRef.current : [];
+    const before = slotsRef.current;
+    const kept = scope?.targetId === target.targetId ? before : [];
     const opened = await Promise.all([...monthIds].sort((a, b) => a - b).map(async (monthId) => {
       const slot: MonthSlot = kept.find((s) => s.monthId === monthId) ?? {
         monthId, versionId: null, lines: [], previewVersion: "", unresolved: [],
-        adjustments: NO_ADJUSTMENTS, confirmed: NO_KEYS, evaluated: { adjustments: NO_ADJUSTMENTS, confirmed: NO_KEYS }, failed: null,
+        adjustments: NO_ADJUSTMENTS, confirmed: NO_KEYS, evaluated: NOTHING_EVALUATED, failed: null,
       };
       return evaluatedSlot(slot, await fetchSlot(slot, target));
     }));
     if (session.current !== current) return;
+    const reopened = new Set(opened.map((s) => s.monthId));
+    const editedOutside = slotsRef.current.some((s) => {
+      const start = before.find((b) => b.monthId === s.monthId);
+      return !(kept.length > 0 && reopened.has(s.monthId)) && (s.adjustments !== start?.adjustments || s.confirmed !== start?.confirmed);
+    });
+    if (editedOutside) {
+      throw new Error("Des modifications ont été saisies pendant le chargement : le planning en cours reste ouvert. Relancez la prévisualisation pour l'abandonner.");
+    }
     setScope(target);
-    setSlots(() => opened);
+    setSlots((live) => opened.map((s) => {
+      const now = kept.length > 0 ? live.find((l) => l.monthId === s.monthId) : undefined;
+      return now ? { ...s, adjustments: now.adjustments, confirmed: now.confirmed } : s;
+    }));
   }
 
   function openDraft(data: DraftReopenResponseV2, target: ConstructionScope, monthId: number) {
@@ -141,13 +165,16 @@ export function usePlanningConstruction(names: LineNames, onEvaluationError: (er
 
   // ── Generation and save ───────────────────────────────────────────────────
 
-  /** Shows the saved draft itself: its changes are in it, nothing is pending any more. */
-  async function reload(monthId: number, versionId: number): Promise<DraftReopenResponseV2 | null> {
-    const saved = (s: MonthSlot): MonthSlot => ({ ...s, versionId, adjustments: NO_ADJUSTMENTS, confirmed: NO_KEYS, evaluated: { adjustments: NO_ADJUSTMENTS, confirmed: NO_KEYS }, unresolved: [], failed: null });
-    replaceSlot(monthId, saved);
+  /**
+   * Shows the saved draft itself: what was sent is in it. What the manager edited since — during
+   * the save or this very reload — stays pending.
+   */
+  async function reload(sent: MonthSlot, versionId: number): Promise<DraftReopenResponseV2 | null> {
+    const { monthId } = sent;
+    replaceSlot(monthId, (s) => ({ ...s, ...pendingSince(s, sent), versionId, evaluated: NOTHING_EVALUATED, unresolved: [], failed: null }));
     try {
       const data = await reopenDraft(versionId);
-      replaceSlot(monthId, () => draftSlot(data, monthId));
+      replaceSlot(monthId, (s) => ({ ...draftSlot(data, monthId), adjustments: s.adjustments, confirmed: s.confirmed }));
       return data;
     } catch {
       return null;
@@ -179,7 +206,7 @@ export function usePlanningConstruction(names: LineNames, onEvaluationError: (er
         previewVersion: slot.previewVersion, ...inputOf(slot),
       });
       versions.push(result);
-      const data = await reload(monthId, result.versionId);
+      const data = await reload(slot, result.versionId);
       if (data) drafts.push(data);
       else reloaded = false;
     }
@@ -192,10 +219,11 @@ export function usePlanningConstruction(names: LineNames, onEvaluationError: (er
     const drafts: DraftReopenResponseV2[] = [];
     const total: DraftUpdateResultV2 = { created: 0, updated: 0, removed: 0, skipped: 0, rejectedAssignments: [] };
     let reloaded = true;
-    const all = slotsRef.current;
-    for (const slot of all) {
-      if (slot.versionId === null) continue;
-      if (all.length > 1 && slot.adjustments.size === 0 && slot.confirmed.size === 0) {
+    const months = slotsRef.current.map((s) => s.monthId);
+    for (const monthId of months) {
+      const slot = slotsRef.current.find((s) => s.monthId === monthId);
+      if (!slot || slot.versionId === null) continue;
+      if (months.length > 1 && slot.adjustments.size === 0 && slot.confirmed.size === 0) {
         versions.push(unchangedVersion(slot.versionId));
         continue;
       }
@@ -206,7 +234,7 @@ export function usePlanningConstruction(names: LineNames, onEvaluationError: (er
       total.removed += result.removed;
       total.skipped += result.skipped;
       total.rejectedAssignments.push(...(result.rejectedAssignments ?? []));
-      const data = await reload(slot.monthId, slot.versionId);
+      const data = await reload(slot, slot.versionId);
       if (data) drafts.push(data);
       else reloaded = false;
     }
@@ -279,7 +307,7 @@ export function usePlanningConstruction(names: LineNames, onEvaluationError: (er
 function draftSlot(data: DraftReopenResponseV2, monthId: number): MonthSlot {
   return {
     monthId, versionId: data.version.id, lines: data.lines, previewVersion: data.previewVersion, unresolved: data.unresolvedAdjustments ?? [],
-    adjustments: NO_ADJUSTMENTS, confirmed: NO_KEYS, evaluated: { adjustments: NO_ADJUSTMENTS, confirmed: NO_KEYS }, failed: null,
+    adjustments: NO_ADJUSTMENTS, confirmed: NO_KEYS, evaluated: NOTHING_EVALUATED, failed: null,
   };
 }
 

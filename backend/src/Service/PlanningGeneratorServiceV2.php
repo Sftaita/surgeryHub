@@ -636,6 +636,24 @@ class PlanningGeneratorServiceV2
             $explicitMissions = [];
             // D-198 — occurrences the manager removed: never recreated by a later save or reopen.
             $version->setRemovedOccurrences(self::removedOccurrenceKeys($lines));
+            // D-198 — an existing DRAFT mission taken over by this generation leaves with its removed
+            // occurrence, before any check: its instrumentist is free for the other lines. A mission
+            // created by hand in Missions is never this planning's to delete (D-156).
+            $removedMissions = [];
+            foreach ($lines as $line) {
+                if (($line['removed'] ?? false) === true && ($line['existingMissionId'] ?? null) !== null) {
+                    $mission = $this->em->find(Mission::class, $line['existingMissionId']);
+                    if ($mission !== null && $mission->getStatus() === MissionStatus::DRAFT) {
+                        $removedMissions[(int) $mission->getId()] = $mission;
+                    }
+                }
+            }
+            foreach (PlanningDraftService::manuallyCreatedMissionIds($this->em, array_keys($removedMissions)) as $manualId) {
+                unset($removedMissions[$manualId]);
+            }
+            foreach ($removedMissions as $mission) {
+                PlanningDraftService::removeDraftMission($this->em, $mission);
+            }
             // D-198 — existing DRAFT missions the manager modified get their new slot before any
             // instrumentist is checked (two lines may exchange theirs).
             foreach ($lines as $line) {

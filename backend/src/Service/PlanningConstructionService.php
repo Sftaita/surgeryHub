@@ -249,6 +249,39 @@ final class PlanningConstructionService
     }
 
     /**
+     * Lines sent by a client that only knows the status SKIPPED (before D-198): an occurrence it
+     * ignored is a removal, unless the planning itself ($current, just composed) leaves it out
+     * (surgeon absent) or it is already published. An occurrence already removed stays so, sent
+     * back or not.
+     *
+     * @param array<int, array<string, mixed>> $lines
+     * @param array<int, array<string, mixed>> $current
+     * @return array<int, array<string, mixed>>
+     */
+    public static function withRemovals(array $lines, array $current): array
+    {
+        $byKey = [];
+        foreach ($current as $line) {
+            if ((int) $line['postId'] > 0) {
+                $byKey[PlanningGeneratorServiceV2::occurrenceKeyOf($line)] = $line;
+            }
+        }
+        foreach ($lines as $i => $line) {
+            $key = (int) ($line['postId'] ?? 0) > 0 ? PlanningGeneratorServiceV2::occurrenceKeyOf($line) : null;
+            $now = $byKey[$key] ?? null;
+            if ($now === null) {
+                continue;
+            }
+            unset($byKey[$key]);
+            if ($now['removed'] || (($line['status'] ?? null) === 'SKIPPED' && $now['status'] !== 'SKIPPED' && !self::isLocked($now))) {
+                $lines[$i] = array_merge($line, ['status' => 'SKIPPED', 'removed' => true]);
+            }
+        }
+
+        return [...$lines, ...array_values(array_filter($byKey, static fn (array $l) => $l['removed']))];
+    }
+
+    /**
      * @param array<int, array<string, mixed>> &$lines
      * @param array<string, array{action: string, base: array<string, mixed>, changes: array<string, mixed>}> $adjustments
      * @return list<array<string, mixed>> adjustments kept but without a line to apply to

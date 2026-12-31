@@ -126,6 +126,8 @@ class PlanningV2GenerationController extends AbstractController
             $composed = $this->compose($request, $month, $siteId, $siteGroupId);
             PlanningConstructionService::assertSavable($composed);
             $overrideLines = $composed['lines'];
+        } else {
+            $overrideLines = PlanningConstructionService::withRemovals($overrideLines, $this->compose($request, $month, $siteId, $siteGroupId)['lines']);
         }
 
         $result = $this->generator->generate($month, $siteId, $siteGroupId, null, $currentUser, $overrideLines);

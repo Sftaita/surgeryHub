@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlanningAdjustment, PreviewLineV2 } from "./planningV2.types";
-import { addLine, confirmChange, discardAdjustment, dropChange, editLine, overlayPending, putBackLine, removeLine, restoreLine, type AdjustmentMap } from "./constructionAdjustments";
+import { addLine, confirmChange, discardAdjustment, dropChange, editLine, overlayPending, putBackLine, rebaseAdjustments, removeLine, restoreLine, type AdjustmentMap } from "./constructionAdjustments";
 
 const EMPTY: AdjustmentMap = new Map();
 const NAMES = { surgeon: (id: number) => `S${id}`, site: (id: number) => `Site ${id}`, instrumentist: (id: number) => `I${id}` };
@@ -64,5 +64,20 @@ describe("constructionAdjustments — D-198", () => {
     expect(other.checking).toBeUndefined();
     // Changement abandonné avant la réponse suivante : l'ancienne valeur revient.
     expect(overlayPending([line({ siteId: 2, siteName: "Site 2", instrumentistId: null })], EMPTY, map, NAMES)[0]).toMatchObject({ siteId: 1, siteName: "Site 1", instrumentistId: 9, checking: true });
+  });
+
+  it("après un enregistrement, un ajout corrigé entre-temps devient une modification de la mission enregistrée", () => {
+    const { map: sent, key } = addLine(EMPTY, { date: "2027-01-04", surgeonId: 1, siteId: 1, instrumentistId: null, startTime: "08:00", endTime: "13:00", missionType: "BLOCK" });
+    expect(rebaseAdjustments(sent, sent).size).toBe(0);
+    const added = line({ lineKey: key });
+    expect(only(rebaseAdjustments(editLine(sent, added, { instrumentistId: 9 }), sent))).toEqual({ lineKey: key, action: "MODIFY", base: { instrumentistId: null }, changes: { instrumentistId: 9 } });
+    const moved = [...rebaseAdjustments(editLine(sent, added, { date: "2027-01-05" }), sent).values()];
+    expect(moved.map((a) => a.action)).toEqual(["REMOVE", "ADD"]);
+    expect(moved[1]).toMatchObject({ values: { date: "2027-01-05", surgeonId: 1 } });
+  });
+
+  it("après un enregistrement, une modification annulée entre-temps revient à la valeur d'avant", () => {
+    const sent = editLine(EMPTY, line(), { siteId: 2 });
+    expect(only(rebaseAdjustments(EMPTY, sent))).toEqual({ lineKey: "5_2027-01-04", action: "MODIFY", base: { siteId: 2 }, changes: { siteId: 1 } });
   });
 });

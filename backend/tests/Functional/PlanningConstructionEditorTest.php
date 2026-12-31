@@ -3,6 +3,7 @@
 namespace App\Tests\Functional;
 
 use App\Entity\Absence;
+use App\Entity\AuditEvent;
 use App\Entity\Hospital;
 use App\Entity\Mission;
 use App\Entity\PlanningVersion;
@@ -14,6 +15,7 @@ use App\Entity\SiteGroupMembership;
 use App\Entity\SiteMembership;
 use App\Entity\SurgeonSchedulePost;
 use App\Entity\User;
+use App\Enum\AuditEventType;
 use App\Enum\MissionStatus;
 use App\Enum\MissionType;
 use App\Enum\RecurrenceFrequency;
@@ -518,6 +520,201 @@ final class PlanningConstructionEditorTest extends WebTestCase
         self::assertSame('PLANNING_VERSION_NOT_DRAFT', $body['error']['code']);
     }
 
+    // ── Review of PR #138 — removals kept whatever the request format ───────────────────────
+
+    /** The occurrence an older client ignored (status SKIPPED, no « removed » mark). */
+    #[WithoutErrorHandler]
+    public function test_legacy_lines_generation_remembers_the_ignored_occurrence(): void
+    {
+        $this->post($this->anne, $this->siteA, $this->ines, weeks: 2);
+        $lines = $this->preview();
+        $key = $lines[0]['lineKey'];
+        $lines[0]['status'] = 'SKIPPED';
+        $versionId = $this->request('POST', '/api/planning/v2/generate', $this->scope() + ['lines' => $lines])['versionId'];
+        self::assertCount(1, $this->missions($versionId));
+        self::assertTrue($this->line($this->draft($versionId), $key)['removed']);
+
+        $this->save($versionId, []);
+        $this->request('PATCH', "/api/planning/v2/drafts/$versionId", ['lines' => $this->draft($versionId)]);
+        self::assertCount(1, $this->missions($versionId), 'neither format recreates it');
+        $this->deploy($versionId);
+        self::assertTrue($this->line($this->preview(), $key)['removed'], 'nor a new generation of the month');
+    }
+
+    /** @return iterable<string, array{0: bool}> */
+    public static function staleOrMissing(): iterable
+    {
+        yield 'the client sends the occurrence back' => [true];
+        yield 'the client omits the occurrence' => [false];
+    }
+
+    #[WithoutErrorHandler]
+    #[\PHPUnit\Framework\Attributes\DataProvider('staleOrMissing')]
+    public function test_legacy_lines_regeneration_keeps_a_published_removal(bool $sentBack): void
+    {
+        $this->post($this->anne, $this->siteA, $this->ines, weeks: 2);
+        $lines = $this->preview();
+        $key = $lines[0]['lineKey'];
+        $this->deploy($this->generate([['lineKey' => $key, 'action' => 'REMOVE']]));
+
+        $sent = array_map(fn (array $l) => $l['lineKey'] === $key ? $lines[0] : $l, $this->preview());
+        if (!$sentBack) {
+            $sent = array_values(array_filter($sent, static fn (array $l) => $l['lineKey'] !== $key));
+        }
+        $versionId = $this->request('POST', '/api/planning/v2/generate', $this->scope() + ['lines' => $sent])['versionId'];
+        self::assertCount(0, $this->missions($versionId));
+        self::assertCount(1, $this->allMissions());
+        self::assertTrue($this->line($this->draft($versionId), $key)['removed']);
+        self::assertSame([$key], $this->removedOf($versionId), 'carried by the new version itself');
+    }
+
+    #[WithoutErrorHandler]
+    public function test_legacy_lines_save_keeps_every_removal_and_never_invents_one(): void
+    {
+        $this->post($this->anne, $this->siteA, $this->ines);
+        $versionId = $this->generate([]);
+        // Two posts added since: never saved in this draft. The surgeon of the second is absent.
+        $this->post($this->bruno, $this->siteA, $this->iris);
+        $absent = $this->user('ROLE_SURGEON', 'Zoe');
+        $this->affiliate($absent, $this->siteA);
+        $this->post($absent, $this->siteA, null);
+        $this->absence($absent, $this->monday);
+        $stale = $this->draft($versionId);
+        self::assertCount(3, $stale);
+        $of = static fn (array $lines, User $surgeon): array => array_values(array_filter($lines, static fn (array $l) => $l['surgeonId'] === $surgeon->getId()))[0];
+        $key = $of($stale, $this->bruno)['lineKey'];
+
+        $ignored = array_map(static fn (array $l) => $l['lineKey'] === $key ? ['status' => 'SKIPPED'] + $l : $l, $stale);
+        $this->request('PATCH', "/api/planning/v2/drafts/$versionId", ['lines' => $ignored]);
+        self::assertSame([$key], $this->removedOf($versionId), 'ignored: remembered; an absence is not a removal');
+
+        // A page opened before the removal still sends the occurrence as planned.
+        $this->request('PATCH', "/api/planning/v2/drafts/$versionId", ['lines' => $stale]);
+        self::assertCount(1, $this->missions($versionId));
+        self::assertSame([$key], $this->removedOf($versionId));
+
+        // Only an explicit « put back » cancels it.
+        $this->save($versionId, [['lineKey' => $key, 'action' => 'INCLUDE']]);
+        self::assertCount(2, $this->missions($versionId));
+        self::assertSame([], $this->removedOf($versionId));
+        $this->assertNothingSent();
+    }
+
+    // ── Review of PR #138 — a removal frees its instrumentist in the same save ──────────────
+
+    /** @return iterable<string, array{0: int, 1: bool}> */
+    public static function removalOrders(): iterable
+    {
+        foreach (['first line removed' => 0, 'last line removed' => 1] as $label => $index) {
+            yield "$label, removal sent first" => [$index, true];
+            yield "$label, removal sent last" => [$index, false];
+        }
+    }
+
+    #[WithoutErrorHandler]
+    #[\PHPUnit\Framework\Attributes\DataProvider('removalOrders')]
+    public function test_a_removal_frees_its_instrumentist_whatever_the_order(int $removed, bool $removalFirst): void
+    {
+        $posts = [$this->anne, $this->bruno];
+        foreach ($posts as $i => $surgeon) {
+            $this->post($surgeon, $this->siteA, $i === $removed ? $this->ines : null);
+        }
+        $versionId = $this->generate([]);
+        $lines = $this->draft($versionId);
+        $adjustments = [
+            ['lineKey' => $lines[$removed]['lineKey'], 'action' => 'REMOVE'],
+            $this->modify($lines[1 - $removed], ['instrumentistId' => $this->ines->getId()]),
+        ];
+        $this->save($versionId, $removalFirst ? $adjustments : array_reverse($adjustments));
+        $missions = $this->missions($versionId);
+        self::assertCount(1, $missions);
+        self::assertSame($this->ines->getId(), $missions[0]->getInstrumentist()?->getId());
+        self::assertSame([$lines[$removed]['lineKey']], $this->removedOf($versionId));
+        $this->assertNothingSent();
+    }
+
+    #[WithoutErrorHandler]
+    #[\PHPUnit\Framework\Attributes\DataProvider('removalOrders')]
+    public function test_legacy_lines_removal_frees_its_instrumentist_whatever_the_order(int $removed, bool $removalFirst): void
+    {
+        foreach ([$this->anne, $this->bruno] as $i => $surgeon) {
+            $this->post($surgeon, $this->siteA, $i === $removed ? $this->ines : null);
+        }
+        $versionId = $this->generate([]);
+        $lines = $this->draft($versionId);
+        $lines[$removed]['status'] = 'SKIPPED';
+        $lines[1 - $removed]['instrumentistId'] = $this->ines->getId();
+        $sent = [$lines[$removed], $lines[1 - $removed]];
+        $result = $this->request('PATCH', "/api/planning/v2/drafts/$versionId", ['lines' => $removalFirst ? $sent : array_reverse($sent)]);
+        self::assertSame([], $result['rejectedAssignments']);
+        self::assertSame($this->ines->getId(), $this->missions($versionId)[0]->getInstrumentist()?->getId());
+    }
+
+    #[WithoutErrorHandler]
+    public function test_a_removal_frees_its_instrumentist_for_another_site_or_an_addition_and_nothing_else(): void
+    {
+        $this->post($this->anne, $this->siteA, $this->iris);
+        $versionId = $this->generate([]);
+        [$line] = $this->draft($versionId);
+        $other = $this->addition('beta', ['siteId' => $this->siteB->getId(), 'surgeonId' => $this->bruno->getId(), 'instrumentistId' => $this->iris->getId()]);
+
+        // Without the removal she is still busy (D-196): refused, nothing written.
+        $body = $this->request('PATCH', "/api/planning/v2/drafts/$versionId", ['adjustments' => [$other]], 409);
+        self::assertSame('PLANNING_ADJUSTMENTS_INVALID', $body['error']['code']);
+        self::assertCount(1, $this->missions($versionId));
+
+        // One impossible line: the removal of the same save is undone with it.
+        $impossible = $this->addition('ines', ['siteId' => $this->siteB->getId(), 'surgeonId' => $this->bruno->getId(), 'date' => $this->monday->modify('+1 day')->format('Y-m-d'), 'instrumentistId' => $this->ines->getId()]);
+        $removal = ['lineKey' => $line['lineKey'], 'action' => 'REMOVE'];
+        $this->request('PATCH', "/api/planning/v2/drafts/$versionId", ['adjustments' => [$other, $removal, $impossible]], 409);
+        self::assertCount(1, $this->missions($versionId));
+        self::assertSame([], $this->removedOf($versionId));
+
+        $this->save($versionId, [$other, $removal]);
+        $missions = $this->missions($versionId);
+        self::assertCount(1, $missions);
+        self::assertSame([$this->siteB->getId(), $this->iris->getId()], [$missions[0]->getSite()->getId(), $missions[0]->getInstrumentist()?->getId()]);
+        $this->deploy($versionId);
+    }
+
+    /** A group generation takes over the draft of one of its sites: the removal applies there too. */
+    #[WithoutErrorHandler]
+    #[\PHPUnit\Framework\Attributes\DataProvider('removalOrders')]
+    public function test_generation_removes_an_existing_draft_mission_and_reuses_its_instrumentist(int $removed, bool $removalFirst): void
+    {
+        foreach ([$this->anne, $this->bruno] as $i => $surgeon) {
+            $this->post($surgeon, $this->siteA, $i === $removed ? $this->ines : null);
+        }
+        $this->request('POST', '/api/planning/v2/generate', ['siteId' => $this->siteA->getId(), 'siteGroupId' => null, 'adjustments' => []] + $this->scope());
+        $lines = $this->preview();
+        self::assertNotNull($lines[$removed]['existingMissionId']);
+        $adjustments = [
+            ['lineKey' => $lines[$removed]['lineKey'], 'action' => 'REMOVE'],
+            $this->modify($lines[1 - $removed], ['instrumentistId' => $this->ines->getId()]),
+        ];
+        $versionId = $this->generate($removalFirst ? $adjustments : array_reverse($adjustments));
+        self::assertCount(1, $this->allMissions());
+        self::assertSame($this->ines->getId(), $this->missions($versionId)[0]->getInstrumentist()?->getId());
+        self::assertTrue($this->line($this->draft($versionId), $lines[$removed]['lineKey'])['removed']);
+    }
+
+    /** D-156 — a mission created by hand in « Missions » is never deleted by a generation. */
+    #[WithoutErrorHandler]
+    public function test_generation_never_deletes_a_mission_created_by_hand(): void
+    {
+        $this->post($this->anne, $this->siteA, $this->ines);
+        $mission = $this->mission($this->anne, $this->siteA, $this->ines, MissionStatus::DRAFT);
+        $mission->setStartAt($mission->getStartAt()->setTime(8, 0));
+        $mission->setEndAt($mission->getEndAt()->setTime(13, 0));
+        $audit = (new AuditEvent())->setMission($mission)->setActor($this->em->getReference(User::class, $this->manager->getId()))->setEventType(AuditEventType::MISSION_CREATED_MANUALLY);
+        $this->em->persist($audit);
+        $this->em->flush();
+        [$line] = $this->preview();
+        self::assertSame($mission->getId(), $line['existingMissionId']);
+        $this->generate([['lineKey' => $line['lineKey'], 'action' => 'REMOVE']]);
+        self::assertSame([$mission->getId()], array_map(static fn (Mission $m) => $m->getId(), $this->allMissions()));
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────
 
     private function scope(): array
@@ -545,6 +742,14 @@ final class PlanningConstructionEditorTest extends WebTestCase
     private function save(int $versionId, array $adjustments): array
     {
         return $this->request('PATCH', "/api/planning/v2/drafts/$versionId", ['adjustments' => $adjustments]);
+    }
+
+    /** @return list<string> */
+    private function removedOf(int $versionId): array
+    {
+        $this->em->clear();
+
+        return $this->em->find(PlanningVersion::class, $versionId)->getRemovedOccurrences();
     }
 
     private function deploy(int $versionId): void

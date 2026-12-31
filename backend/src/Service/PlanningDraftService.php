@@ -258,19 +258,52 @@ final class PlanningDraftService
         // up front (ascending id), every assignment re-read under that lock
         // (guardInstrumentist()) and written before commit — never checked then written apart.
         return $this->engagementGuard->transactional(function () use ($version, $lines, $actor): array {
-            $this->engagementGuard->lock(...array_values(array_filter(array_map(
-                static fn (array $l) => isset($l['instrumentistId']) ? (int) $l['instrumentistId'] : null,
-                $lines,
-            ))));
+            // Same serialisation as saveAdjustments(): the removals read here are the current ones.
+            $this->em->lock($version, LockMode::PESSIMISTIC_WRITE);
+            $this->em->refresh($version);
+            $this->assertDraft($version);
 
-            // D-196 — two lines of this save never give one person overlapping missions.
-            $this->engagementGuard->beginBatch();
-            try {
-                return $this->applyUpdate($version, $lines, $actor);
-            } finally {
-                $this->engagementGuard->endBatch();
-            }
+            return $this->write($version, $this->withRemovals($version, $lines), $actor);
         });
+    }
+
+    /**
+     * D-198 — lines sent by an older client: it ignores an occurrence with the status SKIPPED only.
+     * The draft is read again to tell it from a surgeon's absence, only when such a line stands for
+     * no saved mission (a saved one is removed, then remembered, by applyUpdate()).
+     *
+     * @param array<int, array<string, mixed>> $lines
+     * @return array<int, array<string, mixed>>
+     */
+    private function withRemovals(PlanningVersion $version, array $lines): array
+    {
+        foreach ($lines as $line) {
+            if (($line['status'] ?? null) === 'SKIPPED' && ($line['existingMissionId'] ?? null) === null && (int) ($line['postId'] ?? 0) > 0) {
+                return PlanningConstructionService::withRemovals($lines, $this->reopen($version)['lines']);
+            }
+        }
+
+        return $lines;
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $lines
+     * @return array{created: int, updated: int, removed: int, skipped: int, rejectedAssignments: list<array<string, mixed>>}
+     */
+    private function write(PlanningVersion $version, array $lines, User $actor): array
+    {
+        $this->engagementGuard->lock(...array_values(array_filter(array_map(
+            static fn (array $l) => isset($l['instrumentistId']) ? (int) $l['instrumentistId'] : null,
+            $lines,
+        ))));
+
+        // D-196 — two lines of this save never give one person overlapping missions.
+        $this->engagementGuard->beginBatch();
+        try {
+            return $this->applyUpdate($version, $lines, $actor);
+        } finally {
+            $this->engagementGuard->endBatch();
+        }
     }
 
     /**
@@ -297,7 +330,7 @@ final class PlanningDraftService
             $composed = $this->reopen($version, $adjustments, $confirmedKeys);
             PlanningConstructionService::assertSavable($composed);
 
-            return $this->update($version, $composed['lines'], $actor);
+            return $this->write($version, $composed['lines'], $actor);
         });
 
         // Alerts follow what was just saved, in the interface only (no manager notified).
@@ -310,17 +343,17 @@ final class PlanningDraftService
      * D-198 — an occurrence removed from the draft leaves with what only described it (alerts,
      * waivers): a RESTRICT foreign key would otherwise refuse the removal.
      */
-    private function removeDraftMission(Mission $mission): void
+    public static function removeDraftMission(EntityManagerInterface $em, Mission $mission): void
     {
         $ids = [(int) $mission->getId()];
-        $this->assertNoProtectedArtifacts($ids);
+        self::assertNoProtectedArtifacts($em, $ids);
         foreach (self::CLEANUP_ON_MISSION_DELETE as $entityClass) {
-            $this->em->createQuery(sprintf('DELETE FROM %s e WHERE e.mission IN (:ids)', $entityClass))->setParameter('ids', $ids)->execute();
+            $em->createQuery(sprintf('DELETE FROM %s e WHERE e.mission IN (:ids)', $entityClass))->setParameter('ids', $ids)->execute();
         }
-        $this->em->createQuery('DELETE FROM ' . MissionConflictWaiver::class . ' w WHERE w.missionLow IN (:ids) OR w.missionHigh IN (:ids)')
+        $em->createQuery('DELETE FROM ' . MissionConflictWaiver::class . ' w WHERE w.missionLow IN (:ids) OR w.missionHigh IN (:ids)')
             ->setParameter('ids', $ids)
             ->execute();
-        $this->em->remove($mission);
+        $em->remove($mission);
     }
 
     /**
@@ -340,6 +373,30 @@ final class PlanningDraftService
         // D-198 — occurrences removed by hand: kept on the version, so that neither a reopen nor a
         // later save brings them back.
         $removedKeys = array_fill_keys([...$version->getRemovedOccurrences(), ...PlanningGeneratorServiceV2::removedOccurrenceKeys($lines)], true);
+        // D-198 — removals first, written at once: whatever the order of the lines, the checks below
+        // no longer see the instrumentist engaged by a mission this very save removes.
+        $removedIds = [];
+        foreach ($lines as $line) {
+            $id = $line['existingMissionId'] ?? null;
+            if ($id === null || ($line['status'] ?? null) !== 'SKIPPED' || isset($removedIds[$id])) {
+                continue;
+            }
+            $mission = $this->em->find(Mission::class, $id);
+            // R-01, and only this draft's own missions (see below).
+            if ($mission === null || $mission->getPlanningVersion()?->getId() !== $version->getId() || $mission->getStatus() !== MissionStatus::DRAFT) {
+                continue;
+            }
+            // "Ignorer cette ligne" on an already-persisted draft occurrence — the Mission never
+            // should have existed for it, so remove it outright. Its occurrence is remembered as
+            // removed: a reopen shows it as such and no later save recreates it.
+            if ($mission->scheduleOccurrenceKey() !== null) {
+                $removedKeys[$mission->scheduleOccurrenceKey()] = true;
+            }
+            self::removeDraftMission($this->em, $mission);
+            $removedIds[$id] = true;
+            $removed++;
+        }
+        $this->em->flush();
         // D-198 — new slots first, instrumentists taken off: two lines may exchange theirs.
         foreach ($lines as $line) {
             if (($line['adjusted'] ?? false) && ($line['status'] ?? null) !== 'SKIPPED' && ($line['existingMissionId'] ?? null) !== null) {
@@ -359,6 +416,9 @@ final class PlanningDraftService
             }
 
             if ($existingMissionId !== null) {
+                if (isset($removedIds[$existingMissionId])) {
+                    continue;
+                }
                 $mission = $this->em->find(Mission::class, $existingMissionId);
 
                 // Defensive: a stale line (mission deleted meanwhile, or — should never
@@ -374,22 +434,7 @@ final class PlanningDraftService
                 }
 
                 // D-156 — the line the manager works on becomes this mission's stable identity.
-                if ($status !== 'SKIPPED') {
-                    $this->generator->adoptOccurrenceLink($mission, $line);
-                }
-
-                if ($status === 'SKIPPED') {
-                    // "Ignorer cette ligne" on an already-persisted draft occurrence — the
-                    // Mission never should have existed for this occurrence, so remove it
-                    // outright. D-198 — its occurrence is remembered as removed: a reopen shows
-                    // it as such and no later save recreates it.
-                    if ($mission->scheduleOccurrenceKey() !== null) {
-                        $removedKeys[$mission->scheduleOccurrenceKey()] = true;
-                    }
-                    $this->removeDraftMission($mission);
-                    $removed++;
-                    continue;
-                }
+                $this->generator->adoptOccurrenceLink($mission, $line);
 
                 $newInstrumentistId = $line['instrumentistId'] ?? null;
                 // Recette D-156 — an unchanged assignment is not a (re)assignment (D-101 guards
@@ -420,6 +465,13 @@ final class PlanningDraftService
 
             if ($status === 'SKIPPED') {
                 // Never persisted (R-01/roadmap) — nothing to create, nothing to remove.
+                $skipped++;
+                continue;
+            }
+
+            // D-198 — a removed occurrence only comes back through INCLUDE (a composed, adjusted
+            // line), never because an older client or a stale page still sends it.
+            if (!($line['adjusted'] ?? false) && (int) ($line['postId'] ?? 0) > 0 && isset($removedKeys[PlanningGeneratorServiceV2::occurrenceKeyOf($line)])) {
                 $skipped++;
                 continue;
             }
@@ -480,13 +532,13 @@ final class PlanningDraftService
      * @param int[] $missionIds
      * @return int[]
      */
-    private function manuallyCreatedMissionIds(array $missionIds): array
+    public static function manuallyCreatedMissionIds(EntityManagerInterface $em, array $missionIds): array
     {
         if ($missionIds === []) {
             return [];
         }
 
-        $rows = $this->em->createQuery(sprintf(
+        $rows = $em->createQuery(sprintf(
             'SELECT DISTINCT IDENTITY(a.mission) AS id FROM %s a WHERE a.mission IN (:ids) AND a.eventType = :type',
             AuditEvent::class,
         ))
@@ -603,12 +655,12 @@ final class PlanningDraftService
         // Missions vanished from Missions. They were never this draft's to delete — they are
         // detached (back to "no version", still DRAFT, untouched) and only the generated
         // missions are deleted.
-        $manualIds = $this->manuallyCreatedMissionIds(array_map(static fn (Mission $m) => (int) $m->getId(), $missions->toArray()));
+        $manualIds = self::manuallyCreatedMissionIds($this->em, array_map(static fn (Mission $m) => (int) $m->getId(), $missions->toArray()));
         $generated = array_values(array_filter($missions->toArray(), static fn (Mission $m) => !in_array((int) $m->getId(), $manualIds, true)));
         $missionIds = array_map(static fn (Mission $m) => $m->getId(), $generated);
 
         if ($missionIds !== []) {
-            $this->assertNoProtectedArtifacts($missionIds);
+            self::assertNoProtectedArtifacts($this->em, $missionIds);
         }
 
         $manual = array_values(array_filter($missions->toArray(), static fn (Mission $m) => in_array((int) $m->getId(), $manualIds, true)));
@@ -664,10 +716,10 @@ final class PlanningDraftService
     /**
      * @param list<int> $missionIds
      */
-    private function assertNoProtectedArtifacts(array $missionIds): void
+    private static function assertNoProtectedArtifacts(EntityManagerInterface $em, array $missionIds): void
     {
         foreach (self::PROTECTED_IF_MISSION_TOUCHED as $entityClass) {
-            $count = (int) $this->em->createQuery(sprintf('SELECT COUNT(e) FROM %s e WHERE e.mission IN (:ids)', $entityClass))
+            $count = (int) $em->createQuery(sprintf('SELECT COUNT(e) FROM %s e WHERE e.mission IN (:ids)', $entityClass))
                 ->setParameter('ids', $missionIds)
                 ->getSingleScalarResult();
 

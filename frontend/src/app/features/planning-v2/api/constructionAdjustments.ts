@@ -102,6 +102,51 @@ export function addLine(map: AdjustmentMap, values: AdditionValues): { map: Adju
   return { map: withEntry(map, key, { lineKey: key, action: "ADD", values }), key };
 }
 
+/**
+ * `sent` has just been saved while the manager kept editing: what is left to save, expressed
+ * against the values now in the draft. What did not move since is saved, hence dropped.
+ */
+export function rebaseAdjustments(current: AdjustmentMap, sent: AdjustmentMap): AdjustmentMap {
+  let next: AdjustmentMap = new Map();
+  for (const key of new Set([...sent.keys(), ...current.keys()])) {
+    const now = current.get(key);
+    const saved = sent.get(key);
+    if (now === saved) continue;
+    if (!saved) next = withEntry(next, key, now!);
+    else if (now?.action === "ADD" && saved.action === "ADD" && (now.values.date !== saved.values.date || now.values.missionType !== saved.values.missionType)) {
+      // The date and the type of a saved mission do not change: another one takes its place.
+      next = addLine(withEntry(next, key, { lineKey: key, action: "REMOVE" }), now.values).map;
+    } else next = withEntry(next, key, rebaseEntry(key, now, saved));
+  }
+  return next;
+}
+
+function rebaseEntry(key: string, now: PlanningAdjustment | undefined, saved: PlanningAdjustment): PlanningAdjustment | null {
+  if (now?.action === "REMOVE") return saved.action === "REMOVE" ? null : now;
+  if (saved.action === "REMOVE") {
+    return { lineKey: key, action: "INCLUDE", base: now && "base" in now ? now.base : {}, changes: now && "changes" in now ? now.changes : {} };
+  }
+  // An addition, or an occurrence put back, given up meanwhile.
+  if (!now && saved.action !== "MODIFY") return { lineKey: key, action: "REMOVE" };
+
+  const written: Partial<PlanningLineValues> = saved.action === "ADD" ? saved.values : saved.changes;
+  const before: Partial<PlanningLineValues> = saved.action === "ADD" ? {} : saved.base;
+  const wanted: Partial<PlanningLineValues> = !now ? {} : now.action === "ADD" ? now.values : now.changes;
+  const seen: Partial<PlanningLineValues> = now && "base" in now ? now.base : {};
+  const base: Partial<PlanningLineValues> = {};
+  const changes: Partial<PlanningLineValues> = {};
+  for (const field of FIELDS) {
+    // Changed again since; or, no longer changed, back to what it was before the save.
+    const target = field in wanted ? wanted : field in written && field in before ? before : null;
+    if (!target) continue;
+    const reference = field in written ? written : seen;
+    if (field in reference && reference[field] === target[field]) continue;
+    Object.assign(changes, { [field]: target[field] });
+    if (field in reference) Object.assign(base, { [field]: reference[field] });
+  }
+  return Object.keys(changes).length === 0 ? null : { lineKey: key, action: "MODIFY", base, changes };
+}
+
 export interface LineNames {
   surgeon: (id: number) => string | undefined;
   site: (id: number) => string | undefined;

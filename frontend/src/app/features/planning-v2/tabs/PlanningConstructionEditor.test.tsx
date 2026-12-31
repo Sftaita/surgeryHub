@@ -297,4 +297,25 @@ describe("Éditeur de construction — recalcul et enregistrement", () => {
     expect(within(row()).getByText("Marc Petit")).toBeInTheDocument();
     expect(within(row()).getByTestId("line-modified")).toBeInTheDocument();
   });
+
+  it("saisie pendant la génération : la modification et le formulaire d'ajout restent, rien ne peut l'interrompre", async () => {
+    const user = await openPreview();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    api.generatePlanningV2.mockImplementationOnce(async () => { await gate; return { versionId: 88, created: 1, updated: 0, skipped: 0, rejectedAssignments: [] }; });
+    await user.click(generateButton());
+    for (const name of [/^Prévisualiser$/, /^Recommencer$/, /^Générer (avec|les)/]) expect(screen.getByRole("button", { name })).toBeDisabled();
+    await changeInstrumentist(user);
+    await user.click(screen.getByRole("button", { name: "Ajouter un poste" }));
+    await pick(user, "Chirurgien", /Dr Dupont/, panel());
+
+    release();
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    await settled();
+    expect(within(row()).getByText("Marc Petit")).toBeInTheDocument();
+    expect(input("Chirurgien", panel())).toHaveValue("Dr Dupont");
+    await waitFor(() => expect(screen.getByTestId("save-draft-before-deploy")).toBeEnabled(), { timeout: 8000 });
+    await user.click(screen.getByTestId("save-draft-before-deploy"));
+    await waitFor(() => expect(api.updateDraft).toHaveBeenCalledWith(88, expect.objectContaining({ adjustments: [expect.objectContaining({ lineKey: KEY, changes: { instrumentistId: 10 } })] })));
+  });
 });

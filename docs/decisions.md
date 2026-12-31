@@ -18585,6 +18585,16 @@ change. Aucun `SurgeonSchedulePost` n'est créé ni modifié.
 - **Tout ou rien.** Une ligne modifiée ou ajoutée qui porte un problème bloquant fait refuser tout
   l'enregistrement (409 `PLANNING_ADJUSTMENTS_INVALID`, avec la liste des lignes). Une affectation n'est jamais
   retirée pour faire passer l'enregistrement.
+- **Saisie pendant une opération du serveur.** L'édition reste possible pendant un recalcul, une génération ou
+  un enregistrement. Au retour, seul ce qui a été saisi depuis l'envoi reste à enregistrer, exprimé par rapport
+  aux valeurs enregistrées. Une seconde opération, ou la sortie du planning, attend la fin de la première.
+- **Retraits d'abord.** Les missions retirées sont supprimées avant tout contrôle, dans la même transaction :
+  leur instrumentiste peut être réaffecté dans le même enregistrement, quel que soit l'ordre des lignes. Un refus
+  annule aussi les retraits. À la génération, cela vaut pour une mission `DRAFT` reprise d'un autre brouillon,
+  jamais pour une mission créée à la main dans « Missions » (D-156).
+- **Anciens formats d'appel.** Une occurrence `SKIPPED` envoyée dans `lines` vaut retrait, sauf absence du
+  chirurgien ou mission publiée. Une occurrence déjà retirée le reste, qu'elle soit renvoyée ou omise : seul
+  `INCLUDE` la remet.
 - **Persistance.** Migration `Version20261230100000`, deux colonnes JSON nullables :
   `mission.planning_adjustment` (marque « ajout manuel », clé, valeurs initiales) et
   `planning_version.removed_occurrences` (occurrences retirées). Les retraits sont repris à la réouverture du

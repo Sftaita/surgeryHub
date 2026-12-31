@@ -5599,6 +5599,8 @@ Enregistre des modifications de lignes directement sur les `Mission` réelles de
 (`overrideLines`).
 
 Depuis D-198, l'éditeur envoie `adjustments` (voir « Ajustements de construction ») ; `lines` reste accepté.
+Dans `lines` (ici et dans `generate`), une occurrence `SKIPPED` vaut retrait, sauf absence du chirurgien ou
+mission publiée ; une occurrence déjà retirée n'est jamais recréée, seul l'ajustement `INCLUDE` la remet.
 
 **Réponse — 200 :**
 
