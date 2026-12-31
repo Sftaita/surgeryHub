@@ -466,6 +466,14 @@ final class PlanningV2GenerationControllerTest extends WebTestCase
         self::assertArrayHasKey('missionCount', $deployBody);
         self::assertGreaterThanOrEqual(1, $deployBody['missionCount']);
 
+        // Recette H-06 — double clic ou second manager : refusé, aucun second envoi.
+        $deployments = fn (): int => (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM planning_deployment');
+        $before      = $deployments();
+        $again       = $this->postJson($client, $token, '/api/planning/v2/deploy', ['planningVersionId' => $versionId]);
+        self::assertSame(Response::HTTP_CONFLICT, $again->getStatusCode(), (string) $again->getContent());
+        self::assertSame('PLANNING_VERSION_NOT_DRAFT', $this->json($again)['error']['code']);
+        self::assertSame($before, $deployments());
+
         $this->em->clear();
         $version = $this->em->find(PlanningVersion::class, $versionId);
         self::assertSame(PlanningVersionStatus::ACTIVE, $version->getStatus(), 'Deploy must reuse PlanningDeploymentService, which activates the version');

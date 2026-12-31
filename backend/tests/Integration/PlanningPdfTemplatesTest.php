@@ -114,6 +114,8 @@ final class PlanningPdfTemplatesTest extends KernelTestCase
         ]);
 
         $this->assertStringContainsString('Sophie Martin', $html);
+        $this->assertStringContainsString('<th>Site</th>', $html, 'A surgeon working on several sites must know where to go.');
+        $this->assertStringContainsString($assigned->getSite()->getName(), $html);
         $this->assertStringNotContainsString('Instrumentiste non attribuée', $html,
             'A covered mission must not show the unassigned placeholder.'
         );

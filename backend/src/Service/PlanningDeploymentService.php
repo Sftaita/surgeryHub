@@ -14,8 +14,10 @@ use App\Enum\PlanningDeploymentStatus;
 use App\Enum\PlanningVersionStatus;
 use App\Exception\MultiRoomConfirmationRequiredException;
 use App\Exception\PlanningDraftConflictException;
+use App\Exception\PlanningVersionNotDraftException;
 use App\Message\PlanningDeployPdfsMessage;
 use App\Service\Prestation\MultiRoomConfirmationService;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
 
@@ -40,6 +42,13 @@ class PlanningDeploymentService
     }
 
     private readonly InstrumentistScheduleLock $scheduleLock;
+
+    private function assertDraft(PlanningVersion $version): void
+    {
+        if ($version->getStatus() !== PlanningVersionStatus::DRAFT) {
+            throw new PlanningVersionNotDraftException('Ce planning est déjà publié : rien n\'a été renvoyé. Rechargez la page pour voir la version en cours.');
+        }
+    }
 
     /**
      * Deploy a PlanningVersion — only fast DB operations run synchronously:
@@ -84,6 +93,7 @@ class PlanningDeploymentService
         // confirmed conflict-free do we apply the (safe, already-established) surgeon-
         // absence neutralization and continue with the normal archive/activate/publish flow.
         if ($version !== null) {
+            $this->assertDraft($version);
             $revalidation = $this->draftRevalidation->revalidate($version);
             if (!empty($revalidation['blockingConflicts'])) {
                 throw new PlanningDraftConflictException($revalidation['blockingConflicts']);
@@ -110,6 +120,12 @@ class PlanningDeploymentService
         if ($version !== null) {
             $this->em->getConnection()->beginTransaction();
             try {
+                // Double click, second manager: the version is published once. A second deploy would send
+                // every planning again, and bring an archived version back. Version first, then the
+                // instrumentists: same order as PlanningDraftService.
+                $this->em->lock($version, LockMode::PESSIMISTIC_WRITE);
+                $this->em->refresh($version);
+                $this->assertDraft($version);
                 $this->scheduleLock->acquire(...array_map('intval', $this->em->getConnection()->fetchFirstColumn(
                     'SELECT DISTINCT instrumentist_id FROM mission WHERE planning_version_id = ? AND status = ? AND instrumentist_id IS NOT NULL',
                     [$version->getId(), MissionStatus::DRAFT->value],

@@ -136,7 +136,6 @@ export function GeneratePlanningTab({ onUnsavedChange }: { onUnsavedChange?: (co
 
   const [generated, setGenerated] = React.useState<AggregatedGenerated | null>(null);
   const [deployed, setDeployed] = React.useState<AggregatedDeploy | null>(null);
-  const [sendPdf, setSendPdf] = React.useState(true);
   const [genFilter, setGenFilter] = React.useState<SeverityFilter>("all");
 
   // ── Mode Modification — editing an already-generated/deployed PlanningVersion in place ────
@@ -502,7 +501,7 @@ export function GeneratePlanningTab({ onUnsavedChange }: { onUnsavedChange?: (co
       }
       const results = [];
       for (const v of generated!.versions) {
-        results.push(await deployPlanningV2(v.versionId, sendPdf));
+        results.push(await deployPlanningV2(v.versionId));
       }
       return aggregateDeploy(results);
     },
@@ -970,7 +969,8 @@ export function GeneratePlanningTab({ onUnsavedChange }: { onUnsavedChange?: (co
     () => (isModification ? new Set(editedLines.keys()) : construction.adjustedKeys),
     [isModification, editedLines, construction.adjustedKeys],
   );
-  const selectedLineSlot: RosterSlot | null = selectedLine
+  // Hours being typed (end before start): the server would only answer 400.
+  const selectedLineSlot: RosterSlot | null = selectedLine && selectedLine.startTime < selectedLine.endTime
     ? {
         siteId: selectedLine.siteId,
         date: selectedLine.date,
@@ -2198,12 +2198,9 @@ export function GeneratePlanningTab({ onUnsavedChange }: { onUnsavedChange?: (co
           )}
 
           {generated && !isModification && (
-            <Stack direction="row" alignItems="center" spacing={1} sx={{ mt: 1.5 }}>
-              <FormControlLabel
-                control={<Checkbox size="small" checked={sendPdf} onChange={(e) => setSendPdf(e.target.checked)} />}
-                label={<Typography sx={{ fontSize: 12.5, color: planningV2Colors.textBody }}>Envoyer les PDFs/emails de récapitulatif</Typography>}
-              />
-            </Stack>
+            <Typography sx={{ mt: 1.5, fontSize: 12.5, color: planningV2Colors.textMuted }}>
+              Au déploiement, chaque chirurgien et chaque instrumentiste reçoit son planning par e-mail.
+            </Typography>
           )}
         </Box>
 

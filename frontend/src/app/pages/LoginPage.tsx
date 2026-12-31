@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Box, useMediaQuery } from "@mui/material";
 import { useAuth } from "../auth/AuthContext";
@@ -139,13 +139,14 @@ function LoginField({
   onEnter?: () => void;
 }) {
   const [show, setShow] = useState(false);
+  const id = useId();
   const isPassword = type === "password";
   const padLeft = 46;
   const padRight = isPassword ? 52 : 16;
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: "7px", width: "100%" }}>
-      <Box component="label" sx={{ fontSize: 13, fontWeight: 700, color: GRAY_700, letterSpacing: "0.01em" }}>
+      <Box component="label" htmlFor={id} sx={{ fontSize: 13, fontWeight: 700, color: GRAY_700, letterSpacing: "0.01em" }}>
         {label}
       </Box>
       <Box sx={{ position: "relative", width: "100%" }}>
@@ -164,6 +165,7 @@ function LoginField({
         </Box>
         <Box
           component="input"
+          id={id}
           type={isPassword ? (show ? "text" : "password") : type}
           placeholder={placeholder}
           value={value}

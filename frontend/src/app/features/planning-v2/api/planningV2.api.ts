@@ -315,10 +315,10 @@ export async function generatePlanningV2(data: GeneratePlanningV2Input): Promise
   return res.data;
 }
 
-export async function deployPlanningV2(planningVersionId: number, sendPdf: boolean): Promise<DeployResponseV2> {
+export async function deployPlanningV2(planningVersionId: number): Promise<DeployResponseV2> {
   const res = await apiClient.post(
     "/api/planning/v2/deploy",
-    { planningVersionId, sendPdf },
+    { planningVersionId },
     { timeout: 30_000 },
   );
   return res.data;
