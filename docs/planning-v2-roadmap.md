@@ -2447,7 +2447,7 @@ restore; add one-off posts (global and per-day buttons). Recurring posts are nev
   `Version20261230100000`.
 - Frontend: `usePlanningConstruction` (state and server evaluation), `constructionAdjustments` (pure functions),
   `ConstructionInspector`. `Inspector` now serves Mode Modification only.
-- Tests: `PlanningConstructionEditorTest` (40), `PlanningConstructionEditor.test.tsx` (11), `usePlanningConstruction.test.ts` (9),
+- Tests: `PlanningConstructionEditorTest` (40), `PlanningConstructionEditor.test.tsx` (12), `usePlanningConstruction.test.ts` (9),
   `constructionAdjustments.test.ts` (8).
 - Decisions, checks, known limits and rollback: ADR D-198 (`docs/decisions.md`). Contract: `docs/api.md`.
 

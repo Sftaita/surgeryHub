@@ -18588,6 +18588,8 @@ change. Aucun `SurgeonSchedulePost` n'est créé ni modifié.
 - **Saisie pendant une opération du serveur.** L'édition reste possible pendant un recalcul, une génération ou
   un enregistrement. Au retour, seul ce qui a été saisi depuis l'envoi reste à enregistrer, exprimé par rapport
   aux valeurs enregistrées. Une seconde opération, ou la sortie du planning, attend la fin de la première.
+- **Déploiement du planning.** Pendant « Déployer », l'éditeur est en lecture seule : aucune saisie, aucun ajout,
+  aucun retrait. Il redevient modifiable si le serveur refuse le déploiement.
 - **Retraits d'abord.** Les missions retirées sont supprimées avant tout contrôle, dans la même transaction :
   leur instrumentiste peut être réaffecté dans le même enregistrement, quel que soit l'ordre des lignes. Un refus
   annule aussi les retraits. À la génération, cela vaut pour une mission `DRAFT` reprise d'un autre brouillon,

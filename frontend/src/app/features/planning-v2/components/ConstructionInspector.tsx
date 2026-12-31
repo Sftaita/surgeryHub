@@ -43,6 +43,8 @@ interface Props {
   freedInstrumentists: FreedInstrumentist[];
   /** The sites or the draft's scope must be confirmed first. */
   readOnly: boolean;
+  /** Why nothing can be changed, when `readOnly`. */
+  readOnlyHint: string;
   /** null = no addition in progress; `date` prefilled when opened from a day. */
   adding: { date: string } | null;
   /** First and last day of the months being built. */
@@ -92,7 +94,7 @@ export function ConstructionInspector(props: Props) {
           ? <AdditionForm key={adding.date} {...props} initialDate={adding.date} />
           : line === null
             ? <Typography sx={{ fontSize: 12.5, color: planningV2Colors.textMuted, textAlign: "center", py: 4 }}>
-                {readOnly ? "Confirmez d'abord le périmètre de ce brouillon." : "Sélectionnez une ligne pour la modifier."}
+                {readOnly ? props.readOnlyHint : "Sélectionnez une ligne pour la modifier."}
               </Typography>
             : line.status === "SKIPPED" ? <SkippedLine {...props} line={line} /> : <LineEditor key={line.lineKey} {...props} line={line} />}
       </Box>
@@ -235,7 +237,7 @@ function SkippedLine({ line, readOnly, onPutBack, onStartAdd }: Props & { line: 
 
 // ── Addition ─────────────────────────────────────────────────────────────────
 
-function AdditionForm({ options, initialDate, dateRange, showNonAffiliated, onShowNonAffiliatedChange, onAdd, onCancelAdd }: Props & { initialDate: string }) {
+function AdditionForm({ options, readOnly, initialDate, dateRange, showNonAffiliated, onShowNonAffiliatedChange, onAdd, onCancelAdd }: Props & { initialDate: string }) {
   const [date, setDate] = React.useState(initialDate);
   const [siteId, setSiteId] = React.useState<number | null>(options.sites.length === 1 ? options.sites[0].id : null);
   const [surgeonId, setSurgeonId] = React.useState<number | null>(null);
@@ -281,7 +283,7 @@ function AdditionForm({ options, initialDate, dateRange, showNonAffiliated, onSh
       <Stack direction="row" spacing={1} sx={{ pt: 1 }}>
         <Button fullWidth size="small" color="inherit" onClick={onCancelAdd} sx={{ textTransform: "none" }}>Annuler</Button>
         <Button
-          fullWidth size="small" variant="contained" disableElevation disabled={!complete}
+          fullWidth size="small" variant="contained" disableElevation disabled={!complete || readOnly}
           onClick={() => complete && onAdd({ date, siteId: siteId!, surgeonId: surgeonId!, missionType, startTime, endTime, instrumentistId })}
           sx={{ px: 1, whiteSpace: "nowrap", textTransform: "none", fontWeight: 600, bgcolor: planningV2Colors.brand, "&:hover": { bgcolor: planningV2Colors.brandHover } }}
         >

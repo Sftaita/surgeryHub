@@ -708,7 +708,9 @@ export function GeneratePlanningTab() {
   const selectionMoved = !isModification && construction.isOpen && !construction.covers(targetId, selectedMonthIds);
   // Editing stays possible while the server works (what is entered meanwhile is kept); a second
   // operation on the same planning, or leaving it, waits for the first one.
-  const constructionBusy = previewMutation.isPending || generateMutation.isPending || saveDraftMutation.isPending;
+  const constructionBusy = previewMutation.isPending || generateMutation.isPending || saveDraftMutation.isPending || deployMutation.isPending;
+  // While it is being published, the draft is read-only: an edit made then could no longer be saved.
+  const constructionLocked = draftScopeNeedsConfirmation || deployMutation.isPending;
   const saveBlocked = constructionBusy || construction.isChecking || construction.unresolved.length > 0;
 
   // ── Line edit helpers ──────────────────────────────────────────────────────
@@ -1055,7 +1057,7 @@ export function GeneratePlanningTab() {
     sites: siteOptionsForCreate.filter((s) => constructionSiteIds.includes(s.id)),
     instrumentists: instrumentistOptions,
   };
-  const canAddPost = !isModification && !draftScopeNeedsConfirmation;
+  const canAddPost = !isModification && !constructionLocked;
   const constructionRange = monthRange(construction.monthIds);
 
   const monthsLabel = selectedMonthIds.length === 0
@@ -1788,7 +1790,13 @@ export function GeneratePlanningTab() {
           )}
 
           {/* Bulk action bar */}
-          {selectedKeys.size > 0 && (
+          {!isModification && deployMutation.isPending && (
+            <Stack data-testid="deploying" role="status" direction="row" alignItems="center" spacing={1.25} sx={{ mb: 1.75, p: 1.25, borderRadius: planningV2Radii.cardLg, bgcolor: planningV2Colors.infoBg }}>
+              <CircularProgress size={16} />
+              <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: planningV2Colors.textStrong }}>Déploiement en cours : le planning n&apos;est plus modifiable jusqu&apos;à la fin de l&apos;opération.</Typography>
+            </Stack>
+          )}
+          {selectedKeys.size > 0 && !deployMutation.isPending && (
             <Stack
               direction="row" alignItems="center" spacing={1.5} flexWrap="wrap"
               sx={{ mb: 1.75, p: 1.25, borderRadius: planningV2Radii.cardLg, bgcolor: planningV2Colors.infoBg, border: `1px solid ${planningV2Colors.cardBorder}` }}
@@ -1923,7 +1931,7 @@ export function GeneratePlanningTab() {
                             >
                               <Checkbox
                                 size="small"
-                                disabled={lockedExisting || !editability.instrumentist || draftScopeNeedsConfirmation}
+                                disabled={lockedExisting || !editability.instrumentist || constructionLocked}
                                 checked={selectedKeys.has(key)}
                                 onClick={(e) => e.stopPropagation()}
                                 onChange={() => toggleSelected(key)}
@@ -2147,11 +2155,11 @@ export function GeneratePlanningTab() {
                 </Button>
               ) : (
                 <Button
-                  variant="contained" disableElevation disabled={deployMutation.isPending || constructionBusy || deployBlockedByMultiRoom} onClick={() => deployMutation.mutate()}
+                  variant="contained" disableElevation disabled={constructionBusy || deployBlockedByMultiRoom} onClick={() => deployMutation.mutate()}
                   startIcon={<RocketLaunchOutlinedIcon />}
                   sx={{ height: 40, px: 2.25, borderRadius: planningV2Radii.button, textTransform: "none", fontWeight: 600, bgcolor: planningV2Colors.brand, boxShadow: planningV2Shadows.button, "&:hover": { bgcolor: planningV2Colors.brandHover } }}
                 >
-                  Déployer le planning
+                  {deployMutation.isPending ? "Déploiement…" : "Déployer le planning"}
                 </Button>
               )}
             </Stack>
@@ -2197,7 +2205,8 @@ export function GeneratePlanningTab() {
             showNonAffiliated={showNonAffiliated}
             onShowNonAffiliatedChange={setShowNonAffiliated}
             freedInstrumentists={freedForSelected}
-            readOnly={draftScopeNeedsConfirmation}
+            readOnly={constructionLocked}
+            readOnlyHint={draftScopeNeedsConfirmation ? "Confirmez d'abord le périmètre de ce brouillon." : "Déploiement en cours…"}
             adding={adding}
             dateRange={constructionRange}
             onEdit={(patch) => selectedLine && construction.change([selectedLine], (map, l) => editLine(map, l, patch))}

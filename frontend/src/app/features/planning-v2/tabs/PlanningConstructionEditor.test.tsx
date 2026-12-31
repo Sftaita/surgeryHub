@@ -318,4 +318,27 @@ describe("Éditeur de construction — recalcul et enregistrement", () => {
     await user.click(screen.getByTestId("save-draft-before-deploy"));
     await waitFor(() => expect(api.updateDraft).toHaveBeenCalledWith(88, expect.objectContaining({ adjustments: [expect.objectContaining({ lineKey: KEY, changes: { instrumentistId: 10 } })] })));
   });
+
+  it("déploiement en cours : aucune écriture possible, l'éditeur revient tel quel si le déploiement est refusé", async () => {
+    const user = await openPreview();
+    await user.click(generateButton());
+    const deployButton = await screen.findByRole("button", { name: "Déployer le planning" }, { timeout: 8000 });
+    await user.click(row());
+    await user.click(within(row()).getByRole("checkbox"));
+    let refuse!: (e: Error) => void;
+    api.deployPlanningV2.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }));
+    await user.click(deployButton);
+
+    expect(await screen.findByTestId("deploying")).toHaveTextContent("Déploiement en cours");
+    for (const name of [/^Prévisualiser$/, /^Recommencer$/, /^Déploiement…$/]) expect(screen.getByRole("button", { name })).toBeDisabled();
+    expect(within(row()).getByRole("checkbox")).toBeDisabled();
+    for (const name of [/^Ajouter un poste/, /^Retirer du planning$/, /^Ignorer la sélection$/, /^Laisser à pourvoir$/]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    for (const label of ["Chirurgien", "Site", "Instrumentiste"]) expect(input(label, panel())).toBeDisabled();
+
+    refuse(new Error("refusé"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("refusé"));
+    expect(screen.queryByTestId("deploying")).not.toBeInTheDocument();
+    expect(input("Instrumentiste", panel())).toBeEnabled();
+    expect(api.deployPlanningV2).toHaveBeenCalledTimes(1);
+  });
 });
