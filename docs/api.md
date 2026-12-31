@@ -5396,6 +5396,11 @@ de la `PlanningVersion` ciblée.
 > premier test fonctionnel (EntityManager réel) à exercer ce chemin de code — les tests
 > unitaires existants mockaient `EntityManager` et ne pouvaient pas révéler ce bug.
 
+**Réponse — 409 `PLANNING_VERSION_NOT_DRAFT`** (D-198) : la version n'est plus un brouillon (déjà
+publiée par un double clic ou par un autre manager, ou archivée). La version est verrouillée pendant le
+contrôle : rien n'est modifié, aucun PDF ni e-mail ne repart, aucune version archivée n'est réactivée.
+Une version publiée se modifie par `POST /api/planning/versions/{id}/apply-modifications`.
+
 **Réponse — 409 `DRAFT_CONFLICTS`** (D-090, audit Planning V2) :
 
 Avant toute publication, `deploy()` revalide chaque mission `DRAFT` de la version contre
