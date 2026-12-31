@@ -85,7 +85,7 @@ class AbsenceController extends AbstractController
         }
 
         if ($end < $start) {
-            return $this->json(['error' => ['message' => 'dateEnd doit être >= dateStart.']], 400);
+            return $this->json(['error' => ['message' => 'La date de fin doit être égale ou postérieure à la date de début.']], 400);
         }
 
         $absence = new Absence();
@@ -140,7 +140,7 @@ class AbsenceController extends AbstractController
             }
 
             if ($dateEnd < $dateStart) {
-                return $this->json(['error' => ['message' => 'dateEnd doit être >= dateStart.']], 400);
+                return $this->json(['error' => ['message' => 'La date de fin doit être égale ou postérieure à la date de début.']], 400);
             }
         }
 

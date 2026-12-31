@@ -37,7 +37,7 @@ class SurgeonServiceManager
         }
 
         if ($this->users->findOneByEmailInsensitive($email) !== null) {
-            throw new ConflictHttpException('Email already exists');
+            throw new ConflictHttpException('Cette adresse e-mail est déjà utilisée.');
         }
 
         $siteIds = array_values(array_unique($dto->siteIds));

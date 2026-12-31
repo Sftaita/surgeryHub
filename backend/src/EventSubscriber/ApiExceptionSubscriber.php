@@ -434,11 +434,11 @@ final class ApiExceptionSubscriber implements EventSubscriberInterface
             }
         }
 
-        if ($status === 409 && $message === 'Email already exists') {
+        if ($status === 409 && $message === 'Cette adresse e-mail est déjà utilisée.') {
             $violations = [
                 [
                     'field' => 'email',
-                    'message' => 'Email already exists',
+                    'message' => 'Cette adresse e-mail est déjà utilisée.',
                 ],
             ];
         }

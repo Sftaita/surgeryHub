@@ -424,7 +424,7 @@ class SelfAbsenceController extends AbstractController
         }
 
         if ($end < $start) {
-            return [$start, $end, 'dateEnd doit être >= dateStart.'];
+            return [$start, $end, 'La date de fin doit être égale ou postérieure à la date de début.'];
         }
 
         return [$start, $end, null];
