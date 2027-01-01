@@ -1027,8 +1027,6 @@ Premier passage réel : 2026-12-28 23:20:05 UTC (00:20 Bruxelles), `OK — exit=
 tail -5 /home/deploy/logs/free-posts-materialize.log; ls /home/deploy/logs/free-posts-materialize.FAILED 2>/dev/null
 ```
 
-### Désactivation / repli
-
 **Contrôle nocturne (2027-01-01).** `deploy/server/free_posts_check.sh`, installé dans `/home/deploy/scripts/`, passe à
 00:50 (Bruxelles), 30 minutes après la matérialisation. Il ne dépend d'aucun poste de travail et n'écrit rien en base :
 
@@ -1040,6 +1038,8 @@ Lire le résultat : `cat /home/deploy/logs/free-posts-check.STATE` (`OK` ou la l
 `free-posts-check.log`. Une anomalie est aussi écrite dans syslog (`surgicalhub-cron`). Aucun e-mail (décision du
 2026-12-29). Relance sans effet : `FORCE_RUN=1 WINDOW_HOURS=24 /home/deploy/scripts/free_posts_check.sh`. Avant un repli,
 retirer aussi cette ligne de la crontab.
+
+### Désactivation / repli
 
 `crontab -l | grep -v 'free_posts_materialize.sh' | crontab -` — **toujours en premier** avant un repli
 vers `a30d375a` (la commande n'y existe pas). Remettre la ligne après réinstallation de D-194.
