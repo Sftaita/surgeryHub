@@ -1792,7 +1792,7 @@
           "description": "Validation fonctionnelle de la mise en production du 2026-12-28 par l’utilisateur avec son compte manager réel (aucun compte de test créé en production, consigne « aucune donnée fictive »)."
         }
       ],
-      "nextAction": "Validation fonctionnelle par l’utilisateur (compte manager réel) ; affiliation des chirurgiens de Cavell par les managers ; puis, sur accord, les Batches 02b, 04 et 05. Cron vérifié : premier passage réel 2026-12-28 23:20 UTC, OK exit=0.",
+      "nextAction": "Validation fonctionnelle par l’utilisateur (compte manager réel) ; affiliation des chirurgiens de Cavell par les managers ; puis, sur accord, les Batches 02b, 04 et 05. Cron contrôlé chaque nuit par free_posts_check.sh, en lecture seule.",
       "lastReviewed": "2027-01-01"
     },
     {
