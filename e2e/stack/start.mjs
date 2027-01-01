@@ -45,7 +45,7 @@ await root.end();
 }
 
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webp": "image/webp", ".jpg": "image/jpeg", ".ico": "image/x-icon" };
-const children = [];
+const children = []; let stopping = false;
 for (let i = 0; i < STACKS; i++) {
   spawnSync("docker", ["rm", "-f", mailBox(i)]);
   const m = spawnSync("docker", ["run", "-d", "--rm", "--name", mailBox(i), "-p", `127.0.0.1:${smtpPort(i)}:1025`, "-p", `127.0.0.1:${mailPort(i)}:8025`, "axllent/mailpit:v1.29"], { encoding: "utf8" });
@@ -54,7 +54,12 @@ for (let i = 0; i < STACKS; i++) {
   const busy = Array(PHP_PER_STACK).fill(false), queue = [];
   for (let k = 0; k < PHP_PER_STACK; k++) {
     const log = fs.openSync(path.join(RUN, `php${i}-${k}.log`), "w");
-    children.push(spawn("php", [...PHP, "-d", "max_execution_time=120", "-S", `127.0.0.1:${phpPort(i, k)}`, "-t", "public", "public/index.php"], { cwd: BACK, env: backendEnv(i), stdio: ["ignore", "ignore", log] }));
+    const launch = () => {
+      const c = children[i * PHP_PER_STACK + k] = spawn("php", [...PHP, "-d", "max_execution_time=120", "-S", `127.0.0.1:${phpPort(i, k)}`, "-t", "public", "public/index.php"], { cwd: BACK, env: backendEnv(i), stdio: ["ignore", "ignore", log] });
+      // Le serveur de développement de PHP peut s'arrêter net : on le signale et on le relance.
+      c.on("exit", (code, signal) => { if (stopping) return; console.log(`${new Date().toISOString()} serveur PHP ${i}-${k} arrêté (${signal ?? code}), relancé`); launch(); });
+    };
+    launch();
   }
   const pump = () => { while (queue.length) { const k = busy.indexOf(false); if (k < 0) return; busy[k] = true; queue.shift()(k); } };
   http.createServer((req, res) => {
@@ -87,5 +92,5 @@ for (let i = 0; i < STACKS; i++) {
 }
 fs.writeFileSync(path.join(RUN, "ready"), String(process.pid));
 console.log("PRÊT");
-const stop = () => { for (const c of children) c.kill(); for (let i = 0; i < STACKS; i++) spawnSync("docker", ["rm", "-f", mailBox(i)]); process.exit(0); };
+const stop = () => { stopping = true; for (const c of children) c.kill(); for (let i = 0; i < STACKS; i++) spawnSync("docker", ["rm", "-f", mailBox(i)]); process.exit(0); };
 process.on("SIGINT", stop).on("SIGTERM", stop);
