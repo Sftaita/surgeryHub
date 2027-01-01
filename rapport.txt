@@ -1,0 +1,27 @@
+capture absente AN-01 results-avant/preuves/chromium/H-06/second-manager.png
+capture absente AN-02 results-avant/preuves/chromium/D-10/echec-0-Manon.png
+capture absente AN-03 results-avant/preuves/chromium/D-05/echec-0-Manon.png
+capture absente AN-05 results-avant/preuves/chromium/J-02/echec-0-Manon.png
+capture absente AN-10 results-avant/preuves/chromium/J-20/echec-0-Manon.png
+capture absente AN-11 results-avant/preuves/chromium/L-06/echec-0-Manon.png
+capture absente AN-12 results-avant/preuves/chromium/L-115/echec-0-Manon.png
+capture absente AN-13 results-avant/preuves/chromium/L-126/echec-0-Ada.png
+capture absente AN-14 results-avant/preuves/chromium/M-11/echec-0-Manon.png
+échecs (régressions à analyser) : G-19/chromium J-25/chromium L-28/chromium L-108/chromium L-108/firefox L-108/webkit L-110/chromium L-124/chromium
+ÉCHECS SANS ANOMALIE : G-19/chromium L-28/chromium L-108/chromium L-108/firefox L-108/webkit L-124/chromium
+ANOMALIES SANS ÉCHEC : AN-01 AN-02 AN-03 AN-04 AN-05 AN-06 AN-07 AN-08 AN-09 AN-11 AN-12 AN-13 AN-14 AN-15 AN-16 AN-17 AN-18 AN-19 AN-20 AN-21 AN-22 AN-24 AN-26 AN-27 AN-33
+472 exécutions, 328 scénarios : 451 PASS, 8 FAIL, 11 CONNU, 2 NOT RUN
+  anomalie connue BL-005 : K-22 (chromium) Essais de mot de passe en série
+  anomalie connue BL-115 : K-28 (chromium) Mot de passe oublié
+  anomalie connue BL-134 : L-69 (chromium) Deux instrumentistes prennent la même offre
+  anomalie connue BL-136 : L-71 (chromium) Offres incompatibles avec son planning
+  anomalie connue BL-130 : L-112 (chromium) Décompte instrumentiste envoyé
+  anomalie connue BL-142 : M-13 (chromium) Hors connexion
+  anomalie connue BL-142 : M-13 (mobile) Hors connexion
+  anomalie connue BL-142 : M-13 (tablet) Hors connexion
+  anomalie connue BL-142 : N-15 (chromium) Encodage : coupure puis page fermée
+  anomalie connue BL-142 : N-15 (mobile) Encodage : coupure puis page fermée
+  anomalie connue BL-142 : N-15 (tablet) Encodage : coupure puis page fermée
+  non joué BL-074 (D-194, lots 04 et 05) : G-05 (chromium) Poste libre avec instrumentiste préaffectée
+  non joué BL-083 (push réel : téléphone nécessaire) : L-125 (chromium) Réception réelle d'une notification push
+scénarios attendus sans résultat : M-15/chromium
