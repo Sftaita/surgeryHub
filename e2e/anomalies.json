@@ -17,8 +17,10 @@
    "K": "Rôles et connexion",
    "L": "Régression générale",
    "M": "Ergonomie et écrans",
+   "N": "Vérifications prioritaires",
    "X": "Scénarios combinés"
-  }
+  },
+  "depot": "https://github.com/Sftaita/surgeryHub/blob/test/recette-e2e-d198/e2e/"
  },
  "reserves": [],
  "anomalies": [
@@ -325,41 +327,111 @@
    "id": "AN-24",
    "gravite": "Mineure",
    "scenarios": [
-    "K-14"
+    "K-14",
+    "N-09"
    ],
    "titre": "Un compte suspendu lit « Email ou mot de passe incorrect »",
    "etapes": "Se connecter avec un compte suspendu.",
    "observe": "La suspension n'est pas mentionnée.",
    "cause": "Tous les refus de connexion ont le même message.",
-   "correctif": "Non corrigé : peut être un choix de sécurité. Décision à prendre."
+   "correctif": "Après des identifiants corrects seulement : « Votre compte est actuellement suspendu. Veuillez contacter votre administrateur pour obtenir davantage d'informations. » Identifiants faux : message générique inchangé (arbitrage du 1er janvier)."
   },
   {
    "id": "AN-25",
    "gravite": "Mineure",
    "scenarios": [
-    "M-13"
+    "M-13",
+    "N-15"
    ],
    "titre": "Hors connexion pendant l'encodage, aucun message",
    "etapes": "Couper le réseau, puis appuyer sur « + ».",
    "observe": "Les boutons se grisent sans explication. Rien n'est perdu ni doublé au retour du réseau.",
    "cause": "Opération mise en attente par l'application (hypothèse).",
-   "correctif": "Non corrigé : à traiter avec le mode hors ligne (BL-118)."
+   "correctif": "Non corrigé : étude et options dans docs/audits/2027-01-01-recette-d198-complements.md (BL-142)."
   },
   {
    "id": "AN-26",
    "gravite": "Moyenne",
    "scenarios": [
-    "L-69",
-    "L-71",
-    "L-112",
-    "K-22",
+    "N-11"
+   ],
+   "titre": "Se déconnecter perd les modifications sans prévenir",
+   "etapes": "Modifier une ligne dans Générer planning, puis menu du compte → Se déconnecter.",
+   "observe": "La session se ferme aussitôt, la modification est perdue.",
+   "cause": "La déconnexion ne passait pas par la confirmation des autres sorties d'écran.",
+   "correctif": "Même confirmation « Quitter sans enregistrer ? »."
+  },
+  {
+   "id": "AN-27",
+   "gravite": "Mineure",
+   "scenarios": [
+    "N-08"
+   ],
+   "titre": "Créer un utilisateur avec une adresse déjà prise : « Une erreur est survenue. »",
+   "etapes": "Utilisateurs → Créer avec l'adresse d'un compte existant.",
+   "observe": "Le motif n'est pas affiché. Aucun doublon créé.",
+   "cause": "La fenêtre lisait un champ que le serveur n'envoie pas.",
+   "correctif": "Motif affiché, en français."
+  },
+  {
+   "id": "AN-28",
+   "gravite": "Majeure",
+   "scenarios": [
+    "L-112"
+   ],
+   "titre": "L'e-mail du décompte instrumentiste n'est jamais envoyé (BL-130)",
+   "etapes": "Décompte généré → Envoyer.",
+   "observe": "L'envoi échoue. Le PDF reste téléchargeable.",
+   "cause": "Filtre inexistant dans le modèle d'e-mail. Antérieur à D-198.",
+   "correctif": "Non corrigé : suivi au backlog."
+  },
+  {
+   "id": "AN-29",
+   "gravite": "Majeure",
+   "scenarios": [
+    "K-22"
+   ],
+   "titre": "Essais de mot de passe illimités (BL-005)",
+   "etapes": "Saisir de mauvais mots de passe à la suite.",
+   "observe": "Aucune limite.",
+   "cause": "Aucune limitation configurée. Antérieur à D-198.",
+   "correctif": "Non corrigé : suivi au backlog."
+  },
+  {
+   "id": "AN-30",
+   "gravite": "Moyenne",
+   "scenarios": [
     "K-28"
    ],
-   "titre": "Défauts déjà inscrits au backlog, retrouvés par la recette",
-   "etapes": "Offre prise par deux personnes (BL-134), offre incompatible encore listée (BL-136), e-mail du décompte (BL-130), essais de mot de passe illimités (BL-005), mot de passe oublié (BL-115).",
-   "observe": "Conformes à leur description au backlog.",
-   "cause": "Voir docs/BACKLOG.md.",
-   "correctif": "Non corrigés ici : chantiers distincts."
+   "titre": "Mot de passe oublié indisponible (BL-115)",
+   "etapes": "Connexion → Mot de passe oublié.",
+   "observe": "« Fonctionnalité bientôt disponible ».",
+   "cause": "Parcours non développé.",
+   "correctif": "Non corrigé : décision produit, suivie au backlog."
+  },
+  {
+   "id": "AN-31",
+   "gravite": "Mineure",
+   "scenarios": [
+    "L-69"
+   ],
+   "titre": "Offre prise par quelqu'un d'autre : « Accès refusé » (BL-134)",
+   "etapes": "Deux instrumentistes prennent la même offre.",
+   "observe": "La seconde lit un message trompeur et change de page. Une seule attribution.",
+   "cause": "L'écran ne lit pas le motif du serveur.",
+   "correctif": "Non corrigé : suivi au backlog."
+  },
+  {
+   "id": "AN-32",
+   "gravite": "Mineure",
+   "scenarios": [
+    "L-71"
+   ],
+   "titre": "Offres incompatibles encore listées (BL-136)",
+   "etapes": "Ouvrir les offres avec une mission au même moment.",
+   "observe": "L'offre est proposée, puis refusée au clic.",
+   "cause": "La liste ne signale pas l'incompatibilité.",
+   "correctif": "Non corrigé : décision attendue, suivie au backlog."
   }
  ]
 }
