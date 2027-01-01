@@ -3,7 +3,7 @@
 namespace App\Security;
 
 use App\Entity\User;
-use Symfony\Component\Security\Core\Exception\DisabledException;
+use App\Security\Exception\AccountSuspendedException;
 use Symfony\Component\Security\Core\User\UserCheckerInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 
@@ -18,7 +18,7 @@ final class UserChecker implements UserCheckerInterface
         }
 
         if (!$user->isActive()) {
-            throw new DisabledException('Your account has been suspended.');
+            throw new AccountSuspendedException();
         }
     }
 }

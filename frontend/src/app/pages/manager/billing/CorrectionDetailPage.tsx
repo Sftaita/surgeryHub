@@ -1,3 +1,4 @@
+import { CORRECTION_STATUS_LABELS } from "../../../features/billing-shared/components/DocumentFinancePanel";
 import {
   Box,
   Button,
@@ -13,7 +14,7 @@ import {
   Typography,
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
+import { DocumentPdfButton } from "../../../features/billing-shared/components/DocumentPdfButton";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import { useParams, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -85,7 +86,7 @@ export default function CorrectionDetailPage({ resource }: Props) {
           {isCredit ? "Note de crédit" : "Note de débit"} {c.number ?? `#${c.id}`}
         </Typography>
         <Chip label={isCredit ? "Crédit" : "Débit"} color={isCredit ? "error" : "info"} variant="outlined" />
-        <Chip label={c.status} color={c.status === "SENT" || c.status === "PAID" ? "success" : "default"} />
+        <Chip label={CORRECTION_STATUS_LABELS[c.status] ?? c.status} color={c.status === "SENT" || c.status === "PAID" ? "success" : "default"} />
       </Stack>
 
       <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
@@ -149,14 +150,7 @@ export default function CorrectionDetailPage({ resource }: Props) {
         <Stack spacing={2}>
           <Typography variant="subtitle2" fontWeight={700}>Actions</Typography>
           <Stack direction="row" spacing={1}>
-            <Button
-              variant="outlined"
-              startIcon={<PictureAsPdfIcon />}
-              href={`${import.meta.env.VITE_API_BASE_URL}/api/${resource}/${c.id}/pdf`}
-              target="_blank"
-            >
-              Télécharger PDF
-            </Button>
+            <DocumentPdfButton url={`/api/${resource}/${c.id}/pdf`} />
             {c.status === "GENERATED" && (
               <Button
                 variant="contained"

@@ -5,12 +5,14 @@ namespace App\Controller\Api;
 use App\Entity\Firm;
 use App\Security\Voter\BillingVoter;
 use App\Service\FirmLogoStorage;
+use Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Validator\Constraints as Assert;
@@ -122,7 +124,11 @@ final class FirmController extends AbstractController
         $this->denyAccessUnlessGranted(BillingVoter::MANAGE);
 
         $this->em->remove($firm);
-        $this->em->flush();
+        try {
+            $this->em->flush();
+        } catch (ForeignKeyConstraintViolationException $e) {
+            throw new ConflictHttpException('Cette firme est utilisée et ne peut pas être supprimée. Vous pouvez la désactiver.', $e);
+        }
 
         return $this->json(null, JsonResponse::HTTP_NO_CONTENT);
     }

@@ -43,7 +43,7 @@ function getStatusChip(status: string): { label: string; color: ChipColor } {
   switch (status) {
     case "DRAFT": return { label: "Brouillon", color: "default" };
     case "OPEN": return { label: "Disponible", color: "info" };
-    case "ASSIGNED": return { label: "En cours", color: "primary" };
+    case "ASSIGNED": return { label: "Confirmée", color: "success" };
     case "IN_PROGRESS": return { label: "En cours", color: "primary" };
     case "ENCODING_IN_PROGRESS": return { label: "Encodage en cours", color: "primary" };
     case "DECLARED": return { label: "À valider", color: "warning" };

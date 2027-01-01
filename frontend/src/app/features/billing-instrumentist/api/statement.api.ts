@@ -125,5 +125,5 @@ export async function markStatementPaid(id: number): Promise<InstrumentistStatem
 }
 
 export function getStatementPdfUrl(id: number): string {
-  return `${import.meta.env.VITE_API_BASE_URL}/api/instrumentist-statements/${id}/pdf`;
+  return `/api/instrumentist-statements/${id}/pdf`;
 }

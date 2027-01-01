@@ -50,7 +50,7 @@ export function WeekFunnel({ summary }: Props) {
           AVANCEMENT DE LA PÉRIODE
         </Box>
         <Box sx={{ ml: "auto", fontSize: 12, fontWeight: 700, color: GRAY_500, fontVariantNumeric: "tabular-nums" }}>
-          {missions} mission{missions > 1 ? "s" : ""} · {anomalies} anomalie{anomalies > 1 ? "s" : ""}
+          {summary === undefined ? "Chargement…" : `${missions} mission${missions > 1 ? "s" : ""} · ${anomalies} anomalie${anomalies > 1 ? "s" : ""}`}
         </Box>
       </Box>
       <Box sx={{ display: "flex", gap: "3px", height: 14 }}>
@@ -66,7 +66,7 @@ export function WeekFunnel({ summary }: Props) {
             <Box sx={{ display: "flex", alignItems: "center", gap: "7px" }}>
               <Box sx={{ width: 9, height: 9, borderRadius: "3px", background: s.color }} />
               <Box sx={{ fontSize: 19, fontWeight: 800, color: GRAY_950, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>
-                {s.count}
+                {summary === undefined ? "—" : s.count}
               </Box>
             </Box>
             <Box sx={{ fontSize: 11.5, fontWeight: 700, color: GRAY_500, pl: "16px" }}>{s.label}</Box>

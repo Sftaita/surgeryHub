@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import LoginPage from "./LoginPage";
 import { homePathForRole } from "../auth/roles";
 
 const mockNavigate = vi.fn();
+const mockLogin = vi.fn();
 vi.mock("react-router-dom", async () => {
   const actual = await vi.importActual<typeof import("react-router-dom")>("react-router-dom");
   return { ...actual, useNavigate: () => mockNavigate };
@@ -18,7 +19,7 @@ type MockAuthState =
 
 let mockState: MockAuthState = { status: "authenticated", user: { id: 1, role: "MANAGER" } };
 vi.mock("../auth/AuthContext", () => ({
-  useAuth: () => ({ state: mockState, login: vi.fn() }),
+  useAuth: () => ({ state: mockState, login: mockLogin }),
 }));
 
 vi.mock("../auth/authStorage", () => ({
@@ -126,5 +127,31 @@ describe("LoginPage — état d'initialisation (bootstrap de session)", () => {
     renderLoginAt(null);
 
     expect(screen.getByPlaceholderText("votre@email.com")).toBeInTheDocument();
+  });
+});
+
+describe("LoginPage — motif du refus", () => {
+  async function refuse(error: unknown) {
+    mockState = { status: "anonymous" };
+    mockLogin.mockReset().mockRejectedValue(error);
+    renderLoginAt(null);
+    fireEvent.change(screen.getAllByPlaceholderText("votre@email.com")[0], { target: { value: "a@b.test" } });
+    fireEvent.change(screen.getAllByPlaceholderText("••••••••")[0], { target: { value: "secret" } });
+    fireEvent.click(screen.getAllByRole("button", { name: /se connecter/i })[0]);
+  }
+
+  it("compte suspendu : affiche le message du serveur", async () => {
+    await refuse({ response: { status: 401, data: { code: "ACCOUNT_SUSPENDED", message: "Votre compte est actuellement suspendu." } } });
+    expect((await screen.findAllByText("Votre compte est actuellement suspendu.")).length).toBeGreaterThan(0);
+  });
+
+  it("identifiants incorrects : message générique", async () => {
+    await refuse({ response: { status: 401, data: { code: 401, message: "Invalid credentials." } } });
+    expect((await screen.findAllByText("Email ou mot de passe incorrect.")).length).toBeGreaterThan(0);
+  });
+
+  it("sans réponse du serveur : le dit en français", async () => {
+    await refuse(new Error("Network Error"));
+    expect((await screen.findAllByText(/Serveur injoignable/)).length).toBeGreaterThan(0);
   });
 });

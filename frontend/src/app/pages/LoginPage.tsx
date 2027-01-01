@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Box, useMediaQuery } from "@mui/material";
 import { useAuth } from "../auth/AuthContext";
@@ -14,11 +14,13 @@ type LocationState = { from?: string } | null;
 
 function getNiceErrorMessage(err: any): string {
   const status = err?.response?.status;
+  // Sent by the server only once the credentials are proven correct.
+  if (err?.response?.data?.code === "ACCOUNT_SUSPENDED") return err.response.data.message;
   if (status === 401) return "Email ou mot de passe incorrect.";
   if (status === 429) return "Trop de tentatives. Réessaie dans quelques instants.";
   if (status >= 500) return "Erreur serveur. Réessaie plus tard.";
-  if (typeof err?.message === "string") return err.message;
-  return "Erreur réseau. Vérifie ta connexion.";
+  if (!err?.response) return "Serveur injoignable. Vérifie ta connexion internet.";
+  return "Connexion impossible. Réessaie.";
 }
 
 // ── Design tokens (design_handoff_surgeryhub_instrumentiste/tokens/colors.css) ─
@@ -139,13 +141,14 @@ function LoginField({
   onEnter?: () => void;
 }) {
   const [show, setShow] = useState(false);
+  const id = useId();
   const isPassword = type === "password";
   const padLeft = 46;
   const padRight = isPassword ? 52 : 16;
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: "7px", width: "100%" }}>
-      <Box component="label" sx={{ fontSize: 13, fontWeight: 700, color: GRAY_700, letterSpacing: "0.01em" }}>
+      <Box component="label" htmlFor={id} sx={{ fontSize: 13, fontWeight: 700, color: GRAY_700, letterSpacing: "0.01em" }}>
         {label}
       </Box>
       <Box sx={{ position: "relative", width: "100%" }}>
@@ -164,6 +167,7 @@ function LoginField({
         </Box>
         <Box
           component="input"
+          id={id}
           type={isPassword ? (show ? "text" : "password") : type}
           placeholder={placeholder}
           value={value}

@@ -53,6 +53,7 @@ export function SurgeonPostsTab() {
   const [formOpen, setFormOpen] = React.useState(false);
   const [editingPost, setEditingPost] = React.useState<SurgeonSchedulePostV2 | null>(null);
   const [preselectedSurgeonId, setPreselectedSurgeonId] = React.useState<number | null>(null);
+  const [showInactive, setShowInactive] = React.useState(false);
   const [exceptionsPost, setExceptionsPost] = React.useState<SurgeonSchedulePostV2 | null>(null);
 
   // D-194 — « Postes libres »: recurring slots without surgeon, listed one by one.
@@ -65,8 +66,8 @@ export function SurgeonPostsTab() {
   const surgeonsQuery = useQuery({ queryKey: ["surgeons-list-active"], queryFn: () => getSurgeons({ active: true }) });
   const instrumentistsQuery = useQuery({ queryKey: ["instrumentists-list-active"], queryFn: () => getInstrumentists({ active: true }) });
   const postsQuery = useQuery({
-    queryKey: ["planning-v2", "surgeon-posts", "all-active"],
-    queryFn: () => getSurgeonPosts({ active: true }),
+    queryKey: ["planning-v2", "surgeon-posts", "all"],
+    queryFn: () => getSurgeonPosts(),
   });
   const freePostsQuery = useQuery({ queryKey: [...FREE_POSTS_QUERY_KEY, "list"], queryFn: () => getFreePosts() });
   const freePosts = freePostsQuery.data?.items ?? [];
@@ -139,13 +140,15 @@ export function SurgeonPostsTab() {
   const groups: SurgeonGroup[] = React.useMemo(() => {
     const map = new Map<number, SurgeonGroup>();
     for (const post of postsQuery.data?.items ?? []) {
+      if (!post.active && !showInactive) continue;
       const key = post.surgeon.id;
       const label = post.surgeon.name ?? post.surgeon.email;
       if (!map.has(key)) map.set(key, { id: key, label, posts: [] });
       map.get(key)!.posts.push(post);
     }
     return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label));
-  }, [postsQuery.data]);
+  }, [postsQuery.data, showInactive]);
+  const inactiveCount = (postsQuery.data?.items ?? []).filter((p) => !p.active).length;
 
   const filteredGroups = React.useMemo(() => {
     if (!sidebarQuery.trim()) return groups;
@@ -173,6 +176,13 @@ export function SurgeonPostsTab() {
   if (postsQuery.isError) {
     return <Alert severity="error" action={<Button onClick={() => postsQuery.refetch()}>Réessayer</Button>}>{extractErrorV2(postsQuery.error)}</Alert>;
   }
+
+  // A deactivated post stays reachable, so that it can be reactivated.
+  const inactiveToggle = inactiveCount > 0 && (
+    <Button size="small" onClick={() => setShowInactive((v) => !v)} sx={{ textTransform: "none", fontSize: 12.5, fontWeight: 600, alignSelf: "flex-start" }}>
+      {showInactive ? "Masquer les postes désactivés" : `Afficher les postes désactivés (${inactiveCount})`}
+    </Button>
+  );
 
   const layoutSwitcher = (
     <Stack direction="row" spacing={0.5} sx={{ bgcolor: "#F1F4F7", borderRadius: planningV2Radii.button, p: 0.5 }}>
@@ -241,6 +251,7 @@ export function SurgeonPostsTab() {
                 <Typography sx={{ fontSize: 12.5, color: planningV2Colors.textSecondary, textAlign: "center", py: 3 }}>Aucun résultat</Typography>
               )}
             </Stack>
+            {inactiveToggle}
             </>)}
 
             <Box sx={{ px: 1, mt: 1.5, mb: 1 }}>
@@ -306,6 +317,7 @@ export function SurgeonPostsTab() {
           </Stack>
 
           <SectionHeader label="Chirurgiens" count={groups.length} expanded={section === "surgeons"} onClick={() => setSection("surgeons")} />
+          {section === "surgeons" && inactiveToggle}
           {section !== "surgeons" ? null : groups.length === 0 ? (
             <EmptyPostsState onAdd={() => openAddFor(null)} />
           ) : layout === "cards" ? (

@@ -20,9 +20,11 @@ const freePost: FreeSchedulePostV2 = {
   allowedActions: { edit: true, deactivate: true, reactivate: false },
 };
 
+let posts = [surgeonPost];
+const reactivateMock = vi.fn((_id: number) => Promise.resolve({}));
 const withdrawMock = vi.fn((_id: number) => Promise.resolve({}));
 vi.mock("../api/planningV2.api", () => ({
-  getSurgeonPosts: () => Promise.resolve({ items: [surgeonPost] }),
+  getSurgeonPosts: () => Promise.resolve({ items: posts }),
   getFreePosts: () => Promise.resolve({ items: [freePost], horizonEnd: "2027-03-21" }),
   getFreePostOccurrences: () => Promise.resolve({ items: [
     { id: 100, occurrenceDate: "2026-12-23", period: "JOURNEE", startTime: "08:00", endTime: "18:00", status: "AVAILABLE", withdrawnReason: null, reservedBy: null, reservedAt: null, mission: null, allowedActions: { withdraw: true, restore: false, reschedule: true } },
@@ -31,7 +33,7 @@ vi.mock("../api/planningV2.api", () => ({
   withdrawFreePostOccurrence: (id: number) => withdrawMock(id),
   restoreFreePostOccurrence: vi.fn(), rescheduleFreePostOccurrence: vi.fn(),
   deactivateFreePost: vi.fn(), reactivateFreePost: vi.fn(), createFreePost: vi.fn(), updateFreePost: vi.fn(), previewFreePost: vi.fn(),
-  createSurgeonPost: vi.fn(), updateSurgeonPost: vi.fn(), deactivateSurgeonPost: vi.fn(), reactivateSurgeonPost: vi.fn(),
+  createSurgeonPost: vi.fn(), updateSurgeonPost: vi.fn(), deactivateSurgeonPost: vi.fn(), reactivateSurgeonPost: (id: number) => reactivateMock(id),
   getShiftPeriods: () => Promise.resolve({ items: [] }), previewSurgeonPostRecurrence: vi.fn(),
   getPostExceptions: () => Promise.resolve({ items: [] }),
   extractErrorV2: () => "Erreur",
@@ -75,5 +77,18 @@ describe("SurgeonPostsTab — D-194 accordéons Chirurgiens / Postes libres", ()
     await user.click(within(available).getByRole("button", { name: "Retirer" }));
     await user.click(await screen.findByRole("button", { name: "Retirer la date" }));
     expect(withdrawMock).toHaveBeenCalledWith(100);
+  }, 20000);
+
+  it("un poste désactivé reste accessible et peut être réactivé, même si c'est le seul du chirurgien", async () => {
+    posts = [{ ...surgeonPost, active: false }];
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(await screen.findByRole("button", { name: "Afficher les postes désactivés (1)" }));
+    expect((await screen.findAllByText("Dr Martin")).length).toBeGreaterThan(0);
+    const chip = await screen.findByText("Désactivé");
+    await user.click(within(chip.closest(".MuiStack-root")!.parentElement as HTMLElement).getByRole("button"));
+    await user.click(await screen.findByRole("menuitem", { name: "Réactiver" }));
+    expect(reactivateMock).toHaveBeenCalledWith(1);
+    posts = [surgeonPost];
   }, 20000);
 });

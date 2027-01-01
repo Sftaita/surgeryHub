@@ -212,6 +212,9 @@ export function buildMonthGridCells(dateYmd: string): Array<{ dateYmd: string; d
 }
 
 // ── Segmented control (Semaine/Mois) ────────────────────────────────────────
+/** The first row of a page overlaps the green header (MobileLayout): it needs its own white ground to stay readable. */
+export const onHeaderSurface = { background: "#fff", borderRadius: "13px", padding: "4px 8px", boxShadow: SHADOW_SM, width: "max-content" } as const;
+
 export function SegmentedControl({ view, onChange }: { view: ViewMode; onChange: (v: ViewMode) => void }) {
   const seg = (key: ViewMode, label: string) => (
     <Box

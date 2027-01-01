@@ -179,5 +179,5 @@ export async function issueCorrection(resource: DocumentResource, correctionId: 
 }
 
 export function getCorrectionPdfUrl(resource: DocumentResource, correctionId: number): string {
-  return `${import.meta.env.VITE_API_BASE_URL}/api/${resource}/${correctionId}/pdf`;
+  return `/api/${resource}/${correctionId}/pdf`;
 }

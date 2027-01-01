@@ -1,3 +1,4 @@
+import { LoadErrorAlert } from "../../../ui/LoadErrorAlert";
 import * as React from "react";
 import {
   Button,
@@ -23,7 +24,7 @@ import {
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
-import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
+import { DocumentPdfButton } from "../../../features/billing-shared/components/DocumentPdfButton";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import {
@@ -109,6 +110,8 @@ export default function InstrumentistStatementsPage() {
       {/* ── List ── */}
       {statementsQuery.isLoading ? (
         <CircularProgress size={24} />
+      ) : statementsQuery.isError ? (
+        <LoadErrorAlert queries={[statementsQuery]} />
       ) : (
         <Paper variant="outlined" sx={{ borderRadius: 2, overflow: "hidden" }}>
           <Box sx={{ overflowX: "auto" }}>
@@ -138,7 +141,7 @@ export default function InstrumentistStatementsPage() {
                     <TableCell align="right"><strong>{Number(stmt.totalAmount).toFixed(2)} €</strong></TableCell>
                     <TableCell align="right">
                       <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-                        <Button size="small" variant="outlined" startIcon={<PictureAsPdfIcon />} href={getStatementPdfUrl(stmt.id)} target="_blank">PDF</Button>
+                        <DocumentPdfButton size="small" label="PDF" url={getStatementPdfUrl(stmt.id)} />
                         <Button size="small" onClick={() => navigate(`/app/m/billing/statements/${stmt.id}`)}>Détail</Button>
                         {stmt.status !== "PAID" && (
                           <Button size="small" color="success" onClick={() => markPaidMutation.mutate(stmt.id)} disabled={markPaidMutation.isPending}>Payé</Button>

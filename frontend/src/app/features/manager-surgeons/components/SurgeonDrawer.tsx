@@ -359,6 +359,7 @@ export function SurgeonDrawer({
                                   <Button
                                     size="small"
                                     color="error"
+                                    disabled={membership.id < 0} // not saved yet: nothing to remove on the server
                                     onClick={() =>
                                       setMembershipToDelete(membership)
                                     }

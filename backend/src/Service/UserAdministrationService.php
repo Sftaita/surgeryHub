@@ -58,7 +58,7 @@ class UserAdministrationService
     {
         $email = mb_strtolower(trim((string) $dto->email));
         if ($this->users->findOneByEmailInsensitive($email) !== null) {
-            throw new ConflictHttpException('Email already used');
+            throw new ConflictHttpException('Cette adresse e-mail est déjà utilisée.');
         }
 
         $role = (string) $dto->role;
@@ -230,7 +230,7 @@ class UserAdministrationService
             // avant de décider, jamais depuis des valeurs capturées avant le verrou.
 
             if ($target->getPassword() !== null) {
-                throw new ConflictHttpException('Account already activated — invitation cannot be resent.');
+                throw new ConflictHttpException('Ce compte est déjà activé : l\'invitation ne peut pas être renvoyée.');
             }
 
             $lastSent = $target->getInvitationLastSentAt();
@@ -238,7 +238,7 @@ class UserAdministrationService
                 $secondsSinceLastSend = (new \DateTimeImmutable())->getTimestamp() - $lastSent->getTimestamp();
                 if ($secondsSinceLastSend < self::RESEND_INVITATION_COOLDOWN_SECONDS) {
                     throw new ConflictHttpException(sprintf(
-                        'Invitation was already resent %d second(s) ago — please wait at least %d seconds between resends.',
+                        'Invitation déjà renvoyée il y a %d seconde(s) : attendez au moins %d secondes entre deux envois.',
                         max(0, $secondsSinceLastSend),
                         self::RESEND_INVITATION_COOLDOWN_SECONDS,
                     ));
@@ -289,7 +289,7 @@ class UserAdministrationService
 
         foreach ($target->getSiteMemberships() as $existing) {
             if ($existing->getSite()?->getId() === $site->getId()) {
-                throw new ConflictHttpException('Site membership already exists');
+                throw new ConflictHttpException('Cette personne est déjà affiliée à ce site.');
             }
         }
 
@@ -325,8 +325,8 @@ class UserAdministrationService
         $businessRole = $this->extractRoleConstant($target);
         if (in_array($businessRole, self::ROLES_REQUIRING_SITE, true) && count($target->getSiteMemberships()) <= 1) {
             throw new ConflictHttpException(sprintf(
-                'Cannot remove the last site of a %s — at least one site is required.',
-                $businessRole,
+                'Impossible de retirer le dernier site : %s doit être affilié à au moins un site.',
+                $businessRole === 'SURGEON' ? 'un chirurgien' : 'un instrumentiste',
             ));
         }
 

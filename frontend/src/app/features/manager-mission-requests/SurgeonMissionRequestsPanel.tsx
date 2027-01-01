@@ -368,6 +368,8 @@ export default function SurgeonMissionRequestsPanel() {
       <Tabs
         value={tab}
         onChange={(_, v: TabValue) => setTab(v)}
+        variant="scrollable"
+        allowScrollButtonsMobile
         sx={{ mb: 2, borderBottom: 1, borderColor: "divider", minHeight: 40 }}
       >
         <Tab label={`En attente${countLabel("PENDING")}`} value="PENDING" sx={{ minHeight: 40 }} />

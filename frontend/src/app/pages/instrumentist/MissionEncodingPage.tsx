@@ -31,6 +31,7 @@ const GRAY_150 = "#E7EBEF";
 
 function extractErrorMessage(err: any): string {
   return (
+    err?.response?.data?.error?.message ??
     err?.response?.data?.message ??
     err?.response?.data?.detail ??
     err?.message ??

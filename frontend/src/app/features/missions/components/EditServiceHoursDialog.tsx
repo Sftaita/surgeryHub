@@ -38,6 +38,7 @@ type HoursDraft = { start: number; end: number; nextDay: boolean; endUnknown: bo
 
 function extractErrorMessage(err: any): string {
   return (
+    err?.response?.data?.error?.message ??
     err?.response?.data?.message ??
     err?.response?.data?.detail ??
     err?.message ??
