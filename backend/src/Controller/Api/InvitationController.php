@@ -7,6 +7,8 @@ use App\Entity\User;
 use App\Repository\UserRepository;
 use App\Service\ProfilePictureStorage;
 use App\Service\UserAuditService;
+use App\Security\Throttle\AuthThrottle;
+use App\Security\Throttle\TooManyAttemptsException;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
@@ -34,6 +36,7 @@ final class InvitationController extends AbstractController
         private readonly UserPasswordHasherInterface $passwordHasher,
         private readonly ProfilePictureStorage $profilePictureStorage,
         private readonly UserAuditService $userAudit,
+        private readonly AuthThrottle $throttle,
     ) {
     }
 
@@ -44,7 +47,7 @@ final class InvitationController extends AbstractController
      * - N’expose des données de préremplissage que si le token est encore valide
      */
     #[Route('/{token}', name: 'api_invitations_get', methods: ['GET'])]
-    public function getOne(string $token): JsonResponse
+    public function getOne(string $token, Request $request): JsonResponse
     {
         $normalizedToken = trim($token);
 
@@ -58,6 +61,12 @@ final class InvitationController extends AbstractController
         $user = $this->users->findByInvitationToken($normalizedToken);
 
         if (!$user instanceof User) {
+            try {
+                $this->throttle->rejectedToken($request);
+            } catch (TooManyAttemptsException $e) {
+                return $e->response();
+            }
+
             return $this->json([
                 'status' => 'invalid',
                 'valid' => false,
@@ -134,6 +143,11 @@ final class InvitationController extends AbstractController
         $user = $this->users->findByInvitationToken($dto->token);
 
         if (!$user instanceof User) {
+            try {
+                $this->throttle->rejectedToken($request);
+            } catch (TooManyAttemptsException $e) {
+                return $e->response();
+            }
             throw new NotFoundHttpException('Invitation not found');
         }
 

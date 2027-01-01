@@ -14,6 +14,7 @@ import LoginPage from "../pages/LoginPage";
 import { useAuth } from "../auth/AuthContext";
 import { isDesktopRole, homePathForRole } from "../auth/roles";
 import CompleteAccountPage from "../pages/CompleteAccountPage";
+import { ForgotPasswordPage, ResetPasswordPage } from "../pages/PasswordPages";
 import LandingPage from "../pages/LandingPage";
 
 // ─── Lazy imports ────────────────────────────────────────────────────────────
@@ -147,6 +148,8 @@ export function AppRouter() {
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/complete-account" element={<CompleteAccountPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
 
         <Route element={<RequireAuth />}>
           <Route path="/app" element={<RequireAppAccess />}>

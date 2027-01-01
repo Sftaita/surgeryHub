@@ -61,9 +61,10 @@ class TransactionalEmailSender
         ?Mission $mission = null,
         array $causeAnchors = [],
         ?int $absenceCommunicationDeliveryId = null,
+        bool $confidential = false, // the body carries a secret (password link): never kept in the journal
     ): OutboundNotification {
         return $this->em->getConnection()->transactional(function () use (
-            $notificationType, $to, $recipientLabel, $content, $recipientUser, $cc, $replyTo, $mission, $causeAnchors, $absenceCommunicationDeliveryId,
+            $notificationType, $to, $recipientLabel, $content, $recipientUser, $cc, $replyTo, $mission, $causeAnchors, $absenceCommunicationDeliveryId, $confidential,
         ): OutboundNotification {
             $documents = array_map(static fn (DocumentReference $d) => $d->toArray(), $content->attachments);
             $row = (new OutboundNotification())
@@ -100,6 +101,7 @@ class TransactionalEmailSender
                 cc: $cc,
                 replyTo: $replyTo,
                 documents: $documents,
+                storeRenderedBody: !$confidential,
             ));
 
             return $row;
