@@ -17,7 +17,7 @@ const out = "rapport", caps = path.join(out, "captures");
 fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(caps, { recursive: true });
 const matrice = rows.map((r) => ({
   id: r.id, m: r.id[0], p: r.project, t: r.title, r: r.role, pre: r.pre ?? "", s: r.steps, e: r.expected,
-  o: r.status === "PASS" ? "Conforme au résultat attendu." : r.observed.split("\nCall log")[0].slice(0, 500), st: r.status, av: before(r), bl: CONNUS[r.id]?.ticket ?? NON_JOUES[r.id] ?? "", nc: r.nonControle ?? "", d: Math.round(r.durationMs / 1000),
+  o: r.status === "PASS" ? "Conforme au résultat attendu." : r.observed.split("\nCall log")[0].slice(0, 500), st: r.status, av: before(r), bl: CONNUS[r.id]?.ticket ?? NON_JOUES[r.id] ?? "", d: Math.round(r.durationMs / 1000),
   a: anomalies.filter((a) => a.scenarios.includes(r.id)).map((a) => a.id), f: r.file, pr: r.evidence.length,
 }));
 for (const a of anomalies) if (a.capture) { if (fs.existsSync(a.capture)) fs.copyFileSync(a.capture, path.join(caps, `${a.id}.png`)); else { console.log("capture absente", a.id, a.capture); a.capture = null; } }
@@ -43,6 +43,4 @@ if (fs.existsSync("results/attendus.txt")) {
   absents = [...fs.readFileSync("results/attendus.txt", "utf8").matchAll(/^\s*\[(\w+)\] › .* › (\S+) · /gm)].map((m) => `${m[2]}/${m[1]}`).filter((k) => !joues.has(k));
   console.log("scénarios attendus sans résultat :", absents.join(" ") || "aucun");
 }
-const nc = matrice.filter((r) => r.nc);
-console.log("écritures de l'écran non relues en base :", nc.length ? "\n" + nc.map((r) => `  ${r.id}/${r.p} ${r.nc}`).join("\n") : "aucune");
 if (neufs.length || interdits.length || absents.length || !matrice.length) process.exitCode = 1;

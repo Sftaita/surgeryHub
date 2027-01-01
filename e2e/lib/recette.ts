@@ -35,7 +35,7 @@ function patient(page: Page) {
 }
 
 /** POST qui ne modifient aucune donnée métier. */
-const LECTURES = /\/(auth\/|push\/)|preview|prepare|eligib|\/check|compare/;
+const LECTURES = /\/(auth\/|push\/)|offers-seen|preview|prepare|eligib|evaluate|worklist\/export|\/check|compare/;
 
 export class App {
   readonly url: string;
@@ -161,7 +161,8 @@ const test = base.extend<{ app: App }, { pool: mysql.Pool }>({
   pool: [async ({}, use, info) => { const p = mysql.createPool({ ...DB, database: dbName(info.parallelIndex + OFFSET), multipleStatements: true, connectionLimit: 3, dateStrings: true }); await use(p); await p.end(); }, { scope: "worker" }],
   app: async ({ browser, pool }, use, info) => {
     const app = new App(info.parallelIndex + OFFSET, pool, browser, info);
-    await app.reset(); await use(app); if (app.nonControle) info.annotations.push({ type: "r:nonControle", description: app.nonControle }); await app.close(info.status !== info.expectedStatus);
+    await app.reset(); await use(app); const oubli = info.status === "passed" && !info.annotations.some((a) => a.type === "r:connu") ? app.nonControle : ""; await app.close(info.status !== info.expectedStatus);
+    expect(oubli, "écriture de l'écran que le scénario n'a pas relue en base").toBe("");
   },
 });
 

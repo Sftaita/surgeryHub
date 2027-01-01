@@ -18,6 +18,7 @@ scenario({ id: "I-02", role: "Manager", expected: "Chaque chirurgien et chaque i
 });
 scenario({ id: "I-03", role: "Manager, instrumentiste", expected: "La notification apparaît dans le centre de l'instrumentiste et son ouverture mène à un écran valide." }, "Notification de publication dans l'application", async (app) => {
   await publish(app); const p = await app.as("Ines", "/app/i/notifications"); const n = p.getByText(/planning/i).first(); await expect(n).toBeVisible(); await app.shot(p, "centre"); await n.click(); await p.waitForTimeout(1000); await expect(p.getByText(/introuvable|Accès refusé/i)).toHaveCount(0);
+  expect(await app.one("SELECT status FROM planning_version")).toBe("ACTIVE"); expect(await app.one("SELECT COUNT(*) FROM notification_event WHERE user_id=?", [seed.users.Ines])).toBeGreaterThan(0);
 });
 scenario({ id: "I-04", role: "Manager", expected: "Le récapitulatif de modification dit ce qui change, avec les bonnes heures, avant et après." }, "Contenu d'une modification publiée", async (app) => {
   const e = await publish(app); await clearMail(app); await modify(e.page); await e.row("2027-03-01").click(); await e.page.getByLabel("Début").first().fill("09:00"); await e.button("Redéployer").click(); await expect(e.page.getByText(/Planning mis à jour/).first()).toBeVisible(); await app.worker();

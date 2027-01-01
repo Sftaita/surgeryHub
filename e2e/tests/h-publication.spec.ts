@@ -64,6 +64,7 @@ scenario({ id: "H-10", tags: ["cross"], role: R, expected: "Changer l'instrument
 scenario({ id: "H-11", role: R, expected: "Quitter la modification d'un planning publié avec des changements non appliqués demande confirmation." }, "Quitter la modification sans redéployer", async (app) => {
   const e = await publish(app); await modify(e.page); await e.row(MON).click(); await e.page.getByLabel("Début").first().fill("09:00"); await e.button("Quitter la modification").click();
   await expect(e.page.getByRole("dialog")).toBeVisible({ timeout: 5000 });
+  expect((await missions(app)).filter((m) => m.d === MON).every((m) => m.s !== "09:00"), "rien n'est enregistré avant le redéploiement").toBe(true);
 });
 scenario({ id: "H-12", role: R, expected: "Annuler une mission publiée : elle passe à « Annulée », l'instrumentiste est libérée, chirurgien et instrumentiste sont prévenus une seule fois." }, "Annuler une mission publiée", async (app) => {
   const e = await publish(app); await clearMail(app); const [{ id }] = await app.sql("SELECT id FROM mission WHERE DATE(start_at)=?", [MON]); await living(e.page, "2027-03-01", "2027-03-31");
@@ -92,4 +93,5 @@ scenario({ id: "H-16", role: R, expected: "Un poste ponctuel et un retrait faits
 scenario({ id: "H-17", role: "Manager, instrumentiste", expected: "Avant publication, ni l'instrumentiste ni le chirurgien ne voient le brouillon ; le manager en est averti dans le planning publié." }, "Brouillon invisible avant publication", async (app) => {
   const e = await editor(app); await e.generate(); await e.page.goto("/app/m/planning/living"); await e.page.getByLabel("Du", { exact: true }).fill("2027-03-01"); await e.page.getByLabel("Au", { exact: true }).fill("2027-03-31"); await e.page.getByRole("button", { name: "Charger le planning" }).click(); await expect(e.page.getByTestId("schedule-draft-notice")).toBeVisible();
   const i = await app.as("Ines", "/app/i/planning?view=month&date=2027-03-01"); await i.waitForTimeout(1500); await expect(i.getByText(/Alpha/)).toHaveCount(0); const s = await app.as("Anne", "/app/s/planning?view=month&date=2027-03-01"); await s.waitForTimeout(1500); await expect(s.getByText(/Alpha/)).toHaveCount(0);
+  expect(await app.sql("SELECT DISTINCT status FROM planning_version")).toEqual([{ status: "DRAFT" }]); expect(await app.one("SELECT COUNT(*) FROM notification_event")).toBe(0);
 });

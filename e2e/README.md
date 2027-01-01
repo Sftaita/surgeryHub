@@ -62,7 +62,7 @@ Les scénarios de construction utilisent mars et avril 2027 : avant mars 2027, d
 - `scenario({ id, role, pre, expected, tags })` : une ligne du rapport. Les étapes viennent de `step()`.
 - Le geste testé passe par l'écran ; `app.api()` et `app.sql()` préparent les données et vérifient la base.
 - Un scénario échoue aussi sur une erreur JavaScript, une réponse 4xx/5xx inattendue (`app.allowed`) ou un appel API répété.
-- Toute écriture faite par l'écran se relit ensuite avec `app.sql()` ou `app.api("…", "GET")` : le rapport liste celles qui ne le sont pas.
+- Toute écriture faite par l'écran se relit ensuite avec `app.sql()` ou `app.api("…", "GET")` : sinon le scénario échoue.
 - `cross` : aussi joué sous Firefox et WebKit. `mobile` : aussi en smartphone et tablette.
 - Défaut connu et accepté : l'inscrire dans `CONNUS` (`lib/rapide.mjs`) avec sa référence BL et la signature de
   l'échec attendu. Sa vérification vient en dernier dans le scénario. Une fois le défaut corrigé, la CI demande de retirer la ligne.
