@@ -127,9 +127,18 @@ scenario({ id: "K-20", role: "Visiteur", expected: "Mauvais mot de passe et comp
 scenario({ id: "K-21", role: "Visiteur", expected: "Serveur injoignable : un message en français, jamais un texte technique anglais." }, "Connexion sans réseau", async (app) => {
   const p = await app.open(null); await p.goto("/login"); await p.route("**/api/auth/login", (r) => r.abort("internetdisconnected")); await form(p, "manon@surgicalhub.test", PASSWORD); await expect(p.getByText(/Erreur réseau|connexion internet|injoignable/i)).toBeVisible(); await expect(p.getByText("Network Error")).toHaveCount(0);
 });
-scenario({ id: "K-22", role: "Visiteur", expected: "Après de nombreux essais, l'écran affiche « Trop de tentatives ». Défaut connu : BL-005 (aucune limitation de débit)." }, "Essais de mot de passe en série", async (app) => {
-  const p = await app.open(null); await p.goto("/login"); app.allowed.push(/réponse 429/, /appel répété/); for (let i = 0; i < 20; i++) { const r = p.waitForResponse("**/api/auth/login"); await form(p, "manon@surgicalhub.test", `faux${i}`); if ((await r).status() === 429) break; }
-  await expect(p.getByText(/Trop de tentatives/)).toBeVisible({ timeout: 4000 });
+scenario({ id: "K-22", role: "Visiteur", pre: "Cinq mots de passe faux", expected: "Le sixième essai est refusé avec le temps d'attente, même avec le bon mot de passe ; 30 secondes plus tard, la connexion réussit. Un compte inconnu reçoit les mêmes messages." }, "Essais de mot de passe en série", async (app) => {
+  const p = await app.open(null); app.allowed.push(/réponse 4(01|29)/, /appel répété/); await p.goto("/login"); const login = async (email: string, pw: string) => { const r = p.waitForResponse("**/api/auth/login"); await form(p, email, pw); return (await r).status(); };
+  const codes = async (email: string) => { const c: number[] = []; for (let i = 0; i < 6; i++) c.push(await login(email, `faux${i}`)); await expect(p.getByText(/Trop de tentatives\. Réessayez dans \d+ secondes/)).toBeVisible(); return c; };
+  expect(await codes("inconnu@surgicalhub.test")).toEqual([401, 401, 401, 401, 401, 429]); await p.goto("/login"); expect(await codes("manon@surgicalhub.test")).toEqual([401, 401, 401, 401, 401, 429]);
+  expect(await login("manon@surgicalhub.test", PASSWORD)).toBe(429); await expect(p).toHaveURL(/\/login/); const rows = JSON.stringify(await app.sql("SELECT * FROM auth_throttle")); expect(rows).not.toContain("manon"); expect(rows).not.toContain("127.0.0.1");
+  await p.waitForTimeout(31_000); expect(await login("manon@surgicalhub.test", PASSWORD)).toBe(200); await expect(p).toHaveURL(/\/app\/m/);
+});
+scenario({ id: "K-30", role: "Instrumentiste", pre: "Vingt adresses essaient le compte d'Ines", expected: "Un appareil inconnu doit attendre ; le téléphone d'Ines, déjà connu, se connecte sans attendre." }, "Attaque distribuée sur un compte", async (app) => {
+  app.allowed.push(/réponse 4(01|29)/, /appel répété/); const phone = await app.as("Ines"); const tokens = await phone.evaluate(() => JSON.parse(localStorage.getItem("surgicalhub.devices.v1") ?? "[]").length); expect(tokens).toBe(1);
+  const codes: number[] = []; for (let i = 1; i <= 21; i++) codes.push((await fetch(`${app.url}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json", "X-Forwarded-For": `198.51.100.${i}` }, body: JSON.stringify({ email: "ines@surgicalhub.test", password: "faux" }) })).status); expect(codes).toEqual([...Array(20).fill(401), 429]);
+  const other = await app.open(null); await app.login(other, "Ines"); await expect(other.getByText(/Trop de tentatives/)).toBeVisible();
+  await phone.evaluate((k) => localStorage.removeItem(k), KEY); await app.login(phone, "Ines"); await expect(phone).toHaveURL(/\/app\/i/);
 });
 scenario({ id: "K-23", role: "Manager, instrumentiste", expected: "Retour à la connexion ; le bouton Précédent ne montre plus rien ; l'ancien jeton de session est révoqué sur le serveur.", tags: ["cross"] }, "Déconnexion", async (app) => {
   const p = await app.as("Manon", "/app/m/missions"); await ready(p); const old = await p.evaluate((k) => JSON.parse(localStorage.getItem(k)!).refreshToken, KEY); await p.locator("#account-menu-button").click(); await p.getByRole("menuitem", { name: "Se déconnecter" }).click(); await expect(p).toHaveURL(/\/login/);

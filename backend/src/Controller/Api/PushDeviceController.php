@@ -16,9 +16,8 @@ use Symfony\Component\Routing\Attribute\Route;
  * D-175 — routes appelées par le SERVICE WORKER, sans session utilisateur (firewall `push_device`,
  * aucun authentificateur JWT) : le push arrive aussi quand la page est fermée ou la session
  * expirée. Chacune a son propre mécanisme d'authentification dédié (voir les services) et un
- * plafond de débit GLOBAL : sans SYMFONY_TRUSTED_PROXIES (traefik → nginx → php en production),
- * getClientIp() rend l'adresse du proxy pour tout le monde — un plafond « par IP » serait en
- * réalité global, autant le dire. Le plafond protège la base, pas l'authentification (jeton de
+ * plafond de débit GLOBAL, choisi quand l'adresse du client n'était pas connue (elle l'est depuis
+ * D-199). Un plafond par adresse gênerait un hôpital entier derrière la même. Le plafond protège la base, pas l'authentification (jeton de
  * 256 bits, clé d'accusé de 128 bits).
  */
 #[Route('/api/push')]

@@ -4,6 +4,8 @@ namespace App\Controller;
 
 use App\Security\Session\DeviceSessionService;
 use App\Security\Session\SessionRefreshException;
+use App\Security\Throttle\AuthThrottle;
+use App\Security\Throttle\TooManyAttemptsException;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Attribute\Route;
@@ -20,6 +22,7 @@ final class AuthSessionController
 {
     public function __construct(
         private readonly DeviceSessionService $sessions,
+        private readonly AuthThrottle $throttle,
     ) {}
 
     #[Route('/api/auth/refresh', name: 'api_auth_refresh', methods: ['POST'])]
@@ -33,12 +36,19 @@ final class AuthSessionController
         try {
             $session = $this->sessions->refresh($presented);
         } catch (SessionRefreshException) {
+            try {
+                $this->throttle->rejectedToken($request);
+            } catch (TooManyAttemptsException) {
+                // Counted and logged only: the answer stays 401, so that an expired session still leads to the sign-in page.
+            }
+
             return new JsonResponse(['code' => 401, 'message' => 'Invalid JWT Refresh Token'], 401);
         }
 
         return new JsonResponse([
             'token'         => $this->sessions->accessToken($session['user'], $session['sessionId']),
             'refresh_token' => $session['refreshToken'],
+            'device_token' => $this->throttle->issueDeviceToken($session['user']->getUserIdentifier()),
         ]);
     }
 

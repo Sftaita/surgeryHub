@@ -82,6 +82,7 @@ final class ActivityCoverageTest extends TestCase
     /** entity short name => why it is deliberately not historised */
     private const EXCLUDED = [
         'RefreshToken'                 => 'authentication secret — technical, must never reach the history',
+        'AuthThrottle'                 => 'sign-in attempt counters (D-199): HMAC keys only, purged after 24 h; each wait is logged as auth.throttled',
         'InstrumentistRating'          => 'personal appreciation between people, not an operational action (H5b inventory)',
         'SurgeonRatingByInstrumentist' => 'personal appreciation between people, not an operational action (H5b inventory)',
         'ImplantSubMission'            => 'legacy: never created by current code, only read / purged by PlanningDraftService',
