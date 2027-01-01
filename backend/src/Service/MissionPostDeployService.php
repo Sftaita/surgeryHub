@@ -738,12 +738,12 @@ class MissionPostDeployService
                 // RoomTakeoverConcurrencyTest::test_two_instrumentists_racing_to_claim_the_new_mission_only_one_wins.
                 $this->em->refresh($mission);
 
-                if ($mission->getStatus() !== MissionStatus::OPEN) {
-                    throw new ConflictHttpException("Cette mission n'est plus proposée.");
-                }
-
                 if ($mission->getInstrumentist() !== null) {
                     throw new ConflictHttpException(self::ALREADY_TAKEN);
+                }
+
+                if ($mission->getStatus() !== MissionStatus::OPEN) {
+                    throw new ConflictHttpException("Cette mission n'est plus proposée.");
                 }
 
                 // D-177 — exclusivity re-read from the database under the lock (the voter read
