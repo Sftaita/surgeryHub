@@ -1838,12 +1838,21 @@
       "kind": "feature",
       "priority": "P1",
       "userImpact": "Le manager ne pouvait changer que l’instrumentiste d’une ligne ; pour une exception d’un jour, il devait modifier le poste récurrent.",
-      "status": "pr-ouverte",
-      "statusSince": "2026-12-30",
+      "status": "deploye",
+      "statusSince": "2026-12-31",
       "refs": {
         "decision": "D-198",
         "branches": [
-          "feat/planning-construction-editor"
+          "feat/planning-construction-editor",
+          "fix/recette-d198",
+          "test/recette-e2e-d198"
+        ],
+        "prs": [
+          138,
+          139
+        ],
+        "commits": [
+          "59ea1ff6"
         ]
       },
       "pendingOps": [
@@ -1851,11 +1860,11 @@
           "type": "validation",
           "status": "en-attente",
           "validation": "utilisateur",
-          "description": "Validation fonctionnelle, puis accord explicite pour la fusion et la mise en production (migration Version20261230100000)."
+          "description": "Recette navigateur exhaustive, puis décision sur la PR #139 (correctifs) et validation explicite avant clôture."
         }
       ],
-      "nextAction": "Revue et validation fonctionnelle par l’utilisateur ; aucune fusion sans accord explicite.",
-      "lastReviewed": "2026-12-30"
+      "nextAction": "Déployé le 2026-12-31 (v2026.12.31-prod). Non clos : décision de l’utilisateur sur la PR #139, puis validation explicite de la recette.",
+      "lastReviewed": "2026-12-31"
     }
   ]
 }
