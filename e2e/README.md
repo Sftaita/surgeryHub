@@ -16,11 +16,22 @@ le seed et la remise à zéro n'utilisent que des bases `surgicalhub_*_e2e`, et 
 
 Workflow **Recette navigateur** (`.github/workflows/e2e.yml`) :
 
-- **suite rapide** : sur chaque PR qui touche `backend/`, `frontend/` ou `e2e/` ; Chromium, environ 40 scénarios ;
+- **suite rapide** : obligatoire (contrôle « recette »), sur chaque PR qui touche `backend/`, `frontend/` ou `e2e/` ; Chromium, environ 40 scénarios ;
 - **suite exhaustive** : tous les scénarios, Chromium, Firefox, WebKit, smartphone et tablette. À lancer avant chaque mise en
   production : *Actions → Recette navigateur → Run workflow* (`ref` = commit à déployer), ou un push sur une branche `recette/**`.
+  Elle tourne aussi seule chaque dimanche à 02:17 UTC sur `main`.
 
-Le rapport (`rapport-de-recette`) et les preuves de chaque lot (`resultats-N`) sont dans les artefacts de l'exécution.
+Le rapport (`rapport-de-recette`) et les preuves de chaque lot (`resultats-N`) sont dans les artefacts de l'exécution, 90 jours.
+Le rapport de chaque campagne exhaustive est en plus archivé sans limite sous une étiquette `recette-rapport/<date>-<commit>-<n>`.
+
+| Statut | Sens | Effet sur la CI |
+|---|---|---|
+| PASS | conforme | vert |
+| FAIL | régression à analyser | rouge |
+| CONNU | échoue exactement comme le défaut inscrit dans `CONNUS`, avec son ticket | vert, listé dans le rapport |
+| NOT RUN | non joué ; seuls ceux de `NON_JOUES` sont admis, avec leur suivi | vert si admis, sinon rouge |
+
+Un scénario de `CONNUS` qui échoue autrement, ou qui n'échoue plus, est un FAIL. Un scénario attendu sans résultat rend la CI rouge.
 **Reprendre une campagne interrompue** : *Re-run failed jobs*. Seuls les lots non terminés sont rejoués, les autres sont conservés.
 
 ## Sur un poste
@@ -51,7 +62,8 @@ Les scénarios de construction utilisent mars et avril 2027 : avant mars 2027, d
 - `scenario({ id, role, pre, expected, tags })` : une ligne du rapport. Les étapes viennent de `step()`.
 - Le geste testé passe par l'écran ; `app.api()` et `app.sql()` préparent les données et vérifient la base.
 - Un scénario échoue aussi sur une erreur JavaScript, une réponse 4xx/5xx inattendue (`app.allowed`) ou un appel API répété.
+- Toute écriture faite par l'écran se relit ensuite avec `app.sql()` ou `app.api("…", "GET")` : le rapport liste celles qui ne le sont pas.
 - `cross` : aussi joué sous Firefox et WebKit. `mobile` : aussi en smartphone et tablette.
-- Défaut connu et accepté : l'inscrire dans `CONNUS` (`lib/rapide.mjs`) avec sa référence BL. Il reste FAIL dans le rapport sans
-  faire échouer la CI ; une fois corrigé, la CI demande de retirer la ligne.
+- Défaut connu et accepté : l'inscrire dans `CONNUS` (`lib/rapide.mjs`) avec sa référence BL et la signature de
+  l'échec attendu. Sa vérification vient en dernier dans le scénario. Une fois le défaut corrigé, la CI demande de retirer la ligne.
 - Dépôt public : jamais de nom réel, de donnée de production ni de secret dans un scénario, une capture ou une trace.

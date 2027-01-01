@@ -1,13 +1,18 @@
 # Recette navigateur (Playwright), sur un environnement jetable et des données fictives. Aucun secret, aucun e-mail réel.
 #  - rapide     : sur chaque PR qui touche l'application (e2e/lib/rapide.mjs) ;
 #  - exhaustive : tous les scénarios et tous les navigateurs, avant une mise en production
-#                 (Actions → Recette navigateur → Run workflow, ou un push sur une branche recette/**).
+#                 (Actions → Recette navigateur → Run workflow, ou un push sur une branche recette/**),
+#                 et chaque dimanche sur main. Le rapport est alors archivé sans limite de durée (étiquette recette-rapport/…).
+# Le contrôle « recette » est obligatoire sur main. Il échoue sur tout FAIL, scénario absent ou non joué sans suivi ;
+# un défaut connu (lib/rapide.mjs) n'est toléré que s'il échoue exactement comme prévu.
 name: Recette navigateur
 on:
   pull_request:
     branches: [main]
   push:
     branches: ['recette/**']
+  schedule:
+    - cron: '17 2 * * 0'
   workflow_dispatch:
     inputs:
       suite:
@@ -119,6 +124,10 @@ jobs:
           mkdir -p .run && rm -f .run/ready
           nohup npm run stack > .run/stack.log 2>&1 &
           timeout 300 bash -c 'until [ -f .run/ready ]; do sleep 1; done' || { cat .run/stack.log; exit 1; }
+      - name: Liste des scénarios attendus
+        if: matrix.lot == 1
+        working-directory: e2e
+        run: mkdir -p results && npx playwright test --list --reporter=list > results/attendus.txt && tail -1 results/attendus.txt
       - name: Scénarios (lot ${{ matrix.lot }})
         working-directory: e2e
         env: { TZ: Europe/Brussels }
@@ -131,7 +140,7 @@ jobs:
             e2e/results
             e2e/.run/*.log
           include-hidden-files: true
-          retention-days: 30
+          retention-days: 90
 
   rapport:
     name: recette
@@ -147,12 +156,38 @@ jobs:
         uses: actions/download-artifact@v4
         with: { pattern: 'resultats-*', path: e2e, merge-multiple: true }
       - if: needs.plan.outputs.suite != 'aucune'
+        id: bilan
         working-directory: e2e
         run: |
-          node stack/report.mjs | tee rapport.txt
+          code=0; node stack/report.mjs > rapport.txt || code=$?
+          cat rapport.txt; mkdir -p rapport && cp rapport.txt rapport/
           { echo '```'; cat rapport.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - if: needs.plan.outputs.suite != 'aucune'
+          exit $code
+      - if: always() && needs.plan.outputs.suite != 'aucune'
         uses: actions/upload-artifact@v4
         with: { name: rapport-de-recette, path: 'e2e/rapport', retention-days: 90 }
       - name: Verdict
+        if: always()
         run: '[ "${{ needs.plan.result }}" = success ] && { [ "${{ needs.plan.outputs.suite }}" = aucune ] || [ "${{ needs.lot.result }}" = success ]; }'
+
+  # Rapport (sans traces ni captures des scénarios) conservé dans une étiquette Git : les artefacts expirent après 90 jours.
+  archive:
+    needs: [plan, rapport]
+    if: always() && needs.plan.outputs.suite == 'exhaustive' && needs.rapport.result != 'cancelled'
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ inputs.ref }}' }
+      - uses: actions/download-artifact@v4
+        with: { name: rapport-de-recette, path: '${{ runner.temp }}/rapport' }
+      - env: { VERDICT: '${{ needs.rapport.result }}' }
+        run: |
+          teste=$(git rev-parse HEAD)
+          tag="recette-rapport/$(date -u +%Y-%m-%d)-${teste:0:8}-${{ github.run_number }}"
+          git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
+          git checkout -q --orphan rapport && git rm -rfq --cached . && git clean -fdxq
+          cp -r "$RUNNER_TEMP/rapport/." . && git add -A
+          git commit -qm "Recette exhaustive de $teste : $VERDICT" -m "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          git tag "$tag" && git push -q origin "refs/tags/$tag"
+          echo "Rapport archivé : https://github.com/$GITHUB_REPOSITORY/tree/$tag" >> "$GITHUB_STEP_SUMMARY"

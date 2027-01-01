@@ -34,6 +34,9 @@ function patient(page: Page) {
   page.goto = async (url, options) => { for (let n = 0; ; n++) try { return await goto(url, options); } catch (e) { if (n > 4 || !/interrupted|NS_BINDING_ABORTED|ERR_ABORTED|unknown error/.test(String(e))) throw e; await page.waitForTimeout(300); } };
 }
 
+/** POST qui ne modifient aucune donnée métier. */
+const LECTURES = /\/(auth\/|push\/)|preview|prepare|eligib|\/check|compare/;
+
 export class App {
   readonly url: string;
   readonly pages: { user: string; page: Page; watch: Watch }[] = [];
@@ -43,7 +46,11 @@ export class App {
   constructor(readonly i: number, private pool: mysql.Pool, private browser: Browser, private info: TestInfo) { this.url = baseURL(i); }
 
   // ── Données ────────────────────────────────────────────────────────────────
-  async sql<T = Record<string, any>>(q: string, params: unknown[] = []): Promise<T[]> { return (await this.pool.query(q, params))[0] as T[]; }
+  /** Dernière écriture faite par l'écran, et dernière lecture de la base, de l'API ou des e-mails par le scénario. */
+  private ecrit = { at: 0, what: "" }; private lu = 0;
+  /** L'écriture de l'écran que le scénario n'a pas relue, sinon une chaîne vide. */
+  get nonControle() { return this.ecrit.at > this.lu ? this.ecrit.what : ""; }
+  async sql<T = Record<string, any>>(q: string, params: unknown[] = []): Promise<T[]> { if (/^\s*(select|with)\b/i.test(q)) this.lu = Date.now(); return (await this.pool.query(q, params))[0] as T[]; }
   async one<T = any>(q: string, params: unknown[] = []): Promise<T> { return Object.values((await this.sql(q, params))[0] ?? {})[0] as T; }
   async reset() {
     const { all, seeded } = JSON.parse(fs.readFileSync(path.join(RUN, "tables.json"), "utf8"));
@@ -62,6 +69,7 @@ export class App {
     const key = `tok:${user}`;
     this.tokens[key] ??= (await (await fetch(`${this.url}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: `${user.toLowerCase()}@surgicalhub.test`, password: PASSWORD }) })).json()).token;
     const r = await fetch(`${this.url}${url}`, { method, headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.tokens[key]}` }, body: body === undefined ? undefined : JSON.stringify(body) });
+    if (method === "GET") this.lu = Date.now();
     const t = await r.text(); let j: any = t; try { j = JSON.parse(t); } catch { /* texte */ }
     return { status: r.status, body: j };
   }
@@ -69,7 +77,7 @@ export class App {
   /** Traite la file de messages comme le ferait le worker de production, jusqu'à ce qu'elle soit vide. */
   async worker() {
     for (let n = 0; n < 6; n++) {
-      const waiting = Number(await this.one("SELECT COUNT(*) FROM messenger_messages WHERE queue_name<>'failed' AND delivered_at IS NULL AND available_at<=UTC_TIMESTAMP()"));
+      const [[{ n: waiting }]] = (await this.pool.query("SELECT COUNT(*) n FROM messenger_messages WHERE queue_name<>'failed' AND delivered_at IS NULL AND available_at<=UTC_TIMESTAMP()")) as any;
       if (!waiting) return;
       await this.console("messenger:consume", "async", `--limit=${waiting}`, "--time-limit=40", "-q");
     }
@@ -82,7 +90,7 @@ export class App {
   }
   // ── E-mails ────────────────────────────────────────────────────────────────
   async mails(): Promise<{ id: string; to: string; subject: string; attachments: number }[]> {
-    const j = (await (await fetch(`http://127.0.0.1:${mailPort(this.i)}/api/v1/messages?limit=500`)).json()) as { messages: Mail[] };
+    this.lu = Date.now(); const j = (await (await fetch(`http://127.0.0.1:${mailPort(this.i)}/api/v1/messages?limit=500`)).json()) as { messages: Mail[] };
     return j.messages.map((m) => ({ id: m.ID, to: m.To[0].Address.split("@")[0], subject: m.Subject, attachments: m.Attachments }));
   }
   async mail(id: string): Promise<{ text: string; html: string; files: { name: string; data: Buffer }[] }> {
@@ -109,6 +117,7 @@ export class App {
     const watch: Watch = { errors: [], bad: [], calls: new Map() };
     page.on("pageerror", (e) => watch.errors.push(e.message));
     page.on("response", (r) => { if (r.status() >= 400 && r.url().includes("/api/")) watch.bad.push(`${r.status()} ${r.request().method()} ${r.url().replace(this.url, "")}`); });
+    page.on("response", (r) => { const m = r.request().method(), u = new URL(r.url()).pathname; if (r.ok() && /^(POST|PUT|PATCH|DELETE)$/.test(m) && u.startsWith("/api/") && !LECTURES.test(u)) this.ecrit = { at: Date.now(), what: `${m} ${u.replace(/\d+/g, "{id}")}` }; });
     page.on("request", (r) => { if (r.url().includes("/api/")) { const k = `${r.method()} ${r.url().replace(this.url, "")}`; watch.calls.set(k, (watch.calls.get(k) ?? 0) + 1); } });
     this.pages.push({ user, page, watch });
     return page;
@@ -152,7 +161,7 @@ const test = base.extend<{ app: App }, { pool: mysql.Pool }>({
   pool: [async ({}, use, info) => { const p = mysql.createPool({ ...DB, database: dbName(info.parallelIndex + OFFSET), multipleStatements: true, connectionLimit: 3, dateStrings: true }); await use(p); await p.end(); }, { scope: "worker" }],
   app: async ({ browser, pool }, use, info) => {
     const app = new App(info.parallelIndex + OFFSET, pool, browser, info);
-    await app.reset(); await use(app); await app.close(info.status !== info.expectedStatus);
+    await app.reset(); await use(app); if (app.nonControle) info.annotations.push({ type: "r:nonControle", description: app.nonControle }); await app.close(info.status !== info.expectedStatus);
   },
 });
 
@@ -164,8 +173,17 @@ const MODULES: Record<string, string> = {
 const annotate = (m: Meta) => ({ annotation: Object.entries({ id: m.id, module: MODULES[m.id[0]], role: m.role, pre: m.pre ?? "Données de base de la recette", expected: m.expected }).map(([k, v]) => ({ type: `r:${k}`, description: v })), tag: (m.tags ?? []).map((t) => `@${t}`) });
 /** Un scénario de recette = une ligne du rapport. */
 export function scenario(m: Meta, title: string, fn: (app: App, info: TestInfo) => Promise<void>) {
-  const connu = (CONNUS as Record<string, string>)[m.id];
-  (connu ? test.fail : test)(`${m.id} · ${title}`, annotate(m), async ({ app }, info) => { if (m.timeout) test.setTimeout(m.timeout); await fn(app, info); });
+  const connu = (CONNUS as Record<string, { ticket: string; signature: RegExp }>)[m.id];
+  test(`${m.id} · ${title}`, annotate(m), async ({ app }, info) => {
+    if (m.timeout) test.setTimeout(m.timeout);
+    if (!connu) return fn(app, info);
+    try { await fn(app, info); } catch (e) {
+      const message = String((e as Error).message).replace(/\u001b\[[0-9;]*m/g, "");
+      if (!connu.signature.test(message)) throw new Error(`Échec différent du défaut connu ${connu.ticket} : régression possible.\n${message}`);
+      info.annotations.push({ type: "r:connu", description: connu.ticket }, { type: "r:constat", description: message }); return;
+    }
+    throw new Error(`Défaut connu ${connu.ticket} corrigé : retirer « ${m.id} » de CONNUS (lib/rapide.mjs).`);
+  });
 }
 /** Scénario non exécuté : il reste dans le rapport avec sa justification. */
 export function notRun(m: Meta & { reason: string; blocked?: boolean }, title: string) {
