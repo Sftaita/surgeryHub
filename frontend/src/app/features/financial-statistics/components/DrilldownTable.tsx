@@ -13,7 +13,7 @@ import {
   Typography,
 } from "@mui/material";
 import type { DrilldownItem } from "../api/financialStatistics.api";
-import { Amount } from "./FinancialAmount";
+import { Amount, formatMoney } from "./FinancialAmount";
 
 interface Props {
   rows: DrilldownItem[];
@@ -67,7 +67,7 @@ export default function DrilldownTable({ rows, total, page, limit, isLoading, on
                   <TableCell align="right">
                     {row.amount === null ? "—"
                       : row.flow !== null ? <Amount amount={row.amount} kind={row.flow === "REVENUE" ? "revenue" : "expense"} currency={row.currency ?? ""} />
-                      : `${Number(row.amount).toFixed(2)} ${row.currency ?? ""}`}
+                      : formatMoney(row.amount, row.currency)}
                   </TableCell>
                   <TableCell align="right">#{row.sourceId}</TableCell>
                 </TableRow>

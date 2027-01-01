@@ -361,12 +361,12 @@ describe("PrestationsPage", () => {
     renderPage();
     await selectFirm(user);
 
-    expect(await screen.findByText("150.00 € HTVA")).toBeInTheDocument();
+    expect(await screen.findByText("150,00 € HTVA")).toBeInTheDocument();
     // Un tarif qui ne commence qu'à une date ne couvre pas les prestations antérieures : la date est visible.
     expect(screen.getByText("forfait dès le 15/01/2020")).toBeInTheDocument();
     expect(screen.getByText("Tarif non configuré").className).toMatch(/pricingMissing/);
     expect(screen.getByText("Pas de forfait").className).toMatch(/pricingNoFee/);
-    expect(screen.getByText("150.00 € HTVA").className).not.toMatch(/pricingMissing|pricingNoFee/);
+    expect(screen.getByText("150,00 € HTVA").className).not.toMatch(/pricingMissing|pricingNoFee/);
   });
 
   it("D-138 — forfait en conflit (signalé par le backend) affiché « Conflit tarifaire », distinct de « Tarif non configuré »", async () => {
@@ -397,8 +397,8 @@ describe("PrestationsPage", () => {
 
     await screen.findByText("SWIVELOCK");
     expect(screen.getByText("Conflit tarifaire")).toBeInTheDocument();
-    expect(screen.queryByText("90.00 EUR HTVA")).not.toBeInTheDocument();
-    expect(screen.queryByText("95.00 EUR HTVA")).not.toBeInTheDocument();
+    expect(screen.queryByText("90,00 € HTVA")).not.toBeInTheDocument();
+    expect(screen.queryByText("95,00 € HTVA")).not.toBeInTheDocument();
     expect(screen.getByText("Tarif non configuré")).toBeInTheDocument();
   });
 
@@ -471,7 +471,7 @@ describe("PrestationsPage", () => {
     await screen.findByText("FAST-FIX");
     expect(screen.getByText("Tarif non configuré")).toBeInTheDocument();
     expect(screen.queryByText("Non facturable")).not.toBeInTheDocument();
-    expect(screen.getByText("45.00 EUR HTVA")).toBeInTheDocument();
+    expect(screen.getByText("45,00 € HTVA")).toBeInTheDocument();
 
     expect(screen.queryByRole("button", { name: "Ajouter un tarif matériel" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Définir un tarif" })).toBeNull();
@@ -510,7 +510,7 @@ describe("PrestationsPage", () => {
     });
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Matériel mis à jour"));
 
-    expect(within(dialog).getByText(/45\.00 EUR/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/45,00\s€/)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Remplacer à partir d'une date" })).toBeInTheDocument();
   });
 

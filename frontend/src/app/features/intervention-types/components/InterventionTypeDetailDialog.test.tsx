@@ -47,7 +47,7 @@ describe("InterventionTypeDetailDialog", () => {
     renderDialog();
 
     expect(await screen.findByText("Utilisée par 3 firmes")).toBeInTheDocument();
-    expect(screen.getByText("191.00 EUR HTVA")).toBeInTheDocument();
+    expect(screen.getByText("191,00 € HTVA")).toBeInTheDocument();
     expect(screen.getByText(/Tarif non configuré/)).toBeInTheDocument();
     expect(screen.getByText(/Pas de forfait/)).toBeInTheDocument();
   });

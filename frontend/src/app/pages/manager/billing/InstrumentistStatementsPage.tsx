@@ -1,3 +1,4 @@
+import { formatMoney } from "../../../features/financial-statistics/components/FinancialAmount";
 import { LoadErrorAlert } from "../../../ui/LoadErrorAlert";
 import * as React from "react";
 import {
@@ -138,7 +139,7 @@ export default function InstrumentistStatementsPage() {
                     <TableCell>
                       <Chip label={statusLabel(stmt.status)} size="small" color={STATUS_COLORS[stmt.status]} />
                     </TableCell>
-                    <TableCell align="right"><strong>{Number(stmt.totalAmount).toFixed(2)} €</strong></TableCell>
+                    <TableCell align="right"><strong>{formatMoney(stmt.totalAmount)}</strong></TableCell>
                     <TableCell align="right">
                       <Stack direction="row" spacing={0.5} justifyContent="flex-end">
                         <DocumentPdfButton size="small" label="PDF" url={getStatementPdfUrl(stmt.id)} />

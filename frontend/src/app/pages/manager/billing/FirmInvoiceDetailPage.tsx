@@ -1,3 +1,4 @@
+import { formatMoney } from "../../../features/financial-statistics/components/FinancialAmount";
 import * as React from "react";
 import {
   Alert,
@@ -190,7 +191,7 @@ export default function FirmInvoiceDetailPage() {
           </Box>
           <Box>
             <Typography variant="caption" color="text.secondary">Total HTVA</Typography>
-            <Typography variant="h5" fontWeight={700} color="primary">{total.toFixed(2)} €</Typography>
+            <Typography variant="h5" fontWeight={700} color="primary">{formatMoney(total)}</Typography>
           </Box>
           {inv.generatedAt && (
             <Box>
@@ -337,8 +338,8 @@ export default function FirmInvoiceDetailPage() {
                   />
                 </TableCell>
                 <TableCell align="right">{line.quantity}</TableCell>
-                <TableCell align="right">{Number(line.unitPrice).toFixed(2)} €</TableCell>
-                <TableCell align="right"><strong>{Number(line.totalAmount).toFixed(2)} €</strong></TableCell>
+                <TableCell align="right">{formatMoney(line.unitPrice)}</TableCell>
+                <TableCell align="right"><strong>{formatMoney(line.totalAmount)}</strong></TableCell>
                 <TableCell>
                   <Button component={RouterLink} to={`/app/m/missions/${line.missionId}`} size="small">Mission #{line.missionId}</Button>
                   {line.financialCalculationLineId != null && (
