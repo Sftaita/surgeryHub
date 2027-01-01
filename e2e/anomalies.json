@@ -1,8 +1,14 @@
 {
  "contexte": {
-  "titre": "",
-  "intro": "",
-  "recommandations": [],
+  "titre": "Recette navigateur de SurgicalHub, version corrigée",
+  "intro": "Scénarios joués à l'écran dans de vrais navigateurs, sur des données fictives et dans un environnement isolé. Chaque scénario a tourné sur la version corrigée (PR #139) et sur la version en production, avec la même suite. Un défaut connu et non corrigé reste compté en échec.",
+  "recommandations": [
+   "Décider si BL-130 et BL-005 bloquent le déploiement de la PR #139.",
+   "Choisir une option contre la perte de saisie hors connexion (BL-142) ; recommandée : prévenir d'abord, conserver sur l'appareil ensuite.",
+   "Désigner un appareil pour le test push.",
+   "Rejouer la suite exhaustive avant chaque mise en production qui touche le planning, la facturation ou les comptes.",
+   "D-198 / BL-141 reste ouvert jusqu'à la validation définitive."
+  ],
   "modules": {
    "A": "Construction du planning",
    "B": "Éditeur de construction",
@@ -22,7 +28,14 @@
   },
   "depot": "https://github.com/Sftaita/surgeryHub/blob/test/recette-e2e-d198/e2e/"
  },
- "reserves": [],
+ "reserves": [
+  "G-05, poste libre avec instrumentiste préaffectée : fonction jamais livrée. Elle dépend des lots 04 et 05 de D-194 et de quatre décisions.",
+  "L-125, notification push sur un vrai téléphone : non joué. Il faut un appareil autorisé ; la méthode est décrite dans les compléments de recette.",
+  "WebKit sous Linux est le moteur de Safari, pas Safari sur un iPhone réel.",
+  "Les montants et les volumes sont ceux de données de test : la charge réelle n'est pas mesurée.",
+  "Deux défauts majeurs antérieurs restent ouverts : l'e-mail du décompte instrumentiste ne part jamais (BL-130) et les essais de mot de passe sont illimités (BL-005).",
+  "Encodage hors connexion : un geste en attente est perdu si la page est fermée avant le retour du réseau (BL-142)."
+ ],
  "anomalies": [
   {
    "id": "AN-01",
@@ -132,7 +145,8 @@
    "id": "AN-09",
    "gravite": "Mineure",
    "scenarios": [
-    "E-09"
+    "E-09",
+    "E-04"
    ],
    "titre": "Des appels refusés partent pendant la saisie des horaires",
    "etapes": "Saisir une heure de fin antérieure au début.",
