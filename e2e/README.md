@@ -43,6 +43,8 @@ npm run report               # results/ → rapport/
 - `E2E_OFFSET` et `E2E_WORKERS` répartissent les piles entre plusieurs exécutions ; `E2E_BASE` décale ports et bases, pour comparer deux versions.
 - Un PC en veille arrête la campagne.
 
+Les scénarios de construction utilisent mars et avril 2027 : avant mars 2027, décaler ces dates (constantes des tests et `stack/seed.php`).
+
 ## Écrire un scénario
 
 - Avant chaque scénario, la base revient au seed.

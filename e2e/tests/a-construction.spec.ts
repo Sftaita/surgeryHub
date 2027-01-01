@@ -35,12 +35,8 @@ scenario({ id: "A-05", role: R, expected: "Le poste « une semaine sur deux » g
 });
 scenario({ id: "A-06", role: R, pre: "Postes prolongés jusqu'en 2028", expected: "Le passage de décembre 2027 à janvier 2028 ne décale ni les jours ni l'alternance." }, "Changement d'année", async (app) => {
   const e = new Editor(await app.as("Manon"));
-  await e.page.goto("/app/m/planning/v2?tab=generate");
-  const has = await e.page.locator(".MuiChip-root").filter({ hasText: "Janvier 2028" }).count();
-  if (!has) { // l'écran ne propose que les prochains mois : le passage d'année testable est celui de décembre 2026
-    await app.sql("UPDATE surgeon_schedule_post SET start_date='2026-12-01'"); await app.sql("UPDATE surgeon_schedule_post SET recurrence_anchor_date=DATE_SUB(recurrence_anchor_date, INTERVAL 28 DAY)");
-    await e.open(["2026-12", "2027-01"]).catch(() => e.open(["2027-01", "2027-02"]));
-  } else await e.open(["2027-12", "2028-01"]);
+  await e.page.clock.setFixedTime(new Date("2027-11-15T10:00:00+01:00")); // l'écran ne propose que les prochains mois
+  await e.open(["2027-12", "2028-01"]);
   await e.preview();
   const thu = (await dates(e)).filter((x) => new Date(x).getDay() === 4);
   for (let i = 1; i < thu.length; i++) expect((+new Date(thu[i]) - +new Date(thu[i - 1])) / 864e5).toBe(14);

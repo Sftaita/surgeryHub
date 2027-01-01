@@ -84,7 +84,7 @@ jobs:
         with:
           php-version: '8.2'
           extensions: intl, pdo_mysql, zip, gd, gmp, pcntl, mbstring
-          ini-values: date.timezone=UTC, memory_limit=1G
+          ini-values: date.timezone=UTC, memory_limit=1G, opcache.jit=off, opcache.jit_buffer_size=0
           coverage: none
           tools: composer:v2
       - uses: actions/setup-node@v4
