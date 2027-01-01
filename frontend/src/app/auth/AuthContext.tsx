@@ -158,8 +158,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Every way out of a session (logout, expiry, other tab): nothing of it is left for the next person.
-  const anonymous = state.status === "anonymous";
-  useEffect(() => { if (anonymous) forgetSessionData(); }, [anonymous]);
+  // Only when a session ends: a visitor's public pages (invitation) keep their own data.
+  const hadSession = useRef(false);
+  useEffect(() => {
+    if (state.status === "authenticated") hadSession.current = true;
+    else if (state.status === "anonymous" && hadSession.current) {
+      hadSession.current = false;
+      forgetSessionData();
+    }
+  }, [state.status]);
 
   /**
    * LOGIN
