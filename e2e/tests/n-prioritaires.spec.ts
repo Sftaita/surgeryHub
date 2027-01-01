@@ -1,6 +1,6 @@
 // Vérifications prioritaires demandées avant la mise en production de la PR #139.
-import { PASSWORD, choose, expect, scenario, seed, step, type App } from "../lib/recette";
-import { billable, day, encode, mission, ready, saved, submit, tariffs, toToday, validate, approved } from "../lib/regression";
+import { PASSWORD, expect, scenario, seed, step, type App } from "../lib/recette";
+import { day, encode, mission, ready, saved, submit, tariffs, toToday, validate, approved } from "../lib/regression";
 import { Editor, editor, missions } from "../lib/construction";
 import { clearMail, pdfText, publish } from "../lib/publication";
 import type { Page } from "@playwright/test";
@@ -135,4 +135,16 @@ scenario({ id: "N-13", role: "Manager", pre: "Brouillon ouvert, une modification
   await e.button("Enregistrer les modifications").click(); await expect(e.page).toHaveURL(/login/, { timeout: 20_000 }); expect((await missions(app, "DATE(m.start_at)='2027-03-01'"))[0].s).toBe("09:00");
   await app.sql("UPDATE user SET active=1 WHERE id=?", [seed.users.Manon]); await app.login(e.page, "Manon"); await expect(e.page).toHaveURL(/\/app\/m/); await e.open(["2027-03"]); await e.reopen(); await expect(e.row(MON)).toContainText("09:00–13:00");
 });
-void choose; void billable;
+
+
+// ── Encodage et coupure de réseau (BL-142) ───────────────────────────────────
+async function cut(app: App) {
+  const id = await mission(app, { inst: "Ines", day: -1 }); await encode(app, id); const p = await app.as("Ines", `/app/i/missions/${id}/encoding`); await ready(p); const plus = p.getByRole("button", { name: "Augmenter la quantité de Vis de recette" });
+  if (!(await plus.isVisible())) await p.getByRole("button", { name: /Prothèse totale de genou/ }).first().click(); await expect(plus).toBeVisible(); await p.context().setOffline(true); await plus.click(); await p.waitForTimeout(1500); expect(await app.one("SELECT quantity FROM material_line")).toBe("2.00"); return p;
+}
+scenario({ id: "N-14", role: "Instrumentiste", pre: "Réseau coupé pendant l'encodage, page laissée ouverte", expected: "Au retour du réseau, la saisie part toute seule, une seule fois.", tags: ["mobile"] }, "Encodage : coupure puis retour du réseau", async (app) => {
+  const p = await cut(app); await p.context().setOffline(false); await expect.poll(() => app.one("SELECT quantity FROM material_line"), { timeout: 20_000 }).toBe("3.00"); await p.waitForTimeout(1500); expect(await app.one("SELECT quantity FROM material_line")).toBe("3.00");
+});
+scenario({ id: "N-15", role: "Instrumentiste", pre: "Réseau coupé pendant l'encodage, page rechargée ou fermée avant le retour", expected: "La personne est prévenue avant de perdre une saisie non envoyée. Défaut connu : BL-142.", tags: ["mobile"] }, "Encodage : coupure puis page fermée", async (app) => {
+  const p = await cut(app); let asked = ""; p.on("dialog", (d) => { asked = d.type(); void d.accept(); }); await p.close({ runBeforeUnload: true }); await new Promise((r) => setTimeout(r, 1500)); expect(asked, "avertissement du navigateur").toBe("beforeunload");
+});
