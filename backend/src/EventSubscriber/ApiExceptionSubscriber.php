@@ -44,6 +44,8 @@ use App\Exception\RefundExceedsOverpaidException;
 use App\Exception\AssignmentRefusalException;
 use App\Exception\IncompatibilityException;
 use App\Exception\EncodingConcurrencyException;
+use App\Service\Operation\OperationIdReusedException;
+use App\Service\Operation\PendingOperationsException;
 use Doctrine\ORM\OptimisticLockException;
 use App\Exception\FreePostConflictException;
 use App\Exception\ReleasedRoomSlotConflictException;
@@ -343,6 +345,17 @@ final class ApiExceptionSubscriber implements EventSubscriberInterface
             $status = $e->getStatusCode();
             $code = $e->getErrorCode();
             $message = $e->getMessage();
+        } elseif ($e instanceof OperationIdReusedException) {
+            // BL-142 — the same operation identifier for a different request.
+            $status = 409;
+            $code = OperationIdReusedException::CODE;
+            $message = $e->getMessage();
+        } elseif ($e instanceof PendingOperationsException) {
+            // BL-142 — submission refused: the server never received some of the device's entries.
+            $status = 409;
+            $code = PendingOperationsException::CODE;
+            $message = $e->getMessage();
+            $extra = ['missingOperationIds' => $e->missing];
         } elseif ($e instanceof OptimisticLockException) {
             // D-154 — a concurrent write won the race between the If-Match check and the flush.
             $status = 409;

@@ -230,6 +230,7 @@ final class BusinessDateTimeColumnConventionTest extends TestCase
         // D-199 — compteurs de connexion : écrits et relus en UTC par AuthThrottleStore, jamais saisis.
         'App\Entity\AuthThrottle::lastAttemptAt' => 'server-generated in UTC (AuthThrottleStore), never client input',
         'App\Entity\AuthThrottle::blockedUntil' => 'server-generated in UTC (AuthThrottleStore), never client input',
+        'App\\Entity\\ClientOperation::createdAt' => 'BL-142 : horloge du serveur, à l\'enregistrement de l\'opération.',
     ];
 
     /** Exempt by name, not by allowlist entry — the project-wide TimestampableTrait convention. */
