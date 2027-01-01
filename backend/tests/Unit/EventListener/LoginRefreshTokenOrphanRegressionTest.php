@@ -17,6 +17,8 @@ use Gesdinet\JWTRefreshTokenBundle\Request\Extractor\RequestCookieExtractor;
 use Gesdinet\JWTRefreshTokenBundle\Request\Extractor\RequestParameterExtractor;
 use Lexik\Bundle\JWTAuthenticationBundle\Event\AuthenticationSuccessEvent;
 use Lexik\Bundle\JWTAuthenticationBundle\Services\JWTTokenManagerInterface;
+use App\Security\Throttle\AuthThrottle;
+use App\Security\Throttle\AuthThrottleStore;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\EventDispatcher\EventDispatcher;
@@ -86,7 +88,7 @@ final class LoginRefreshTokenOrphanRegressionTest extends TestCase
         });
         $manager->method('getClass')->willReturn(RefreshToken::class);
 
-        $ourListener = new AuthenticationSuccessListener($this->sessions($manager), $requestStack, new NullLogger());
+        $ourListener = new AuthenticationSuccessListener($this->sessions($manager), $requestStack, new NullLogger(), new AuthThrottle($this->createMock(AuthThrottleStore::class), new NullLogger(), 'secret'));
         $gesdinetListener = $this->buildGesdinetListener($manager, $requestStack);
 
         $dispatcher = new EventDispatcher();
@@ -136,7 +138,7 @@ final class LoginRefreshTokenOrphanRegressionTest extends TestCase
         });
         $manager->method('getClass')->willReturn(RefreshToken::class);
 
-        $ourListener = new AuthenticationSuccessListener($this->sessions($manager), $requestStack, new NullLogger());
+        $ourListener = new AuthenticationSuccessListener($this->sessions($manager), $requestStack, new NullLogger(), new AuthThrottle($this->createMock(AuthThrottleStore::class), new NullLogger(), 'secret'));
         $gesdinetListener = $this->buildGesdinetListener($manager, $requestStack);
 
         $dispatcher = new EventDispatcher();
@@ -174,7 +176,7 @@ final class LoginRefreshTokenOrphanRegressionTest extends TestCase
             $createdTokens[] = $token;
         });
 
-        $ourListener = new AuthenticationSuccessListener($this->sessions($manager), $requestStack, new NullLogger());
+        $ourListener = new AuthenticationSuccessListener($this->sessions($manager), $requestStack, new NullLogger(), new AuthThrottle($this->createMock(AuthThrottleStore::class), new NullLogger(), 'secret'));
         $gesdinetListener = $this->buildGesdinetListener($manager, $requestStack);
 
         $dispatcher = new EventDispatcher();

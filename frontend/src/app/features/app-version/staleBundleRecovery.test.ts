@@ -7,6 +7,14 @@ function memoryStorage(initial: Record<string, string> = {}) {
 }
 
 describe("staleBundleRecovery (D-163) — chunk d'un ancien bundle après un déploiement", () => {
+  it("BL-142 — sans réseau : ne recharge jamais, l'erreur remonte", () => {
+    const reload = vi.fn();
+    const event = new Event("vite:preloadError", { cancelable: true });
+    expect(handleStaleBundle(event, window.sessionStorage, reload, 9_000_000_000_000, false)).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+  });
+
   it("recharge une fois et empêche l'erreur de remonter", () => {
     const storage = memoryStorage();
     const reload = vi.fn();

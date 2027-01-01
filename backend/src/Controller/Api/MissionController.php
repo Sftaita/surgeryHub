@@ -522,7 +522,14 @@ class MissionController extends AbstractController
         $result = $this->missionService->list($dto, $user);
 
         // D-156 — prestation + vrais conflits, calculés pour toute la page en deux requêtes.
-        $items = $this->mapper->toListDtos($result['items'], $user, $this->listAnnotator->annotate($result['items']));
+        $annotations = $this->listAnnotator->annotate($result['items']);
+        if ($dto->eligibleToMe === true) {
+            // BL-136 — une offre impossible à prendre le dit, avec la règle même de la prise.
+            foreach ($result['items'] as $mission) {
+                $annotations[(int) $mission->getId()]['claimBlock'] = $this->eligibilityService->claimBlock($mission, $user);
+            }
+        }
+        $items = $this->mapper->toListDtos($result['items'], $user, $annotations);
 
         return $this->json([
             'items' => $items,

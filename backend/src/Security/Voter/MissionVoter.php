@@ -269,12 +269,13 @@ class MissionVoter extends Voter
             return false;
         }
 
-        if ($mission->getStatus() !== MissionStatus::OPEN) {
-            return false;
+        // BL-134 — déjà prise : une personne affiliée au site a pu recevoir la même offre. Le service
+        // répond alors 409 avec la raison ; toute autre personne garde un 403 qui ne dit rien.
+        if ($mission->getInstrumentist() !== null) {
+            return $mission->getInstrumentist()->getId() !== $user->getId() && SiteAffiliation::isAffiliated($user, $mission->getSite());
         }
 
-        // sécurité: pas claimable si déjà affectée
-        if ($mission->getInstrumentist() !== null) {
+        if ($mission->getStatus() !== MissionStatus::OPEN) {
             return false;
         }
 
