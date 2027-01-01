@@ -1,3 +1,5 @@
+import { formatMoney } from "../financial-statistics/components/FinancialAmount";
+
 /**
  * D-138 — deux états tarifaires jamais confondus dans les écrans du catalogue :
  * - « Tarif non configuré » : aucune règle active à la date du jour ;
@@ -20,7 +22,7 @@ export function formatOfferingForfait(row: {
 }): string {
   if (!row.feeApplicable) return "Pas de forfait";
   if (hasPricingConflict(row.pricingConflictRuleIds)) return PRICING_CONFLICT_LABEL;
-  if (row.forfait) return `${Number(row.forfait.amount).toFixed(2)} ${row.forfait.currency} HTVA`;
+  if (row.forfait) return `${formatMoney(row.forfait.amount, row.forfait.currency)} HTVA`;
   return PRICING_NOT_CONFIGURED_LABEL;
 }
 

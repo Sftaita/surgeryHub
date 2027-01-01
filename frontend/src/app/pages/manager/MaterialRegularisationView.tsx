@@ -1,3 +1,4 @@
+import { formatMoney } from "../../features/financial-statistics/components/FinancialAmount";
 import * as React from "react";
 import {
   Alert,
@@ -199,7 +200,7 @@ function ItemRow({ item, open, onToggle, onConfigure }: {
           {item.pricingConflict ? (
             <Typography variant="body2" color="error">Conflit tarifaire</Typography>
           ) : item.currentRate ? (
-            <Typography variant="body2">{Number(item.currentRate.unitPrice).toFixed(2)} {item.currentRate.currency} HTVA</Typography>
+            <Typography variant="body2">{formatMoney(item.currentRate.unitPrice, item.currentRate.currency)} HTVA</Typography>
           ) : (
             <Typography variant="body2" color="text.secondary">{item.rules.length > 0 ? `Aucun aujourd'hui (${plural(item.rules.length, "tarif")} hors période)` : "—"}</Typography>
           )}

@@ -1,3 +1,4 @@
+import { formatMoney } from "../../../features/financial-statistics/components/FinancialAmount";
 import * as React from "react";
 import {
   Alert,
@@ -253,14 +254,14 @@ export default function DocumentFinancePanel({ resource, document, lines, correc
           />
         </Stack>
         <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 2 }}>
-          <Field label="Brut d'origine" value={document.originalGrossAmount} />
-          <Field label="Notes de crédit" value={document.creditNotesAmount} sign="-" />
-          <Field label="Notes de débit" value={document.debitNotesAmount} sign="+" />
-          <Field label="Net dû" value={document.netDocumentAmount} strong />
-          <Field label="Payé" value={document.paidAmount} />
-          <Field label="Remboursé" value={document.refundedAmount} />
-          <Field label="Restant dû" value={document.remainingAmount} strong color={Number(document.remainingAmount) > 0 ? "warning.main" : "success.main"} />
-          <Field label="Trop-perçu" value={document.overpaidAmount} color={Number(document.overpaidAmount) > 0 ? "error.main" : undefined} />
+          <Field label="Brut d'origine" value={document.originalGrossAmount} currency={document.currency} />
+          <Field label="Notes de crédit" value={document.creditNotesAmount} currency={document.currency} sign="-" />
+          <Field label="Notes de débit" value={document.debitNotesAmount} currency={document.currency} sign="+" />
+          <Field label="Net dû" value={document.netDocumentAmount} currency={document.currency} strong />
+          <Field label="Payé" value={document.paidAmount} currency={document.currency} />
+          <Field label="Remboursé" value={document.refundedAmount} currency={document.currency} />
+          <Field label="Restant dû" value={document.remainingAmount} currency={document.currency} strong color={Number(document.remainingAmount) > 0 ? "warning.main" : "success.main"} />
+          <Field label="Trop-perçu" value={document.overpaidAmount} currency={document.currency} color={Number(document.overpaidAmount) > 0 ? "error.main" : undefined} />
         </Box>
         <Typography variant="caption" color="text.secondary" display="block" mt={1.5}>
           Net dû = brut d'origine − notes de crédit + notes de débit. Restant dû = net dû − payé + remboursé (jamais négatif).
@@ -309,7 +310,7 @@ export default function DocumentFinancePanel({ resource, document, lines, correc
                   <TableCell>{METHOD_LABELS[p.method]}</TableCell>
                   <TableCell>{p.reference ?? "—"}</TableCell>
                   <TableCell align="right">
-                    <strong>{p.direction === "OUTBOUND" ? "-" : ""}{Number(p.amount).toFixed(2)} {p.currency}</strong>
+                    <strong>{p.direction === "OUTBOUND" ? "-" : ""}{formatMoney(p.amount, p.currency)}</strong>
                   </TableCell>
                 </TableRow>
               ))}
@@ -344,7 +345,7 @@ export default function DocumentFinancePanel({ resource, document, lines, correc
             {canRefund && (
               <Stack spacing={1} sx={{ minWidth: 280 }}>
                 <Typography variant="caption" fontWeight={700} color="text.secondary">
-                  Enregistrer un remboursement (trop-perçu max : {Number(document.overpaidAmount).toFixed(2)} {document.currency})
+                  Enregistrer un remboursement (trop-perçu max : {formatMoney(document.overpaidAmount, document.currency)})
                 </Typography>
                 <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                   <TextField size="small" label="Montant" value={refundAmount} onChange={(e) => setRefundAmount(e.target.value)} sx={{ width: 110 }} />
@@ -415,7 +416,7 @@ export default function DocumentFinancePanel({ resource, document, lines, correc
                       <Chip size="small" label={c.documentType === "CREDIT_NOTE" ? "Crédit" : "Débit"} color={c.documentType === "CREDIT_NOTE" ? "error" : "info"} variant="outlined" />
                     </TableCell>
                     <TableCell>{CORRECTION_STATUS_LABELS[c.status] ?? c.status}</TableCell>
-                    <TableCell align="right">{Number(c.totalAmount).toFixed(2)} {document.currency}</TableCell>
+                    <TableCell align="right">{formatMoney(c.totalAmount, document.currency)}</TableCell>
                     <TableCell align="right">
                       <Button size="small" onClick={() => navigate(`${correctionsBasePath}/${c.id}`)}>Détail</Button>
                     </TableCell>
@@ -452,7 +453,7 @@ export default function DocumentFinancePanel({ resource, document, lines, correc
                           <MenuItem value="">— Ligne oubliée (préciser mission ci-dessous) —</MenuItem>
                           {lines.map((l) => (
                             <MenuItem key={l.id} value={String(l.id)}>
-                              #{l.id} — {l.descriptionSnapshot} ({Number(l.totalAmount).toFixed(2)} {document.currency})
+                              #{l.id} — {l.descriptionSnapshot} ({formatMoney(l.totalAmount, document.currency)})
                             </MenuItem>
                           ))}
                         </Select>
@@ -509,12 +510,12 @@ export default function DocumentFinancePanel({ resource, document, lines, correc
   );
 }
 
-function Field({ label, value, strong, sign, color }: { label: string; value: string; strong?: boolean; sign?: string; color?: string }) {
+function Field({ label, value, currency, strong, sign, color }: { label: string; value: string; currency: string; strong?: boolean; sign?: string; color?: string }) {
   return (
     <Box>
       <Typography variant="caption" color="text.secondary">{label}</Typography>
       <Typography variant={strong ? "h6" : "body1"} fontWeight={strong ? 700 : 500} color={color}>
-        {sign}{Number(value).toFixed(2)}
+        {sign}{formatMoney(value, currency)}
       </Typography>
     </Box>
   );

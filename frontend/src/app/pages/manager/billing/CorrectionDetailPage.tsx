@@ -1,3 +1,4 @@
+import { formatMoney } from "../../../features/financial-statistics/components/FinancialAmount";
 import { CORRECTION_STATUS_LABELS } from "../../../features/billing-shared/components/DocumentFinancePanel";
 import {
   Box,
@@ -102,7 +103,7 @@ export default function CorrectionDetailPage({ resource }: Props) {
           <Box>
             <Typography variant="caption" color="text.secondary">Montant correctif</Typography>
             <Typography variant="h5" fontWeight={700} color={isCredit ? "error.main" : "info.main"}>
-              {isCredit ? "-" : "+"}{Number(c.totalAmount).toFixed(2)} {c.currency}
+              {isCredit ? "-" : "+"}{formatMoney(c.totalAmount, c.currency)}
             </Typography>
           </Box>
           {c.sentAt && (
@@ -137,8 +138,8 @@ export default function CorrectionDetailPage({ resource }: Props) {
                   <TableCell>{line.reasonCode ? CORRECTION_REASON_LABELS[line.reasonCode] : "—"}</TableCell>
                   <TableCell>{line.originalDocumentLineId ? `#${line.originalDocumentLineId}` : "Ligne oubliée"}</TableCell>
                   <TableCell align="right">{line.quantity}</TableCell>
-                  <TableCell align="right">{Number(line.unitPrice ?? line.rateSnapshot ?? 0).toFixed(2)} {line.currency}</TableCell>
-                  <TableCell align="right"><strong>{Number(line.totalAmount).toFixed(2)} {line.currency}</strong></TableCell>
+                  <TableCell align="right">{formatMoney(line.unitPrice ?? line.rateSnapshot ?? 0, line.currency)}</TableCell>
+                  <TableCell align="right"><strong>{formatMoney(line.totalAmount, line.currency)}</strong></TableCell>
                 </TableRow>
               ))}
             </TableBody>

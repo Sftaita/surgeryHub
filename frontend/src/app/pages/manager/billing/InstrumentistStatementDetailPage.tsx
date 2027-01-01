@@ -1,3 +1,4 @@
+import { formatMoney } from "../../../features/financial-statistics/components/FinancialAmount";
 import * as React from "react";
 import {
   Box,
@@ -110,7 +111,7 @@ export default function InstrumentistStatementDetailPage() {
           </Box>
           <Box>
             <Typography variant="caption" color="text.secondary">Total</Typography>
-            <Typography variant="h5" fontWeight={700} color="success.main">{Number(stmt.totalAmount).toFixed(2)} €</Typography>
+            <Typography variant="h5" fontWeight={700} color="success.main">{formatMoney(stmt.totalAmount)}</Typography>
           </Box>
           {stmt.sentAt && (
             <Box>
@@ -163,8 +164,8 @@ export default function InstrumentistStatementDetailPage() {
                       ? `${line.durationMinutesRounded}min → ${Number(line.quantity).toFixed(2)}h`
                       : "1 consultation"}
                   </TableCell>
-                  <TableCell align="right">{Number(line.rateSnapshot).toFixed(2)} €</TableCell>
-                  <TableCell align="right"><strong>{Number(line.totalAmount).toFixed(2)} €</strong></TableCell>
+                  <TableCell align="right">{formatMoney(line.rateSnapshot)}</TableCell>
+                  <TableCell align="right"><strong>{formatMoney(line.totalAmount)}</strong></TableCell>
                 </TableRow>
               ))}
             </TableBody>

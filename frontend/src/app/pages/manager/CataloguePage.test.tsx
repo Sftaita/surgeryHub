@@ -54,7 +54,7 @@ describe("CataloguePage — tarification visible (Point 10)", () => {
     renderPage();
 
     expect(await screen.findByText("Agrafe de Richards")).toBeInTheDocument();
-    const price = screen.getByText("125.00 EUR HTVA");
+    const price = screen.getByText("125,00 € HTVA");
     expect(price.closest("button")).toBeNull();
   });
 

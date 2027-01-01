@@ -1,3 +1,4 @@
+import { formatMoney } from "../../../features/financial-statistics/components/FinancialAmount";
 import * as React from "react";
 import {
   Alert,
@@ -110,7 +111,7 @@ export default function RateVersionManager({
         <Stack direction="row" alignItems="center" spacing={1.5} flexWrap="wrap" useFlexGap>
           <Chip size="small" label={STATUS_LABEL.active} color={STATUS_COLOR.active} />
           <Typography variant="body2">
-            <strong>{Number(active.amount).toFixed(2)} {active.currency}</strong>
+            <strong>{formatMoney(active.amount, active.currency)}</strong>
             {" "}— depuis {active.validFrom ?? "toujours"}
             {active.validTo ? ` jusqu'au ${active.validTo}` : ""}
           </Typography>
@@ -133,7 +134,7 @@ export default function RateVersionManager({
             <Stack key={v.id} direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
               <Chip size="small" label={STATUS_LABEL.future} color={STATUS_COLOR.future} variant="outlined" />
               <Typography variant="body2">
-                {Number(v.amount).toFixed(2)} {v.currency} — à partir du {v.validFrom}{v.validTo ? ` jusqu'au ${v.validTo}` : ""}
+                {formatMoney(v.amount, v.currency)} — à partir du {v.validFrom}{v.validTo ? ` jusqu'au ${v.validTo}` : ""}
               </Typography>
               <Button size="small" onClick={() => openEdit(v)} disabled={isSaving}>Modifier</Button>
               <Button size="small" color="error" onClick={() => onCancelFuture(v.id)} disabled={isSaving}>Annuler</Button>
@@ -148,7 +149,7 @@ export default function RateVersionManager({
           {past.map((v) => (
             <Stack key={v.id} direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
               <Typography variant="caption" color="text.secondary" display="block">
-                {Number(v.amount).toFixed(2)} {v.currency} — {v.validFrom ?? "…"} → {v.validTo ?? "…"}
+                {formatMoney(v.amount, v.currency)} — {v.validFrom ?? "…"} → {v.validTo ?? "…"}
               </Typography>
               {effectiveDateButton(v)}
             </Stack>
