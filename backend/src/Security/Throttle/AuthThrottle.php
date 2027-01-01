@@ -22,6 +22,7 @@ final class AuthThrottle
 
     public function __construct(
         private readonly AuthThrottleStore $store,
+        #[Autowire(service: 'monolog.logger.auth')]
         private readonly LoggerInterface $logger,
         #[Autowire('%kernel.secret%')]
         private readonly string $secret,

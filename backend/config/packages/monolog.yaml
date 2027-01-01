@@ -2,6 +2,7 @@ monolog:
     channels:
         - deprecation
         - push        # push notification events (subscribe, send, expire)
+        - auth        # D-199 — attentes ouvertes par la limitation des connexions
 
 when@dev:
     monolog:
@@ -38,7 +39,7 @@ when@prod:
                 action_level: error
                 handler: nested
                 excluded_http_codes: [404, 405]
-                channels: ["!deprecation"]
+                channels: ["!deprecation", "!auth"]
                 buffer_size: 50
             nested:
                 type: stream
@@ -53,6 +54,13 @@ when@prod:
                 type: stream
                 channels: [deprecation]
                 path: php://stderr
+                formatter: monolog.formatter.json
+            # BL-146 — écrit tout de suite : `main` ne garde un avertissement que si une erreur suit.
+            auth:
+                type: stream
+                path: php://stderr
+                level: warning
+                channels: [auth]
                 formatter: monolog.formatter.json
             # Lot 1 Web Push (audit 24-07-2026): ERROR+ records from any channel (notably
             # `push` — see WebPushService) become Sentry issues instead of only reaching
