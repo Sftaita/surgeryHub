@@ -133,35 +133,6 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 - **Prochaine action.** Générer la Basilique quand le manager le
   décide (ses missions restent ouvertes sans instrumentiste tant qu'aucune affiliation n'existe) ; générer février (correctif D-197 déployé le 2026-12-20).
 
-### BL-005 — Aucune limitation de débit sur l'authentification
-- **Module** : authentification et sécurité. **Statut** : `DEPLOYED` (2027-01-01, `v2027.01.01-prod-2`). **Priorité** : P1.
-  **Confirmé le 2026-12-12** par lecture seule du serveur : aucune limitation à aucun niveau.
-- **Constat.** Aucune limitation n'existe dans l'application :
-  - `backend/config/packages/security.yaml` ne déclare pas de `login_throttling` ;
-  - `rate_limiter.yaml` ne couvre que MedVue et le push.
-
-  Sont donc exposés `json_login`, `/api/auth/google`, le refresh et les invitations, sur une API
-  publique.
-- **Traefik** (`/opt/stack/traefik`, lu le 2026-12-12).
-  - `dynamic/middlewares.yml` ne définit que `secure-headers` et `compress`.
-  - Les routeurs `surgicalhub-api` (`api.surgicalhub.be`) et `surgicalhub-web` n'utilisent que
-    `secure-headers@file,compress@file`.
-  - Aucun middleware `rateLimit` ni `inFlightReq` n'existe dans la configuration statique ou
-    dynamique.
-- **Autres niveaux.**
-  - Nginx du conteneur `surgicalhub-nginx` : aucun `limit_req` ni `limit_conn`.
-  - Application servie (`b075c029`) : pas de `login_throttling`. `rate_limiter.yaml` ne couvre
-    que MedVue et le push.
-- **Risque.** Force brute sur les mots de passe.
-- **Contrainte de conception.** `rate_limiter.yaml` (D-175) note qu'il n'y a pas d'adresse
-  client fiable derrière Traefik puis nginx. Une limite par IP suppose de régler
-  `trusted_proxies` et les en-têtes transmis. Sinon, limiter par identifiant de compte.
-- **Prochaine action.** Lot sécurité dédié : `login_throttling` sur `json_login`, limiteurs sur
-  `/api/auth/google`, le refresh et les invitations, ou un middleware Traefik `rateLimit`. ADR
-  et validation d'abord.
-- **Mise à jour du 2027-01-01** : correctif prêt (D-199), PR dédiée, à déployer après accord. Seuils, limites et
-  procédure : ADR D-199 et `docs/production.md`.
-
 ### BL-125 — Compte instrumentiste #62 : identité, légitimité et autorisations à vérifier
 - **Module** : comptes et sécurité. **Statut** : `TODO`. **Priorité** : P1 (proposée).
 - **Origine.** Décision de l'utilisateur du 2026-12-18 (incident des rotations de janvier 2027, PR #124) : le compte #62 est
@@ -440,24 +411,6 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
   les réécrire ; le correctif vaut pour les nouveaux événements.
 - **Prochaine action.** Convertir en `Europe/Brussels` avant formatage ; test sous PHP UTC.
 
-### BL-130 — E-mail d'envoi du décompte instrumentiste : filtre Twig inexistant `string_pad`
-- **Module** : décomptes / e-mails. **Statut** : `DEPLOYED` (2027-01-01, `v2027.01.01-prod-2`). **Priorité** : P2 (proposée).
-- **Origine.** Audit des fuseaux horaires (2026-12-17), décision du 2026-12-18, hors PR #124.
-- **Preuve.** `backend/templates/emails/instrumentist_statement_sent.html.twig:16` et `:19` :
-  `statement.periodMonth|string_pad(2, '0', 'left')`. Ce filtre n'existe ni dans Twig ni dans
-  l'application : le rendu échoue, donc l'envoi et le renvoi d'un décompte par
-  `BillingDocumentMailer` (l. 87) échouent.
-- **Production (lecture seule, 2026-12-18).** Un seul décompte créé (2026-11-12) ; aucun
-  événement d'envoi ni de renvoi : l'erreur n'a encore touché personne.
-- **Lien.** BL-054 (aucun test fonctionnel de `InstrumentistStatementController`) l'aurait
-  détecté.
-- **Production (lecture seule, 2027-01-01).** Toujours un seul décompte (10/2026), généré et jamais envoyé. Aucun
-  e-mail en échec ni en attente : rien à renvoyer.
-- **Correctif (PR dédiée).** Gabarit réparé et rendu **avant** la mise en file ; sort réel de l'e-mail affiché sur
-  le décompte ; renvoi avec confirmation, refusé tant que le précédent est en cours ; adresse invalide refusée.
-  Tests : `InstrumentistStatementDeliveryTest`, scénarios L-112 et L-127 (serveur d'e-mail en panne).
-- **Prochaine action.** Accord de l'utilisateur, puis déploiement (aucune migration).
-
 ### BL-133 — Maintenance du stockage du VPS (disque à 82 % → 64 %)
 - **Module** : infrastructure / exploitation. **Statut** : `IN_PROGRESS` (nettoyage autorisé fait le
   2026-12-23 ; reste ouvert jusqu'à la validation finale de la maintenance). **Priorité** : P2.
@@ -561,9 +514,7 @@ seulement.
 
 | ID | Chantier | Statut | Preuve |
 |---|---|---|---|
-| BL-005 | Limitation des tentatives de connexion | DEPLOYED (2027-01-01) | PR #142 fusionnée, `v2027.01.01-prod-2` (`f6173de0`, OFFICIAL) ; recette exhaustive `recette-rapport/2027-01-01-f6173de0-65`. |
 | BL-115 | Mot de passe oublié et changement de mot de passe (D-200) | DEPLOYED (2027-01-01) | PR #150 fusionnée, `v2027.01.01-prod-2` (`f6173de0`, OFFICIAL) ; recette exhaustive `recette-rapport/2027-01-01-f6173de0-65`. |
-| BL-130 | Décompte instrumentiste réellement envoyé, suivi et renvoyable | DEPLOYED (2027-01-01) | PR #144 fusionnée, `v2027.01.01-prod-2` (`f6173de0`, OFFICIAL) ; recette exhaustive `recette-rapport/2027-01-01-f6173de0-65`. |
 | BL-134 | Offre prise par une autre personne : le message le dit | DEPLOYED (2027-01-01) | PR #147 fusionnée, `v2027.01.01-prod-2` (`f6173de0`, OFFICIAL) ; recette exhaustive `recette-rapport/2027-01-01-f6173de0-65`. |
 | BL-136 | Offre impossible à prendre : la raison remplace le bouton | DEPLOYED (2027-01-01) | PR #148 fusionnée, `v2027.01.01-prod-2` (`f6173de0`, OFFICIAL) ; recette exhaustive `recette-rapport/2027-01-01-f6173de0-65`. |
 | BL-143 | Montants au format français partout | DEPLOYED (2027-01-01) | PR #149 fusionnée, `v2027.01.01-prod-2` (`f6173de0`, OFFICIAL) ; recette exhaustive `recette-rapport/2027-01-01-f6173de0-65`. |
@@ -604,6 +555,57 @@ dans le rapport d'audit.
 - Ajout de missions après déploiement (via `apply-modifications`).
 - Relances J-14 des missions non couvertes (D-110, cron à 07:00).
 - Web Push (D-175).
+
+### BL-005 — Aucune limitation de débit sur l'authentification
+- **Module** : authentification et sécurité. **Statut** : `DEPLOYED` (2027-01-01, `v2027.01.01-prod-2`). **Priorité** : P1.
+  **Confirmé le 2026-12-12** par lecture seule du serveur : aucune limitation à aucun niveau.
+- **Constat.** Aucune limitation n'existe dans l'application :
+  - `backend/config/packages/security.yaml` ne déclare pas de `login_throttling` ;
+  - `rate_limiter.yaml` ne couvre que MedVue et le push.
+
+  Sont donc exposés `json_login`, `/api/auth/google`, le refresh et les invitations, sur une API
+  publique.
+- **Traefik** (`/opt/stack/traefik`, lu le 2026-12-12).
+  - `dynamic/middlewares.yml` ne définit que `secure-headers` et `compress`.
+  - Les routeurs `surgicalhub-api` (`api.surgicalhub.be`) et `surgicalhub-web` n'utilisent que
+    `secure-headers@file,compress@file`.
+  - Aucun middleware `rateLimit` ni `inFlightReq` n'existe dans la configuration statique ou
+    dynamique.
+- **Autres niveaux.**
+  - Nginx du conteneur `surgicalhub-nginx` : aucun `limit_req` ni `limit_conn`.
+  - Application servie (`b075c029`) : pas de `login_throttling`. `rate_limiter.yaml` ne couvre
+    que MedVue et le push.
+- **Risque.** Force brute sur les mots de passe.
+- **Contrainte de conception.** `rate_limiter.yaml` (D-175) note qu'il n'y a pas d'adresse
+  client fiable derrière Traefik puis nginx. Une limite par IP suppose de régler
+  `trusted_proxies` et les en-têtes transmis. Sinon, limiter par identifiant de compte.
+- **Prochaine action.** Lot sécurité dédié : `login_throttling` sur `json_login`, limiteurs sur
+  `/api/auth/google`, le refresh et les invitations, ou un middleware Traefik `rateLimit`. ADR
+  et validation d'abord.
+- **Mise à jour du 2027-01-01** : correctif prêt (D-199), PR dédiée, à déployer après accord. Seuils, limites et
+  procédure : ADR D-199 et `docs/production.md`.
+
+  **Livré** : PR #142, `v2027.01.01-prod-2` (`f6173de0`, OFFICIAL) ; recette exhaustive `recette-rapport/2027-01-01-f6173de0-65`.
+
+### BL-130 — E-mail d'envoi du décompte instrumentiste : filtre Twig inexistant `string_pad`
+- **Module** : décomptes / e-mails. **Statut** : `DEPLOYED` (2027-01-01, `v2027.01.01-prod-2`). **Priorité** : P2 (proposée).
+- **Origine.** Audit des fuseaux horaires (2026-12-17), décision du 2026-12-18, hors PR #124.
+- **Preuve.** `backend/templates/emails/instrumentist_statement_sent.html.twig:16` et `:19` :
+  `statement.periodMonth|string_pad(2, '0', 'left')`. Ce filtre n'existe ni dans Twig ni dans
+  l'application : le rendu échoue, donc l'envoi et le renvoi d'un décompte par
+  `BillingDocumentMailer` (l. 87) échouent.
+- **Production (lecture seule, 2026-12-18).** Un seul décompte créé (2026-11-12) ; aucun
+  événement d'envoi ni de renvoi : l'erreur n'a encore touché personne.
+- **Lien.** BL-054 (aucun test fonctionnel de `InstrumentistStatementController`) l'aurait
+  détecté.
+- **Production (lecture seule, 2027-01-01).** Toujours un seul décompte (10/2026), généré et jamais envoyé. Aucun
+  e-mail en échec ni en attente : rien à renvoyer.
+- **Correctif (PR dédiée).** Gabarit réparé et rendu **avant** la mise en file ; sort réel de l'e-mail affiché sur
+  le décompte ; renvoi avec confirmation, refusé tant que le précédent est en cours ; adresse invalide refusée.
+  Tests : `InstrumentistStatementDeliveryTest`, scénarios L-112 et L-127 (serveur d'e-mail en panne).
+- **Prochaine action.** Accord de l'utilisateur, puis déploiement (aucune migration).
+
+  **Livré** : PR #144, `v2027.01.01-prod-2` (`f6173de0`, OFFICIAL) ; recette exhaustive `recette-rapport/2027-01-01-f6173de0-65`.
 
 ---
 
