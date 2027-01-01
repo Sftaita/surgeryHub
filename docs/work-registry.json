@@ -1866,7 +1866,7 @@
           "description": "Validation finale des contrôles de production de v2027.01.01-prod (PR #139) et accord explicite avant clôture."
         }
       ],
-      "nextAction": "Déployé le 2026-12-31 (v2026.12.31-prod). Non clos : décision de l’utilisateur sur la PR #139, puis validation explicite de la recette.",
+      "nextAction": "Correctifs déployés le 2027-01-01 (v2027.01.01-prod, 426e33d1). Non clos : validation finale de l’utilisateur.",
       "lastReviewed": "2026-12-31"
     },
     {
@@ -1876,25 +1876,22 @@
       "kind": "fix",
       "priority": "P1",
       "userImpact": "Aucun pour une connexion normale ; un message indique le temps d’attente après cinq échecs.",
-      "status": "developpe",
+      "status": "deploye",
       "statusSince": "2027-01-01",
       "refs": {
         "decision": "D-199",
         "branches": [
           "fix/bl-005-limitation-connexions"
         ],
-        "prs": [],
-        "commits": []
+        "prs": [
+          142
+        ],
+        "commits": [
+          "4605b506"
+        ]
       },
-      "pendingOps": [
-        {
-          "type": "validation",
-          "status": "en-attente",
-          "validation": "utilisateur",
-          "description": "Migration additive Version20270101120000, puis contrôles décrits dans docs/production.md."
-        }
-      ],
-      "nextAction": "Validation de l’utilisateur, puis fusion et déploiement.",
+      "pendingOps": [],
+      "nextAction": "Déployé le 2027-01-01 (v2027.01.01-prod-2, f6173de0). Surveiller les attentes ouvertes une fois BL-146 livré.",
       "lastReviewed": "2027-01-01"
     },
     {
@@ -1904,25 +1901,22 @@
       "kind": "feature",
       "priority": "P2",
       "userImpact": "Chacun peut choisir un nouveau mot de passe sans passer par un administrateur.",
-      "status": "developpe",
+      "status": "deploye",
       "statusSince": "2027-01-01",
       "refs": {
         "decision": "D-200",
         "branches": [
           "feat/bl-115-mot-de-passe"
         ],
-        "prs": [],
-        "commits": []
+        "prs": [
+          150
+        ],
+        "commits": [
+          "66024ac9"
+        ]
       },
-      "pendingOps": [
-        {
-          "type": "validation",
-          "status": "en-attente",
-          "validation": "utilisateur",
-          "description": "Accord sur les règles de D-200. À fusionner après D-199."
-        }
-      ],
-      "nextAction": "Validation de l’utilisateur, puis fusion après la PR #142.",
+      "pendingOps": [],
+      "nextAction": "Déployé le 2027-01-01 (v2027.01.01-prod-2, f6173de0). Aucune.",
       "lastReviewed": "2027-01-01"
     }
   ]

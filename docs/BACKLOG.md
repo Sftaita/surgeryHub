@@ -4,6 +4,9 @@
 > Planning V2). Créé par l'audit global du 2026-12-12 (`docs/audits/2026-12-12-audit-global.md`).
 > Règles de tenue : `CLAUDE.md` § « Gouvernance du backlog ».
 >
+> - **Mise à jour du 2027-01-01 (`v2027.01.01-prod-2`)** : PR #142 à #151 fusionnées et déployées (`f6173de0`,
+>   OFFICIAL). BL-005, BL-115, BL-130, BL-134, BL-136 et BL-143 clos ; BL-142 phase A livrée, phase B en cours.
+>   BL-141 reste ouvert jusqu'à la validation finale de l'utilisateur. Lot 02b de D-194 en PR (#152).
 > - **Mise à jour du 2027-01-01 (`v2027.01.01-prod`)** : PR #139 fusionnée et déployée (`426e33d1`, OFFICIAL) ;
 >   BL-135 et BL-137 clos ; PR #141 fusionnée, la recette navigateur est un contrôle obligatoire sur `main`.
 >   BL-141 reste ouvert jusqu'à la validation finale de l'utilisateur. En PR, non déployés : BL-005 (#142),
@@ -131,7 +134,7 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
   décide (ses missions restent ouvertes sans instrumentiste tant qu'aucune affiliation n'existe) ; générer février (correctif D-197 déployé le 2026-12-20).
 
 ### BL-005 — Aucune limitation de débit sur l'authentification
-- **Module** : authentification et sécurité. **Statut** : `IN_PROGRESS`. **Priorité** : P1.
+- **Module** : authentification et sécurité. **Statut** : `DEPLOYED` (2027-01-01, `v2027.01.01-prod-2`). **Priorité** : P1.
   **Confirmé le 2026-12-12** par lecture seule du serveur : aucune limitation à aucun niveau.
 - **Constat.** Aucune limitation n'existe dans l'application :
   - `backend/config/packages/security.yaml` ne déclare pas de `login_throttling` ;
@@ -438,7 +441,7 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 - **Prochaine action.** Convertir en `Europe/Brussels` avant formatage ; test sous PHP UTC.
 
 ### BL-130 — E-mail d'envoi du décompte instrumentiste : filtre Twig inexistant `string_pad`
-- **Module** : décomptes / e-mails. **Statut** : `IN_PROGRESS`. **Priorité** : P2 (proposée).
+- **Module** : décomptes / e-mails. **Statut** : `DEPLOYED` (2027-01-01, `v2027.01.01-prod-2`). **Priorité** : P2 (proposée).
 - **Origine.** Audit des fuseaux horaires (2026-12-17), décision du 2026-12-18, hors PR #124.
 - **Preuve.** `backend/templates/emails/instrumentist_statement_sent.html.twig:16` et `:19` :
   `statement.periodMonth|string_pad(2, '0', 'left')`. Ce filtre n'existe ni dans Twig ni dans
@@ -512,11 +515,9 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 | BL-056 | CI | `frontend-checks.yml` ne tourne que sur les PR, pas après la fusion sur `main` | TODO | `.github/workflows/frontend-checks.yml:7-10` ; `docs/deployment-versioning.md:98` | Ajouter `push: main` ou corriger la doc |
 | BL-057 | Sécurité | `backend/.env` versionné avec une `JWT_PASSPHRASE` non vide. C'est une valeur de développement, différente de la production selon l'audit D-163 du 2026-10-22, non revérifié | TODO | `backend/.env` | Vider la valeur et ajouter un test de garde comme `NoRealVapidKeyCommittedTest` |
 | BL-058 | Poste de travail | **Dossier principal `SurgicalHub`.** `main` local a 426 commits de retard. Inventaire du 2026-12-12 : **364 entrées** non commitées (157 modifiées, 8 supprimées, 199 non suivies). Toutes sont dans `origin/main`, via l'instantané `05d5b39e` (H1–H8, fusionné par `f66d2fe5`) ou ses suites, **sauf 50 fichiers de design (BL-121, recompte du 2026-12-13 ; mis à l'abri)**. Aucune migration absente de `origin/main`, aucun changement de fins de ligne seulement. **75 worktrees** : 62 propres ; 11 n'ont qu'un `config/reference.php` régénéré (bruit). Branches locales qui n'étaient pas poussées : `backup/firm-billing-pre-rebase-c9c25e1` (4 commits sans équivalent), `backup/pre-push-history-fix` (2), `fix/manager-notification-test-accounts` (1 commit, D-149, version retouchée dans `c2a6bd62`), `feat/intervention-type-deactivation` (D-170, BL-075) et 2 commits de `feat/encodage-suggestions-recherche` (divergente de sa branche distante). **Sauvegardées sur `origin` le 2026-12-13**, sans rebase ni fusion, après contrôle des lignes ajoutées (aucun secret ; seuls des mots de passe de fixtures de test, comme sur `main`) ; la dernière sous le nom `backup/encodage-suggestions-recherche-local`. Aucun stash. Registre : `WT-MAIN-H1H8`, `WT-DETACHED`, `BR-OBSOLETE` | TODO | `git --no-optional-locks status`, `hash-object` comparé à `origin/main` et à `05d5b39e` | Décider du nettoyage (remettre le dossier principal sur `origin/main`, supprimer les worktrees). Aucune suppression sans accord |
-| BL-134 | Offres instrumentiste | Recette D-194 (O-1) : l'instrumentiste qui perd une prise concurrente lit « Accès refusé » et est redirigée. Une seule attribution, aucune donnée touchée ; antérieur à D-194 | IN_PROGRESS | `OffersPage.tsx:317-319` ; recette S10-04-R4, S10-08-R2 | Afficher le message du serveur selon son code ; aucune règle côté client — PR #147 prête, en attente d'accord |
-| BL-136 | Offres instrumentiste | Recette D-194 (O-4) : une offre en conflit (congé, autre site) reste listée et n'est refusée qu'au clic, correctement ; antérieur à D-194 | IN_PROGRESS | recette S10-05-R4, S10-06-R4 | Décider si le serveur signale l'inéligibilité dans la liste ; jamais de filtrage côté client — PR #148 prête, en attente d'accord |
 | BL-140 | Exploitation | Le cron du serveur (Ubuntu `cron 3.0pl1`) ignore `CRON_TZ` : `check_uncovered_escalations.sh`, prévu à 07:00 Europe/Brussels (D-110), part à 07:00 UTC (08:00 à Bruxelles en hiver, 09:00 en été). Constaté au déploiement de D-194 (2026-12-28) ; le cron D-194 en tient compte (garde horaire) | TODO | fichier journal modifié à 07:00:11 UTC le 2026-12-28 ; `dpkg -l cron` | Décider de l'heure voulue, puis appliquer la même garde horaire ou une heure UTC explicite ; aucun changement sans accord |
-| BL-142 | Encodage | Recette D-198 (M-13, N-15) : réseau coupé pendant l'encodage, aucun message ; un geste en attente est perdu si la page est fermée ou rechargée avant le retour du réseau. Page restée ouverte : il part seul, une fois (N-14) | TODO | `docs/audits/2027-01-01-recette-d198-complements.md` §4 | Décider : prévenir (option 1), puis conserver sur l'appareil (option 2) |
-| BL-143 | Facturation | Recette D-198 (M-17, AN-23) : montants encore affichés « 50.00 € » dans le détail des factures, décomptes, notes et tarifs ; valeurs justes, seule la présentation diffère | IN_PROGRESS | `frontend/src/app/features/financial-statistics/components/FinancialAmount.tsx` | Employer le même format partout — PR #149 prête, en attente d'accord |
+| BL-142 | Encodage | Recette D-198 (M-13, N-15) : réseau coupé pendant l'encodage, aucun message ; un geste en attente est perdu si la page est fermée ou rechargée avant le retour du réseau. Page restée ouverte : il part seul, une fois (N-14) | IN_PROGRESS | `docs/audits/2027-01-01-recette-d198-complements.md` §4 | Phase A (prévenir) déployée le 2027-01-01 (PR #143). Phase B (conserver sur l'appareil) : décisions B-1 à B-5 validées par l'utilisateur le 2027-01-01 (`docs/encodage-hors-connexion-architecture.md`) ; partie serveur développée, en branche |
+| BL-146 | Sécurité | Déploiement du 2027-01-01 : une attente ouverte par la limitation des connexions n'est pas écrite dans les journaux. En production, un avertissement n'est écrit que si une erreur suit dans la même requête. La limitation elle-même fonctionne | IN_PROGRESS | `backend/config/packages/monolog.yaml` (`fingers_crossed`) ; `AuthThrottle::count()` | Canal `auth` écrit directement : PR dédiée, à valider |
 
 ---
 
@@ -560,6 +561,12 @@ seulement.
 
 | ID | Chantier | Statut | Preuve |
 |---|---|---|---|
+| BL-005 | Limitation des tentatives de connexion | DEPLOYED (2027-01-01) | PR #142 fusionnée, `v2027.01.01-prod-2` (`f6173de0`, OFFICIAL) ; recette exhaustive `recette-rapport/2027-01-01-f6173de0-65`. |
+| BL-115 | Mot de passe oublié et changement de mot de passe (D-200) | DEPLOYED (2027-01-01) | PR #150 fusionnée, `v2027.01.01-prod-2` (`f6173de0`, OFFICIAL) ; recette exhaustive `recette-rapport/2027-01-01-f6173de0-65`. |
+| BL-130 | Décompte instrumentiste réellement envoyé, suivi et renvoyable | DEPLOYED (2027-01-01) | PR #144 fusionnée, `v2027.01.01-prod-2` (`f6173de0`, OFFICIAL) ; recette exhaustive `recette-rapport/2027-01-01-f6173de0-65`. |
+| BL-134 | Offre prise par une autre personne : le message le dit | DEPLOYED (2027-01-01) | PR #147 fusionnée, `v2027.01.01-prod-2` (`f6173de0`, OFFICIAL) ; recette exhaustive `recette-rapport/2027-01-01-f6173de0-65`. |
+| BL-136 | Offre impossible à prendre : la raison remplace le bouton | DEPLOYED (2027-01-01) | PR #148 fusionnée, `v2027.01.01-prod-2` (`f6173de0`, OFFICIAL) ; recette exhaustive `recette-rapport/2027-01-01-f6173de0-65`. |
+| BL-143 | Montants au format français partout | DEPLOYED (2027-01-01) | PR #149 fusionnée, `v2027.01.01-prod-2` (`f6173de0`, OFFICIAL) ; recette exhaustive `recette-rapport/2027-01-01-f6173de0-65`. |
 | BL-135 | Refus de prise d'une offre pour conflit sur un autre site : message du serveur affiché au lieu de « Request failed with status code 409 » | DEPLOYED (2027-01-01) | PR #139 fusionnée (`426e33d1`), `v2027.01.01-prod` (OFFICIAL) ; scénarios de la recette navigateur (PR #141). |
 | BL-137 | Mission annulée affichée « À couvrir » dans le planning personnel du chirurgien | DEPLOYED (2027-01-01) | PR #139 fusionnée (`426e33d1`), `v2027.01.01-prod` (OFFICIAL) ; scénarios de la recette navigateur (PR #141). |
 | BL-138 | Retrait de l'affiliation d'un chirurgien : engagements maintenus, alerte manager (A-06) | DEPLOYED (2026-12-28) | Décision de l'utilisateur du 2026-12-28 ; registre `BL-138-AFFILIATION-CHIRURGIEN` ; PR #136 fusionnée (`962d4f54`, arbre identique à la tête testée `6902d1cf`), `v2026.12.28-prod` (OFFICIAL). Alerte `SURGEON_UNAFFILIATED` par le circuit D-196, aucune migration ; salles reprises visibles et annulation demandable (D-2) après le retrait ; aucune nouvelle réservation sur le site. Recette navigateur B-00 à B-13 et repli RB-01 à RB-04 PASS (base isolée). En production : 0 alerte `SURGEON_UNAFFILIATED` au déploiement, affiliations inchangées (28). Détail : `docs/production.md`, ligne `v2026.12.28-prod`. |
@@ -611,7 +618,6 @@ explicite ni ADR.
 | BL-112 | Planning V2 | Suivi quotidien des missions non couvertes, regroupé par chirurgien à J-7, et nouvelle notification du pool à T+24 h | `planning-v2-roadmap.md` | Valider ou abandonner |
 | BL-113 | Planning V2 | Annuler / rétablir dans l'éditeur de preview | roadmap 14.5 (« nice-to-have ») | Valider ou abandonner |
 | BL-114 | Sécurité | Jetons en cookie `HttpOnly` au lieu de `localStorage` | `decisions.md` ≈ l.14340 (D-157) ; `frontend/src/auth/authStore.ts:9,15` | Planifier ou non |
-| BL-115 | Authentification | Parcours « mot de passe oublié » et « changer de mot de passe » (absents aujourd'hui) | `decisions.md` ≈ l.11599, 14346 | PR #150 prête (D-200), après #142 ; accord à donner |
 | BL-116 | Qualité | Analyse statique en CI : PHPStan, ESLint, `doctrine:schema:validate`, `composer audit`, tous absents aujourd'hui | Audit 2026-12-12 | Valider le niveau d'exigence |
 | BL-117 | Sécurité | En-têtes de sécurité (HSTS, CSP, X-Frame-Options) : portés par le middleware Traefik `secure-headers@file`, hors dépôt | `docker/nginx/prod.conf` (aucun en-tête) | Versionner ou documenter la configuration Traefik |
 | BL-118 | PWA | Mode hors ligne : le service worker ne met en cache que les icônes et le manifeste | `frontend/public/sw.js:137` ; spec « Planning Instrumentiste v1.0 » §8 | Décision produit |

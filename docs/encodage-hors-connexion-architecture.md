@@ -1,7 +1,7 @@
-# Encodage hors connexion — architecture proposée (BL-142, phase B)
+# Encodage hors connexion — architecture validée (BL-142, phase B)
 
-**Statut : proposition du 2027-01-01, à valider. Rien n'est développé.** La phase A (prévenir) est livrée dans une
-PR séparée.
+**Statut : validée par l'utilisateur le 2027-01-01, décisions B-1 à B-5 selon les recommandations ; développement en
+cours.** La phase A (prévenir) est en production depuis `v2027.01.01-prod-2`.
 
 ## But
 
@@ -55,7 +55,7 @@ sans rien créer.
 - Pas de chiffrement local : la clé serait sur le même appareil et ne protégerait que peu. La protection vient du
   verrouillage du téléphone, d'un contenu réduit et d'une durée courte.
 
-## Décisions à prendre
+## Décisions validées le 2027-01-01
 
 | | Question | Options | Recommandation |
 |---|---|---|---|
