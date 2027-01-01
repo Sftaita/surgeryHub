@@ -70,6 +70,7 @@ cmd_prepare() {
     || die "$sha n'est pas sur $DEPLOY_MAIN_REF : seul un commit fusionné et validé est déployable."
   pending_summary "$sha"
   local paths; paths=$(cmd_paths "$sha") || exit 1
+  recette_check "$sha" "$paths"
   mkdir -p "$DEPLOY_DIST"
   local out; out=$(archive_file "$sha")
   rm -f "$out" "$out.sha256"
@@ -124,6 +125,32 @@ pending_summary() {
   [ "$rc" -eq 0 ] \
     || die "contrôle des travaux en attente NON EFFECTUÉ (code $rc) : release non préparée. Corriger l'erreur ci-dessus, ou WORK_INVENTORY=off pour passer outre en connaissance de cause."
   echo "──"
+}
+
+# Recette navigateur exhaustive obligatoire avant une mise en production. La campagne archive son verdict sous
+# une étiquette recette-rapport/… ; elle vaut pour tout commit dont les fichiers déployés sont identiques à
+# ceux du commit testé (un commit de fusion ou de documentation ne demande pas de nouvelle campagne).
+recette_check() { # <sha> <périmètre>
+  if [ "${RECETTE:-on}" = off ]; then
+    echo "── ATTENTION : contrôle de la recette exhaustive DÉSACTIVÉ (RECETTE=off) : rien n'a été vérifié." >&2
+    return 0
+  fi
+  git_ fetch -q origin 'refs/tags/recette-rapport/*:refs/tags/recette-rapport/*' \
+    || die "contrôle de la recette exhaustive NON EFFECTUÉ (git fetch) : release non préparée."
+  local tag verdict tested
+  while read -r tag; do
+    verdict=$(git_ log -1 --format=%s "$tag")
+    [[ "$verdict" =~ ^Recette\ exhaustive\ de\ ([0-9a-f]{40})\ :\ ([a-z]+)$ ]] || continue
+    tested="${BASH_REMATCH[1]}"; verdict="${BASH_REMATCH[2]}"
+    git_ cat-file -e "$tested^{commit}" 2>/dev/null || continue
+    # shellcheck disable=SC2086
+    git_ diff --quiet "$tested" "$1" -- $2 || continue
+    # La plus récente fait foi : un échec n'est pas effacé par un succès plus ancien.
+    [ "$verdict" = success ] || die "la dernière recette exhaustive de ce contenu a échoué ($tag)."
+    echo "• recette exhaustive : réussie sur un contenu identique ($tag)"
+    return 0
+  done < <(git_ for-each-ref --sort=-creatordate --format='%(refname:short)' 'refs/tags/recette-rapport/')
+  die "aucune recette exhaustive pour ce contenu. Actions → Recette navigateur → Run workflow, ref = $1, puis relancer prepare. RECETTE=off pour passer outre en connaissance de cause."
 }
 cmd_pending() {
   command -v node > /dev/null 2>&1 || die "node est requis pour le rapport des travaux en attente (D-169)."
