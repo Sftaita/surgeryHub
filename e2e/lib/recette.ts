@@ -1,0 +1,161 @@
+import { test as base, expect, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import mysql from "mysql2/promise";
+import { DB, OFFSET, PHP, ROOT, RUN, backendEnv, baseURL, dbName, mailPort, seedDb } from "./config.mjs";
+
+export { expect };
+export const PASSWORD = "Recette123!";
+export type Seed = { users: Record<string, number>; sites: Record<string, number>; posts: Record<string, number>; group: number; firm: number };
+export const seed: Seed = fs.existsSync(path.join(RUN, "seed.json")) ? JSON.parse(fs.readFileSync(path.join(RUN, "seed.json"), "utf8")) : ({ users: {}, sites: {}, posts: {} } as never);
+const HOME: Record<string, RegExp> = { ADMIN: /\/app\//, MANAGER: /\/app\/m\//, SURGEON: /\/app\/s/, INSTRUMENTIST: /\/app\/i/ };
+
+type Mail = { ID: string; To: { Address: string }[]; Subject: string; Attachments: number };
+type Watch = { errors: string[]; bad: string[]; calls: Map<string, number> };
+
+export class App {
+  readonly url: string;
+  readonly pages: { user: string; page: Page; watch: Watch }[] = [];
+  /** Erreurs attendues par le scénario (expression régulière sur « 409 POST /api/… » ou sur le message). */
+  allowed: RegExp[] = [];
+  private contexts: BrowserContext[] = [];
+  constructor(readonly i: number, private pool: mysql.Pool, private browser: Browser, private info: TestInfo) { this.url = baseURL(i); }
+
+  // ── Données ────────────────────────────────────────────────────────────────
+  async sql<T = Record<string, any>>(q: string, params: unknown[] = []): Promise<T[]> { return (await this.pool.query(q, params))[0] as T[]; }
+  async one<T = any>(q: string, params: unknown[] = []): Promise<T> { return Object.values((await this.sql(q, params))[0] ?? {})[0] as T; }
+  async reset() {
+    const { all, seeded } = JSON.parse(fs.readFileSync(path.join(RUN, "tables.json"), "utf8"));
+    const c = await this.pool.getConnection();
+    try {
+      await c.query("SET foreign_key_checks=0");
+      const [rows] = await c.query(all.filter((t: string) => t !== "doctrine_migration_versions").map((t: string) => `SELECT '${t}' t, EXISTS(SELECT 1 FROM \`${t}\`) n`).join(" UNION ALL "));
+      const dirty = (rows as { t: string; n: number }[]).filter((r) => r.n).map((r) => r.t);
+      const sql = [...dirty.map((t) => `DELETE FROM \`${t}\``), ...seeded.filter((t: string) => t !== "doctrine_migration_versions").map((t: string) => `INSERT INTO \`${t}\` SELECT * FROM ${seedDb}.\`${t}\``)].join(";");
+      await c.query(sql); await c.query("SET foreign_key_checks=1");
+    } finally { c.release(); }
+    await fetch(`http://127.0.0.1:${mailPort(this.i)}/api/v1/messages`, { method: "DELETE" });
+  }
+  /** Appel API de PRÉPARATION (jamais la vérification du scénario, qui passe par le navigateur). */
+  async api(user: string, method: string, url: string, body?: unknown): Promise<{ status: number; body: any }> {
+    const key = `tok:${user}`;
+    this.tokens[key] ??= (await (await fetch(`${this.url}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: `${user.toLowerCase()}@surgicalhub.test`, password: PASSWORD }) })).json()).token;
+    const r = await fetch(`${this.url}${url}`, { method, headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.tokens[key]}` }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const t = await r.text(); let j: any = t; try { j = JSON.parse(t); } catch { /* texte */ }
+    return { status: r.status, body: j };
+  }
+  private tokens: Record<string, string> = {};
+  /** Traite la file de messages comme le ferait le worker de production, jusqu'à ce qu'elle soit vide. */
+  async worker() {
+    for (let n = 0; n < 6; n++) {
+      const waiting = Number(await this.one("SELECT COUNT(*) FROM messenger_messages WHERE queue_name<>'failed' AND delivered_at IS NULL AND available_at<=UTC_TIMESTAMP()"));
+      if (!waiting) return;
+      await this.console("messenger:consume", "async", `--limit=${waiting}`, "--time-limit=40", "-q");
+    }
+  }
+  async console(...args: string[]): Promise<string> {
+    return new Promise((ok) => {
+      const p = spawn("php", [...PHP, "bin/console", ...args], { cwd: path.join(ROOT, "backend"), env: backendEnv(this.i) as NodeJS.ProcessEnv });
+      let out = ""; p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (out += d)); p.on("close", () => ok(out.split("\n").filter((l) => !l.startsWith('{"message"')).join("\n")));
+    });
+  }
+  // ── E-mails ────────────────────────────────────────────────────────────────
+  async mails(): Promise<{ id: string; to: string; subject: string; attachments: number }[]> {
+    const j = (await (await fetch(`http://127.0.0.1:${mailPort(this.i)}/api/v1/messages?limit=500`)).json()) as { messages: Mail[] };
+    return j.messages.map((m) => ({ id: m.ID, to: m.To[0].Address.split("@")[0], subject: m.Subject, attachments: m.Attachments }));
+  }
+  async mail(id: string): Promise<{ text: string; html: string; files: { name: string; data: Buffer }[] }> {
+    const b = `http://127.0.0.1:${mailPort(this.i)}/api/v1/message/${id}`, d = (await (await fetch(b)).json()) as any;
+    return { text: d.Text, html: d.HTML, files: await Promise.all((d.Attachments ?? []).map(async (a: any) => ({ name: a.FileName, data: Buffer.from(await (await fetch(`${b}/part/${a.PartID}`)).arrayBuffer()) }))) };
+  }
+  /** Rien n'a été envoyé ni mis en file, ni e-mail ni notification dans l'application. */
+  async expectSilence() {
+    const q = "SELECT (SELECT COUNT(*) FROM messenger_messages) file, (SELECT COUNT(*) FROM notification_event) notif, (SELECT COUNT(*) FROM outbound_notification) sortantes";
+    expect((await this.sql(q))[0]).toEqual({ file: 0, notif: 0, sortantes: 0 });
+    expect(await this.mails()).toEqual([]);
+  }
+  // ── Navigateur ─────────────────────────────────────────────────────────────
+  async open(user: string | null, options: Record<string, unknown> = {}): Promise<Page> {
+    const context = await this.browser.newContext({ ...(this.info.project.use as object), baseURL: this.url, ...options });
+    this.contexts.push(context);
+    return this.tab(context, user ?? "visiteur");
+  }
+  async tab(context: BrowserContext, user: string): Promise<Page> {
+    const page = await context.newPage(), watch: Watch = { errors: [], bad: [], calls: new Map() };
+    page.on("pageerror", (e) => watch.errors.push(e.message));
+    page.on("response", (r) => { if (r.status() >= 400 && r.url().includes("/api/")) watch.bad.push(`${r.status()} ${r.request().method()} ${r.url().replace(this.url, "")}`); });
+    page.on("request", (r) => { if (r.url().includes("/api/")) { const k = `${r.method()} ${r.url().replace(this.url, "")}`; watch.calls.set(k, (watch.calls.get(k) ?? 0) + 1); } });
+    this.pages.push({ user, page, watch });
+    return page;
+  }
+  watch(page: Page): Watch { return this.pages.find((p) => p.page === page)!.watch; }
+  /** Connexion par le vrai formulaire. */
+  async login(page: Page, user: string, password = PASSWORD) {
+    await page.goto("/login");
+    await page.locator('input[type="email"]:visible').first().fill(`${user.toLowerCase()}@surgicalhub.test`);
+    await page.locator('input[type="password"]:visible').first().fill(password);
+    await page.getByRole("button", { name: /se connecter/i }).first().click();
+  }
+  async as(user: string, url?: string, options: Record<string, unknown> = {}): Promise<Page> {
+    const page = await this.open(user, options);
+    await this.login(page, user);
+    const role = ({ Ada: "ADMIN", Manon: "MANAGER", Marc: "MANAGER", Anne: "SURGEON", Bruno: "SURGEON", Carla: "SURGEON", Denis: "SURGEON" } as Record<string, string>)[user] ?? "INSTRUMENTIST";
+    await page.waitForURL(HOME[role], { timeout: 20_000 });
+    if (url) await page.goto(url);
+    return page;
+  }
+  async shot(page: Page, name: string) {
+    const file = this.info.outputPath(`${name}.png`);
+    await page.screenshot({ path: file, fullPage: true }); await this.info.attach(name, { path: file, contentType: "image/png" });
+  }
+  async close(failed: boolean) {
+    for (const [n, { page, user }] of this.pages.entries()) if (!page.isClosed()) await this.shot(page, `${failed ? "echec" : "final"}-${n}-${user}`).catch(() => {});
+    const problems = this.pages.flatMap(({ user, watch }) => [
+      ...watch.errors.map((e) => `[${user}] erreur JavaScript : ${e}`),
+      ...watch.bad.filter((b) => !/^401 /.test(b)).map((b) => `[${user}] réponse ${b}`),
+      ...[...watch.calls].filter(([k, n]) => n > 15 && !this.allowed.some((r) => r.test(k))).map(([k, n]) => `[${user}] appel répété ${n} fois : ${k}`),
+    ]).filter((p) => !this.allowed.some((r) => r.test(p)));
+    for (const c of this.contexts) {
+
+      await c.close().catch(() => {});
+    }
+    if (!failed) expect(problems, "aucune erreur JavaScript, réponse en erreur ni appel répété inattendu").toEqual([]);
+  }
+}
+
+const test = base.extend<{ app: App }, { pool: mysql.Pool }>({
+  pool: [async ({}, use, info) => { const p = mysql.createPool({ ...DB, database: dbName(info.parallelIndex + OFFSET), multipleStatements: true, connectionLimit: 3, dateStrings: true }); await use(p); await p.end(); }, { scope: "worker" }],
+  app: async ({ browser, pool }, use, info) => {
+    const app = new App(info.parallelIndex + OFFSET, pool, browser, info);
+    await app.reset(); await use(app); await app.close(info.status !== info.expectedStatus);
+  },
+});
+
+type Meta = { id: string; role: string; pre?: string; expected: string; tags?: string[]; timeout?: number };
+const MODULES: Record<string, string> = {
+  A: "Construction du planning", B: "Éditeur de construction", C: "Postes ponctuels", D: "Brouillons et persistance", E: "Conflits et règles métier", F: "Absences et remplacements",
+  G: "Postes libres D-194", H: "Publication et planning publié", I: "Notifications et e-mails", J: "PDF et exports", K: "Rôles et permissions", L: "Régression générale", M: "Interface et ergonomie", X: "Scénarios combinés",
+};
+const annotate = (m: Meta) => ({ annotation: Object.entries({ id: m.id, module: MODULES[m.id[0]], role: m.role, pre: m.pre ?? "Données de base de la recette", expected: m.expected }).map(([k, v]) => ({ type: `r:${k}`, description: v })), tag: (m.tags ?? []).map((t) => `@${t}`) });
+/** Un scénario de recette = une ligne du rapport. */
+export function scenario(m: Meta, title: string, fn: (app: App, info: TestInfo) => Promise<void>) {
+  test(`${m.id} · ${title}`, annotate(m), async ({ app }, info) => { if (m.timeout) test.setTimeout(m.timeout); await fn(app, info); });
+}
+/** Scénario non exécuté : il reste dans le rapport avec sa justification. */
+export function notRun(m: Meta & { reason: string; blocked?: boolean }, title: string) {
+  const a = annotate(m); a.annotation.push({ type: m.blocked ? "r:blocked" : "r:reason", description: m.reason });
+  test(`${m.id} · ${title}`, a, async () => { test.skip(true, m.reason); });
+}
+export const step = test.step.bind(test);
+
+// ── Gestes communs ───────────────────────────────────────────────────────────
+/** Champ de liste : par son nom accessible, sinon par le libellé affiché juste au-dessus (SearchableSelect n'a pas de nom accessible). */
+export function combo(scope: Page | Locator, label: string | RegExp): Locator {
+  return scope.getByRole("combobox", { name: label }).or(scope.locator("label").filter({ hasText: label }).locator("xpath=following-sibling::*//input")).first();
+}
+export async function choose(scope: Page | Locator, label: string | RegExp, option: string | RegExp) {
+  const page = "page" in scope ? (scope as Locator).page() : (scope as Page);
+  await combo(scope, label).click();
+  await page.getByRole("option", { name: option }).first().click();
+}
