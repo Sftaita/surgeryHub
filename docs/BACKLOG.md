@@ -438,7 +438,7 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 - **Prochaine action.** Convertir en `Europe/Brussels` avant formatage ; test sous PHP UTC.
 
 ### BL-130 — E-mail d'envoi du décompte instrumentiste : filtre Twig inexistant `string_pad`
-- **Module** : décomptes / e-mails. **Statut** : `TODO`. **Priorité** : P2 (proposée).
+- **Module** : décomptes / e-mails. **Statut** : `IN_PROGRESS`. **Priorité** : P2 (proposée).
 - **Origine.** Audit des fuseaux horaires (2026-12-17), décision du 2026-12-18, hors PR #124.
 - **Preuve.** `backend/templates/emails/instrumentist_statement_sent.html.twig:16` et `:19` :
   `statement.periodMonth|string_pad(2, '0', 'left')`. Ce filtre n'existe ni dans Twig ni dans
@@ -448,8 +448,12 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
   événement d'envoi ni de renvoi : l'erreur n'a encore touché personne.
 - **Lien.** BL-054 (aucun test fonctionnel de `InstrumentistStatementController`) l'aurait
   détecté.
-- **Prochaine action.** Remplacer par un formatage existant (`"%02d"|format(…)`), avec un test
-  qui rend le gabarit.
+- **Production (lecture seule, 2027-01-01).** Toujours un seul décompte (10/2026), généré et jamais envoyé. Aucun
+  e-mail en échec ni en attente : rien à renvoyer.
+- **Correctif (PR dédiée).** Gabarit réparé et rendu **avant** la mise en file ; sort réel de l'e-mail affiché sur
+  le décompte ; renvoi avec confirmation, refusé tant que le précédent est en cours ; adresse invalide refusée.
+  Tests : `InstrumentistStatementDeliveryTest`, scénarios L-112 et L-127 (serveur d'e-mail en panne).
+- **Prochaine action.** Accord de l'utilisateur, puis déploiement (aucune migration).
 
 ### BL-133 — Maintenance du stockage du VPS (disque à 82 % → 64 %)
 - **Module** : infrastructure / exploitation. **Statut** : `IN_PROGRESS` (nettoyage autorisé fait le

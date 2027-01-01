@@ -75,18 +75,20 @@ export class App {
   }
   private tokens: Record<string, string> = {};
   /** Traite la file de messages comme le ferait le worker de production, jusqu'à ce qu'elle soit vide. */
-  async worker() {
+  /** `env` : réglages d'un passage seulement, par exemple un serveur d'e-mail injoignable. */
+  async worker(env: Record<string, string> = {}) {
     // L'écran peut lire la fin d'une action avant que sa requête n'ait déposé son message.
     await Promise.all(this.pages.map(({ page }) => settled(page)));
     for (let n = 0; n < 6; n++) {
       const [[{ n: waiting }]] = (await this.pool.query("SELECT COUNT(*) n FROM messenger_messages WHERE queue_name<>'failed' AND delivered_at IS NULL AND available_at<=UTC_TIMESTAMP()")) as any;
       if (!waiting) return;
-      await this.console("messenger:consume", "async", `--limit=${waiting}`, "--time-limit=40", "-q");
+      await this.run(env, "messenger:consume", "async", `--limit=${waiting}`, "--time-limit=40", "-q");
     }
   }
-  async console(...args: string[]): Promise<string> {
+  async console(...args: string[]): Promise<string> { return this.run({}, ...args); }
+  private async run(env: Record<string, string>, ...args: string[]): Promise<string> {
     return new Promise((ok) => {
-      const p = spawn("php", [...PHP, "bin/console", ...args], { cwd: path.join(ROOT, "backend"), env: backendEnv(this.i) as NodeJS.ProcessEnv });
+      const p = spawn("php", [...PHP, "bin/console", ...args], { cwd: path.join(ROOT, "backend"), env: { ...backendEnv(this.i), ...env } as NodeJS.ProcessEnv });
       let out = ""; p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (out += d)); p.on("close", () => ok(out.split("\n").filter((l) => !l.startsWith('{"message"')).join("\n")));
     });
   }

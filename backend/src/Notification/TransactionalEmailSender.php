@@ -49,6 +49,7 @@ class TransactionalEmailSender
      * @param list<DocumentReference> $documents
      * @param list<string>            $cc
      * @param list<string>            $causeAnchors the business event this email belongs to
+     * @param array<string, int>      $subject      identifier of the document concerned (e.g. statementId), kept in the record
      */
     public function queue(
         string $notificationType,
@@ -62,9 +63,10 @@ class TransactionalEmailSender
         array $causeAnchors = [],
         ?int $absenceCommunicationDeliveryId = null,
         bool $confidential = false, // the body carries a secret (password link): never kept in the journal
+        array $subject = [],
     ): OutboundNotification {
         return $this->em->getConnection()->transactional(function () use (
-            $notificationType, $to, $recipientLabel, $content, $recipientUser, $cc, $replyTo, $mission, $causeAnchors, $absenceCommunicationDeliveryId, $confidential,
+            $notificationType, $to, $recipientLabel, $content, $recipientUser, $cc, $replyTo, $mission, $causeAnchors, $absenceCommunicationDeliveryId, $confidential, $subject,
         ): OutboundNotification {
             $documents = array_map(static fn (DocumentReference $d) => $d->toArray(), $content->attachments);
             $row = (new OutboundNotification())
@@ -82,6 +84,7 @@ class TransactionalEmailSender
                     'notificationType' => $notificationType,
                     'missionId' => $mission?->getId(),
                     'attachments' => $documents ?: null,
+                    ...$subject,
                 ], static fn ($v) => $v !== null));
             $this->em->persist($row);
             $this->em->flush();
