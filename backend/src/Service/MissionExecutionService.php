@@ -12,6 +12,7 @@ use App\Enum\DisputeReasonCode;
 use App\Enum\DisputeStatus;
 use App\Enum\EffectiveDurationSource;
 use App\Enum\HoursSource;
+use App\Exception\EncodingConcurrencyException;
 use App\Exception\PrestationConflictException;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\Pagination\Paginator;
@@ -150,6 +151,7 @@ final class MissionExecutionService
         ?\DateTimeImmutable $actualEndAt,
         ?int $actualDurationMinutes,
         ?HoursSource $hoursSource,
+        ?string $expectedVersion = null,
     ): MissionExecution {
         // D-156 — une mission liée à une présence partagée n'a jamais ses propres heures :
         // elles se corrigent sur la prestation (WorkedPresenceService), une seule fois.
@@ -169,11 +171,46 @@ final class MissionExecutionService
         // D-171 — sous le verrou de la mission (jamais d'heures écrites sur un encodage validé
         // entre-temps) ; heures déclarées après une validation sans heures : elles doivent
         // encore manquer en base (jamais deux déclarations concurrentes).
-        $verify = MissionEncodingCorrectionPolicy::hoursPendingAfterValidation($mission)
-            ? fn () => $this->encodingLock->assertHoursStillMissing($mission)
-            : null;
+        $pending = MissionEncodingCorrectionPolicy::hoursPendingAfterValidation($mission);
+        $verify = function () use ($mission, $pending, $expectedVersion): void {
+            if ($pending) {
+                $this->encodingLock->assertHoursStillMissing($mission);
+            }
+            if ($expectedVersion !== null) {
+                $this->assertHoursVersion($mission, $expectedVersion);
+            }
+        };
 
         return $this->encodingLock->run($mission, $write, $verify);
+    }
+
+    /**
+     * BL-142 — version des heures : une empreinte de leur valeur, « 0 » tant que rien n'est déclaré. Renvoyée en If-Match,
+     * elle évite qu'une saisie faite sur un autre appareil soit écrasée en silence.
+     */
+    public static function hoursVersion(?MissionExecution $execution): string
+    {
+        $values = [
+            $execution?->getActualStartAt()?->getTimestamp(),
+            $execution?->getActualEndAt()?->getTimestamp(),
+            $execution?->getActualDurationMinutes(),
+        ];
+
+        return array_filter($values, static fn (?int $v) => $v !== null) === [] ? '0' : substr(hash('sha256', json_encode($values, \JSON_THROW_ON_ERROR)), 0, 16);
+    }
+
+    /** Sous le verrou de la mission : les heures réellement enregistrées, jamais celles lues au début de la requête. */
+    private function assertHoursVersion(Mission $mission, string $expected): void
+    {
+        $execution = $mission->getExecution();
+        if ($execution !== null) {
+            $this->em->refresh($execution);
+        } elseif ($this->em->getConnection()->fetchOne('SELECT 1 FROM mission_execution WHERE mission_id = ? AND (actual_start_at IS NOT NULL OR actual_end_at IS NOT NULL OR actual_duration_minutes IS NOT NULL)', [$mission->getId()]) !== false) {
+            throw EncodingConcurrencyException::modified(EncodingConcurrencyException::SUBJECT_HOURS);
+        }
+        if (!hash_equals(self::hoursVersion($execution), $expected)) {
+            throw EncodingConcurrencyException::modified(EncodingConcurrencyException::SUBJECT_HOURS);
+        }
     }
 
     private function writeActuals(

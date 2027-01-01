@@ -18699,3 +18699,29 @@ changer son mot de passe.
 
 **Repli.** Aucune migration et aucune nouvelle valeur d'énumération : les envois sont notés `PASSWORD_RESET` et
 `PASSWORD_CHANGED` en texte libre. L'ancien code ignore ces routes.
+
+## D-201 — Encodage conservé sur l'appareil (BL-142 phase B, 2027-01-01)
+
+**Contexte.** Une saisie faite sans réseau est perdue si la page se ferme avant le retour du réseau. La phase A prévient
+la personne ; la phase B conserve la saisie. Architecture : `docs/encodage-hors-connexion-architecture.md`.
+
+**Décisions de l'utilisateur (2027-01-01).**
+
+- **B-1** : conservation de 7 jours sur l'appareil, avec avertissement avant toute suppression.
+- **B-2** : à la déconnexion, rester connecté ou supprimer après confirmation explicite. Une session expirée garde la file.
+- **B-3** : instrumentistes d'abord.
+- **B-4** : en cas de conflit, la personne voit les deux valeurs et choisit.
+- **B-5** : ouverture complète hors connexion plus tard.
+
+Aucune validation finale d'un encodage non synchronisé.
+
+**Lot 1, serveur.**
+
+- L'identifiant `X-Operation-Id` est inscrit par `MissionEncodingLock`, sous le verrou de la mission et dans la
+  transaction de la saisie : les deux sont enregistrés, ou aucun.
+- Deux envois simultanés de la même saisie donnent deux succès et un seul enregistrement.
+- La version des heures est une empreinte de leur valeur : aucune colonne ajoutée.
+- La table `client_operation` ne contient aucun contenu d'encodage : une empreinte et des identifiants, 30 jours.
+- Sans ces en-têtes, le comportement est inchangé : les écrans déjà ouverts continuent de fonctionner.
+
+**Repli.** Migration additive `Version20270102110000`, aucune valeur d'énumération. L'ancien code ignore la table.

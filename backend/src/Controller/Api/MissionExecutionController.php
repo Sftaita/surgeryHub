@@ -70,6 +70,8 @@ final class MissionExecutionController extends AbstractController
             $this->parseDate($dto->actualEndAt),
             $dto->actualDurationMinutes,
             $dto->hoursSource,
+            // BL-142 — optional: an older client sends no version and keeps the former behaviour.
+            trim((string) $request->headers->get('If-Match', ''), " \"") ?: null,
         );
 
         return $this->json($this->toDto($mission), Response::HTTP_OK);
@@ -94,6 +96,7 @@ final class MissionExecutionController extends AbstractController
                 : [],
             presence: self::presenceDto($execution?->getPresence()),
             prestationMissionIds: PrestationGrouping::ids($this->prestationGroups->groupOf($mission)),
+            version: MissionExecutionService::hoursVersion($execution),
         );
     }
 

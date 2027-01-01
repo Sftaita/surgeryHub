@@ -1,13 +1,14 @@
 # Le front (surgicalhub.be) appelle l'API (api.surgicalhub.be) en cross-origin : tout en-tête
 # envoyé par le client doit figurer ici, sinon le navigateur bloque la requête au preflight
 # (« Network Error »). If-Match : version lue d'une intervention / ligne de matériel (D-154),
-# renvoyée à chaque modification ou suppression — incident #1151 du 2026-12-03.
+# renvoyée à chaque modification ou suppression — incident #1151 du 2026-12-03. X-Operation-Id et
+# X-Required-Operations : saisie renvoyée après une coupure, soumission complète (BL-142).
 nelmio_cors:
     defaults:
         origin_regex: true
         allow_origin: ["%env(CORS_ALLOW_ORIGIN)%"]
         allow_methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
-        allow_headers: ["Content-Type", "Authorization", "If-Match"]
+        allow_headers: ["Content-Type", "Authorization", "If-Match", "X-Operation-Id", "X-Required-Operations"]
         expose_headers: ["Link"]
         max_age: 3600
         allow_credentials: false
@@ -16,6 +17,6 @@ nelmio_cors:
         "^/api/":
             allow_origin: ["%env(CORS_ALLOW_ORIGIN)%"]
             allow_methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
-            allow_headers: ["Content-Type", "Authorization", "If-Match"]
+            allow_headers: ["Content-Type", "Authorization", "If-Match", "X-Operation-Id", "X-Required-Operations"]
             max_age: 3600
             allow_credentials: false
