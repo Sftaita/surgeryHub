@@ -15,6 +15,12 @@ const HOME: Record<string, RegExp> = { ADMIN: /\/app\//, MANAGER: /\/app\/m\//, 
 type Mail = { ID: string; To: { Address: string }[]; Subject: string; Attachments: number };
 type Watch = { errors: string[]; bad: string[]; calls: Map<string, number> };
 
+/** Firefox et WebKit abandonnent une navigation lancée pendant la redirection qui suit la connexion : on la relance. */
+function patient(page: Page) {
+  const goto = page.goto.bind(page);
+  page.goto = async (url, options) => { for (let n = 0; ; n++) try { return await goto(url, options); } catch (e) { if (n > 4 || !/interrupted|NS_BINDING_ABORTED|ERR_ABORTED/.test(String(e))) throw e; await page.waitForTimeout(300); } };
+}
+
 export class App {
   readonly url: string;
   readonly pages: { user: string; page: Page; watch: Watch }[] = [];
@@ -83,7 +89,7 @@ export class App {
     return this.tab(context, user ?? "visiteur");
   }
   async tab(context: BrowserContext, user: string): Promise<Page> {
-    const page = await context.newPage(), watch: Watch = { errors: [], bad: [], calls: new Map() };
+    const page = await context.newPage(); patient(page); const watch: Watch = { errors: [], bad: [], calls: new Map() };
     page.on("pageerror", (e) => watch.errors.push(e.message));
     page.on("response", (r) => { if (r.status() >= 400 && r.url().includes("/api/")) watch.bad.push(`${r.status()} ${r.request().method()} ${r.url().replace(this.url, "")}`); });
     page.on("request", (r) => { if (r.url().includes("/api/")) { const k = `${r.method()} ${r.url().replace(this.url, "")}`; watch.calls.set(k, (watch.calls.get(k) ?? 0) + 1); } });
