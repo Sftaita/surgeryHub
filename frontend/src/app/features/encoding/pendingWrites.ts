@@ -32,6 +32,14 @@ function setIssue(next: WriteIssue) { issue = next; listeners.forEach((l) => l()
 export const useWriteIssue = () => useSyncExternalStore((cb) => { listeners.add(cb); return () => listeners.delete(cb); }, () => issue);
 export const acknowledgeIssue = () => setIssue(NONE);
 
+// Hors de React : les saisies partent, et la fermeture reste protégée, même si un écran a planté.
+queryClient.mount();
+const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+queryClient.getMutationCache().subscribe(() => {
+  if (countPendingWrites() > 0) window.addEventListener("beforeunload", warn);
+  else window.removeEventListener("beforeunload", warn);
+});
+
 /** Le serveur n'a pas répondu : on le dit, et on relit les données réelles. */
 export function watchWriteFailures(): () => void {
   return queryClient.getMutationCache().subscribe((event) => {

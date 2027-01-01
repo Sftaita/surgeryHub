@@ -12,6 +12,7 @@ import { getEncodingBackTarget } from "../../layouts/scrollRestoration";
 import { resolveApiAssetUrl } from "../../api/apiAssetUrl";
 import { fetchMissionEncoding } from "../../features/encoding/api/encoding.api";
 import { usePendingWrites } from "../../features/encoding/pendingWrites";
+import { LeaveEncodingGuard } from "../../features/encoding/components/PendingWritesNotice";
 import InterventionsSection from "../../features/encoding/components/InterventionsSection";
 import { EncodeHeader } from "../../features/encoding/components/EncodeHeader";
 import { MissionReadOnlyCard } from "../../features/encoding/components/MissionReadOnlyCard";
@@ -201,6 +202,7 @@ export default function MissionEncodingPage() {
 
   return (
     <Box>
+      <LeaveEncodingGuard />
       <EncodeHeader
         missionId={mission.id}
         dateLabel={dateLabel}

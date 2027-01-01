@@ -1,10 +1,37 @@
 import * as React from "react";
+import { UNSAFE_DataRouterContext, useBlocker } from "react-router-dom";
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
 import { registerLeaveGuard } from "../../../ui/useUnsavedChangesGuard";
 import { acknowledgeIssue, useOnline, usePendingWrites, useWriteIssue, watchWriteFailures } from "../pendingWrites";
 
 const SLOW_MS = 3000;
 const saisies = (n: number) => (n > 1 ? `${n} saisies ne sont pas encore enregistrées` : "1 saisie n'est pas encore enregistrée");
+
+/** Sans réseau, un autre écran peut ne pas s'ouvrir : on prévient avant de quitter l'encodage. */
+export function LeaveEncodingGuard() {
+  return React.useContext(UNSAFE_DataRouterContext) ? <OfflineBlocker /> : null;
+}
+
+function OfflineBlocker() {
+  const online = useOnline();
+  const count = usePendingWrites().length;
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => count > 0 && !online && currentLocation.pathname !== nextLocation.pathname);
+  const blocked = blocker.state === "blocked";
+  // Réseau revenu ou saisie envoyée : plus rien à demander.
+  React.useEffect(() => { if (blocked && (count === 0 || online)) blocker.reset(); }, [blocked, count, online, blocker]);
+  return (
+    <Dialog open={blocked} onClose={() => blocker.reset?.()} maxWidth="xs" fullWidth>
+      <DialogTitle sx={{ fontSize: 16, fontWeight: 700 }}>Rester sur cet écran ?</DialogTitle>
+      <DialogContent>
+        <Typography sx={{ fontSize: 13.5 }}>Vous êtes hors connexion et {saisies(count)}. Restez ici jusqu&apos;au retour du réseau : en quittant, vous risquez de {count > 1 ? "les" : "la"} perdre.</Typography>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2.5 }}>
+        <Button color="error" onClick={() => blocker.proceed?.()}>Quitter quand même</Button>
+        <Button variant="contained" disableElevation onClick={() => blocker.reset?.()}>Rester</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
 
 /** BL-142 — visible sur tous les écrans : une saisie en attente survit à la navigation, pas à la fermeture. */
 export function PendingWritesNotice() {
@@ -27,10 +54,7 @@ export function PendingWritesNotice() {
 
   React.useEffect(() => {
     if (count === 0) return;
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
-    window.addEventListener("beforeunload", warn);
-    const release = registerLeaveGuard((proceed) => setLeaving(() => proceed));
-    return () => { window.removeEventListener("beforeunload", warn); release(); };
+    return registerLeaveGuard((proceed) => setLeaving(() => proceed));
   }, [count]);
 
   let notice: React.ReactNode = null;
