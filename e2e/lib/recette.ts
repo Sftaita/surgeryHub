@@ -201,5 +201,10 @@ export function combo(scope: Page | Locator, label: string | RegExp): Locator {
 export async function choose(scope: Page | Locator, label: string | RegExp, option: string | RegExp) {
   const page = "page" in scope ? (scope as Locator).page() : (scope as Page);
   await combo(scope, label).click();
-  await page.getByRole("option", { name: option }).first().click();
+  const o = page.getByRole("option", { name: option }).first();
+  await o.click();
+  // La liste peut se repositionner pendant le clic (WebKit) : ouverte et sans choix, le geste est refait une fois.
+  const taken = async () => !(await o.isVisible()) || (await o.getAttribute("aria-selected").catch(() => "true")) === "true";
+  for (let i = 0; i < 20 && !(await taken()); i++) await page.waitForTimeout(100);
+  if (!(await taken())) await o.click();
 }

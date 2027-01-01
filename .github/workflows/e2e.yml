@@ -117,7 +117,10 @@ jobs:
         run: sudo apt-get install -y -qq poppler-utils
       - name: Navigateurs
         working-directory: e2e
-        run: npx playwright install --with-deps ${{ needs.plan.outputs.suite == 'rapide' && 'chromium' || 'chromium firefox webkit' }}
+        # Un téléchargement figé ne doit pas bloquer la campagne : 4 minutes, puis une seconde tentative.
+        env:
+          NAVIGATEURS: ${{ needs.plan.outputs.suite == 'rapide' && 'chromium' || 'chromium firefox webkit' }}
+        run: for i in 1 2; do timeout -k 10 240 npx playwright install --with-deps $NAVIGATEURS && exit 0; done; exit 1
       - name: Piles isolées
         working-directory: e2e
         run: |
