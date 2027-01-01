@@ -1,3 +1,4 @@
+import { formatMoney } from "../../../features/financial-statistics/components/FinancialAmount";
 import * as React from "react";
 import {
   Alert,
@@ -169,8 +170,8 @@ export default function EligibleLinesStatementWizard({ onCreated, onCancel }: Pr
                         <TableCell>{line.descriptionSnapshot}</TableCell>
                         <TableCell align="right">{line.durationMinutes != null ? `${line.durationMinutes}min` : "—"}</TableCell>
                         <TableCell align="right">{line.quantity}</TableCell>
-                        <TableCell align="right">{Number(line.unitAmount).toFixed(2)} {line.currency}</TableCell>
-                        <TableCell align="right"><strong>{Number(line.totalAmount).toFixed(2)} {line.currency}</strong></TableCell>
+                        <TableCell align="right">{formatMoney(line.unitAmount, line.currency)}</TableCell>
+                        <TableCell align="right"><strong>{formatMoney(line.totalAmount, line.currency)}</strong></TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -181,7 +182,7 @@ export default function EligibleLinesStatementWizard({ onCreated, onCancel }: Pr
                 <Typography variant="body2" color="text.secondary">{selectedIds.length} ligne(s) sélectionnée(s)</Typography>
                 <Stack direction="row" spacing={1} alignItems="center">
                   <Typography variant="h6" fontWeight={700}>
-                    Total : {preview.lines.filter((l) => selectedIds.includes(l.id)).reduce((acc, l) => acc + Number(l.totalAmount), 0).toFixed(2)} {currency}
+                    Total : {formatMoney(preview.lines.filter((l) => selectedIds.includes(l.id)).reduce((acc, l) => acc + Number(l.totalAmount), 0), currency)}
                   </Typography>
                   <Button variant="contained" disableElevation onClick={() => createMutation.mutate()} disabled={createMutation.isPending || selectedIds.length === 0}>
                     {createMutation.isPending ? <CircularProgress size={16} /> : "Générer le décompte"}

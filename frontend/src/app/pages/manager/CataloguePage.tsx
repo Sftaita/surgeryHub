@@ -1,3 +1,4 @@
+import { formatMoney } from "../../features/financial-statistics/components/FinancialAmount";
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -195,7 +196,7 @@ export default function CataloguePage() {
                         </Tooltip>
                       ) : item.currentPrice != null ? (
                         <Typography variant="body2" fontWeight={700} color="success.main">
-                          {Number(item.currentPrice).toFixed(2)} {item.currentCurrency} HTVA
+                          {formatMoney(item.currentPrice, item.currentCurrency)} HTVA
                         </Typography>
                       ) : (
                         <Typography variant="caption" color="text.secondary">

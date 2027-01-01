@@ -27,6 +27,9 @@ export function formatSignedMoney(amount: string | number, kind: AmountKind, cur
   return `${sign}${abs}${NBSP}${currency === "EUR" ? "€" : currency}`;
 }
 
+/** BL-143 — montant reçu du serveur, au format français (« 1 234,50 € »), partout dans la facturation et les tarifs. */
+export const formatMoney = (amount: string | number, currency: string | null | undefined = "EUR") => formatSignedMoney(amount, "amount", currency || "EUR");
+
 export function amountColor(amount: string | number, kind: AmountKind): string | undefined {
   const cents = Math.round(Number(amount) * 100);
   if (kind === "amount") return undefined;

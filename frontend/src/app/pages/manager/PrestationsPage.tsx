@@ -1,3 +1,4 @@
+import { formatMoney } from "../../features/financial-statistics/components/FinancialAmount";
 import * as React from "react";
 import {
   Alert,
@@ -541,7 +542,7 @@ function ChoiceOptionCard({
             ))}
           </TextField>
           <Typography variant="caption" color={activeVersion ? "text.secondary" : "warning.main"} fontWeight={activeVersion ? 400 : 600}>
-            {activeVersion ? `${Number(activeVersion.amount).toFixed(2)} ${activeVersion.currency} HTVA` : PRICING_NOT_CONFIGURED_LABEL}
+            {activeVersion ? `${formatMoney(activeVersion.amount, activeVersion.currency)} HTVA` : PRICING_NOT_CONFIGURED_LABEL}
           </Typography>
         </Stack>
         <Stack direction="row" spacing={0.5} alignItems="center">
@@ -1069,7 +1070,7 @@ function forfaitSummary(offering: FirmServiceOffering, forfait: PricingRule | nu
   if (!offering.feeApplicable) return "Pas de forfait";
   if (offering.choiceGroupConfig?.active) return "Selon un choix obligatoire";
   if (hasPricingConflict(offering.pricingConflictRuleIds)) return PRICING_CONFLICT_LABEL;
-  if (forfait) return `${Number(forfait.unitPrice).toFixed(2)} € HTVA`;
+  if (forfait) return `${formatMoney(forfait.unitPrice)} HTVA`;
   return PRICING_NOT_CONFIGURED_LABEL;
 }
 
@@ -1823,7 +1824,7 @@ export default function PrestationsPage() {
                                     distincte d'un tarif manquant qui bloque le calcul. */}
                                 {conflictIds
                                   ? PRICING_CONFLICT_LABEL
-                                  : activeVersion ? `${Number(activeVersion.amount).toFixed(2)} ${activeVersion.currency} HTVA`
+                                  : activeVersion ? `${formatMoney(activeVersion.amount, activeVersion.currency)} HTVA`
                                     : m.billingStatus === "NOT_BILLABLE" ? MATERIAL_NOT_BILLABLE_LABEL : PRICING_NOT_CONFIGURED_LABEL}
                               </span>
                               <Tooltip title="Modifier le matériel">

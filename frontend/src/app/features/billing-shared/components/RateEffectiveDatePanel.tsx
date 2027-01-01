@@ -1,3 +1,4 @@
+import { formatMoney } from "../../../features/financial-statistics/components/FinancialAmount";
 import * as React from "react";
 import { Alert, Button, Link, Stack, TextField, Typography } from "@mui/material";
 import type { RateVersion } from "./RateVersionManager";
@@ -102,7 +103,7 @@ export default function RateEffectiveDatePanel({ version, onCheck, onConfirm, on
   return (
     <Stack spacing={1} sx={{ p: 1.5, bgcolor: "grey.50", borderRadius: 1 }} data-testid="rate-effective-date-panel">
       <Typography variant="body2">
-        Date de prise d'effet de {Number(version.amount).toFixed(2)} {version.currency}. Une date passée est permise : les
+        Date de prise d'effet de {formatMoney(version.amount, version.currency)}. Une date passée est permise : les
         missions réalisées depuis cette date relèvent de ce tarif.
       </Typography>
       <TextField
@@ -115,7 +116,7 @@ export default function RateEffectiveDatePanel({ version, onCheck, onConfirm, on
         <Stack spacing={1} data-testid="rate-effective-date-impact">
           <Typography variant="caption" color="text.secondary">
             Période dont le tarif change : du {dmy(impact.period.from)} au {dmy(dayBefore(impact.period.to))} inclus.
-            {impact.previousRate && ` Le tarif précédent (${Number(impact.previousRate.amount).toFixed(2)} ${impact.previousRate.currency}) s'arrêtera le ${dmy(dayBefore(validFrom))}.`}
+            {impact.previousRate && ` Le tarif précédent (${formatMoney(impact.previousRate.amount, impact.previousRate.currency)}) s'arrêtera le ${dmy(dayBefore(validFrom))}.`}
           </Typography>
           {impact.lockedCalculations.length > 0 && (
             <Alert severity="error" sx={{ py: 0.5 }}>
