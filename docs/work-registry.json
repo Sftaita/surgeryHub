@@ -1711,7 +1711,7 @@
     {
       "id": "D-194",
       "title": "Postes libres récurrents sans chirurgien et préaffectation conditionnelle (Batches 02 à 05) — BL-074",
-      "description": "Conception complète (PR #104 : architecture B validée le 2026-12-07). Batches 00 (D-195 → D-197) et 01 (D-196) déployés en v2026.12.20-prod. Arbitrages du 2026-12-24 : D-4 publication immédiate, D-2 réservation ferme avec annulation validée par un manager, D-7 / D-9 / D-15 validés (spec §18.1). Batch 02 (postes libres) en PR #134 ; Batch 03 (réservation ferme, D-2, D-4) en PR #135 ; release de repli D-187 sur rollback/d194-compat (jamais fusionnée, a30d375a). Recette navigateur exhaustive du 2026-12-27/28 (anomalies A-01 à A-05 corrigées et retestées, retour arrière testé sur données riches), puis recette complémentaire du 2026-12-28 (encodage, facturation, affiliations, planning, D-177) ; correctif O-3 dans #135 ; A-06 (BL-138) corrigé dans la PR dédiée #136, livrée avec les Batches 02 et 03, repli actualisé (a30d375a). Plan de mise en production et du cron : docs/deploy-plan-d194.md. Rien n'est fusionné ni déployé. ADR D-194 dans docs/decisions.md. Batches 02 et 03 et BL-138 déployés le 2026-12-28 (v2026.12.28-prod, 962d4f54) ; cron app:free-posts:materialize activé le même jour ; Batches 02b, 04 et 05 restants.",
+      "description": "Conception complète (PR #104 : architecture B validée le 2026-12-07). Batches 00 (D-195 → D-197) et 01 (D-196) déployés en v2026.12.20-prod. Arbitrages du 2026-12-24 : D-4 publication immédiate, D-2 réservation ferme avec annulation validée par un manager, D-7 / D-9 / D-15 validés (spec §18.1). Batch 02 (postes libres) en PR #134 ; Batch 03 (réservation ferme, D-2, D-4) en PR #135 ; release de repli D-187 sur rollback/d194-compat (jamais fusionnée, a30d375a). Recette navigateur exhaustive du 2026-12-27/28 (anomalies A-01 à A-05 corrigées et retestées, retour arrière testé sur données riches), puis recette complémentaire du 2026-12-28 (encodage, facturation, affiliations, planning, D-177) ; correctif O-3 dans #135 ; A-06 (BL-138) corrigé dans la PR dédiée #136, livrée avec les Batches 02 et 03, repli actualisé (a30d375a). Plan de mise en production et du cron : docs/deploy-plan-d194.md. ADR D-194 dans docs/decisions.md. Batches 02 et 03 et BL-138 déployés le 2026-12-28 (v2026.12.28-prod, 962d4f54) ; cron app:free-posts:materialize activé le même jour ; Batches 02b, 04 et 05 restants.",
       "kind": "feature",
       "priority": "P1",
       "userImpact": "Impossible de créer un poste libre sans chirurgien dans Planning → Configuration → Postes : les plages récurrentes sans titulaire (Cavell, préparation des plannings de janvier 2027) ne peuvent être ni proposées aux chirurgiens ni préparées pour les instrumentistes.",
@@ -1793,7 +1793,7 @@
         }
       ],
       "nextAction": "Validation fonctionnelle par l’utilisateur (compte manager réel) ; affiliation des chirurgiens de Cavell par les managers ; puis, sur accord, les Batches 02b, 04 et 05. Cron vérifié : premier passage réel 2026-12-28 23:20 UTC, OK exit=0.",
-      "lastReviewed": "2026-12-29"
+      "lastReviewed": "2027-01-01"
     },
     {
       "id": "BL-138-AFFILIATION-CHIRURGIEN",
@@ -1849,10 +1849,13 @@
         ],
         "prs": [
           138,
-          139
+          139,
+          141
         ],
         "commits": [
-          "59ea1ff6"
+          "59ea1ff6",
+          "426e33d1",
+          "64c805df"
         ]
       },
       "pendingOps": [
@@ -1860,11 +1863,11 @@
           "type": "validation",
           "status": "en-attente",
           "validation": "utilisateur",
-          "description": "Recette navigateur exhaustive, puis décision sur la PR #139 (correctifs) et validation explicite avant clôture."
+          "description": "Validation finale des contrôles de production de v2027.01.01-prod (PR #139) et accord explicite avant clôture."
         }
       ],
-      "nextAction": "Déployé le 2026-12-31 (v2026.12.31-prod). Non clos : décision de l’utilisateur sur la PR #139, puis validation explicite de la recette.",
-      "lastReviewed": "2026-12-31"
+      "nextAction": "Correctifs déployés le 2027-01-01 (v2027.01.01-prod, 426e33d1). Non clos : validation finale de l’utilisateur.",
+      "lastReviewed": "2027-01-01"
     }
   ]
 }

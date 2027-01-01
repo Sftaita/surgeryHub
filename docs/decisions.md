@@ -18261,9 +18261,8 @@ mission publiée, exception, absence, désactivation / réactivation, autres mod
 
 ## D-194 — Postes libres récurrents sans chirurgien (Batch 02) ; décisions du 2026-12-24
 
-**Statut** : Batch 02 en PR #134 (branche `feat/d194-postes-libres`) ; Batch 03 en PR #135 (branche
-`feat/d194-batch03-reservation`, section « Batch 03 » ci-dessous) ; release de repli prête (branche
-`rollback/d194-compat`). **Rien n'est fusionné ni déployé**. Conception : `docs/planning-v2-free-posts-spec.md` (PR #104), actualisée §17 (2026-12-23)
+**Statut** : Batches 02 (PR #134) et 03 (PR #135, section « Batch 03 » ci-dessous) **déployés le 2026-12-28**
+(`v2026.12.28-prod`, `962d4f54`), avec BL-138 (PR #136). Batches 02b, 04 et 05 non développés. Conception : `docs/planning-v2-free-posts-spec.md` (PR #104), actualisée §17 (2026-12-23)
 et §18 (2026-12-24). Audit de reprise : `docs/audits/2026-12-23-reprise-d194-postes-libres.md`.
 
 ### Contexte
