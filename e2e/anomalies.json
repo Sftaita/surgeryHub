@@ -1,7 +1,7 @@
 {
  "contexte": {
   "titre": "Recette navigateur de SurgicalHub, version corrigée",
-  "intro": "Scénarios joués à l'écran dans de vrais navigateurs, sur des données fictives et dans un environnement isolé. Chaque scénario a tourné sur la version corrigée (PR #139) et sur la version en production, avec la même suite. Un défaut connu et non corrigé reste compté en échec.",
+  "intro": "Scénarios joués à l'écran dans de vrais navigateurs, sur des données fictives et dans un environnement isolé. Chaque scénario a tourné sur la version corrigée (PR #139) et sur la version en production, avec la même suite. Un défaut connu et non corrigé reste compté en échec, avec sa référence au backlog.",
   "recommandations": [
    "Décider si BL-130 et BL-005 bloquent le déploiement de la PR #139.",
    "Choisir une option contre la perte de saisie hors connexion (BL-142) ; recommandée : prévenir d'abord, conserver sur l'appareil ensuite.",
@@ -26,7 +26,40 @@
    "N": "Vérifications prioritaires",
    "X": "Scénarios combinés"
   },
-  "depot": "https://github.com/Sftaita/surgeryHub/blob/test/recette-e2e-d198/e2e/"
+  "depot": "https://github.com/Sftaita/surgeryHub/blob/test/recette-e2e-d198/e2e/",
+  "preuves": "https://github.com/Sftaita/surgeryHub/tree/recette-preuves/d198/apres/",
+  "versions": [
+   [
+    "Version corrigée, PR #139, commit c1b9815f",
+    "https://github.com/Sftaita/surgeryHub/pull/139",
+    "PR #139"
+   ],
+   [
+    "Campagne sur la version corrigée, commit 592edc3f (suite + correctifs)",
+    "https://github.com/Sftaita/surgeryHub/actions/runs/53120712579",
+    "résultats GitHub"
+   ],
+   [
+    "Version en production, v2026.12.31-prod, commit 59ea1ff6",
+    "https://github.com/Sftaita/surgeryHub/commit/59ea1ff6965a3790d4f9fc6fa1a5bdb6c7457333",
+    "59ea1ff6"
+   ],
+   [
+    "Campagne de comparaison sur la version en production, commit 58fd351c",
+    "https://github.com/Sftaita/surgeryHub/actions/runs/53118656824",
+    "résultats GitHub"
+   ],
+   [
+    "Suite de tests",
+    "https://github.com/Sftaita/surgeryHub/pull/141",
+    "PR #141"
+   ],
+   [
+    "Captures avant et après correctifs",
+    "https://github.com/Sftaita/surgeryHub/tree/recette-preuves/d198",
+    "branche recette-preuves/d198"
+   ]
+  ]
  },
  "reserves": [
   "G-05, poste libre avec instrumentiste préaffectée : fonction jamais livrée. Elle dépend des lots 04 et 05 de D-194 et de quatre décisions.",
@@ -48,7 +81,7 @@
    "observe": "Le second déploiement est accepté et tous les e-mails du planning repartent. Une version archivée entre-temps redeviendrait active.",
    "cause": "PlanningDeploymentService::deploy() ne vérifiait pas que la version était encore un brouillon.",
    "correctif": "Version verrouillée et contrôlée pendant la transaction ; refus 409 en français, aucun second envoi.",
-   "capture": "results/preuves/chromium/H-06/second-manager.png"
+   "capture": "results-avant/preuves/chromium/H-06/second-manager.png"
   },
   {
    "id": "AN-02",
@@ -61,7 +94,7 @@
    "observe": "Avec deux clics quasi instantanés, deux enregistrements partent. Le poste est bien créé, puis l'écran le marque « à retirer » : enregistrer de nouveau le supprimerait. À vitesse humaine (120 ms entre les clics), le défaut n'apparaît pas (D-16).",
    "cause": "Le bouton n'était désactivé qu'au rendu suivant ; la seconde réponse était interprétée comme une annulation de l'ajout.",
    "correctif": "Une seule opération à la fois, verrouillée dès le premier clic.",
-   "capture": "results/preuves/chromium/D-10/echec-0-Manon.png"
+   "capture": "results-avant/preuves/chromium/D-10/echec-0-Manon.png"
   },
   {
    "id": "AN-03",
@@ -76,7 +109,7 @@
    "observe": "Tout est perdu, sans question.",
    "cause": "Aucune protection de sortie n'existait sur l'écran Construire.",
    "correctif": "Confirmation avant de quitter, pour l'onglet, la navigation, le rechargement et « Quitter la modification ».",
-   "capture": "results/preuves/chromium/D-05/echec-0-Manon.png"
+   "capture": "results-avant/preuves/chromium/D-05/echec-0-Manon.png"
   },
   {
    "id": "AN-04",
@@ -102,7 +135,7 @@
    "observe": "Date, horaires et instrumentiste sont présents, mais pas le lieu.",
    "cause": "Le modèle planning_surgeon.html.twig n'avait pas de colonne Site.",
    "correctif": "Colonne Site ajoutée.",
-   "capture": "results/preuves/chromium/J-02/echec-0-Manon.png"
+   "capture": "results-avant/preuves/chromium/J-02/echec-0-Manon.png"
   },
   {
    "id": "AN-06",
@@ -168,7 +201,7 @@
    "observe": "L'onglet ouvert reçoit une erreur 401. Les PDF joints aux e-mails sont corrects.",
    "cause": "Le bouton était un simple lien : la session n'était pas transmise.",
    "correctif": "Téléchargement avec la session, par un bouton commun aux cinq écrans.",
-   "capture": "results/preuves/chromium/J-20/echec-0-Manon.png"
+   "capture": "results-avant/preuves/chromium/J-20/echec-0-Manon.png"
   },
   {
    "id": "AN-11",
@@ -181,7 +214,7 @@
    "observe": "Le poste disparaît, et le chirurgien aussi si c'était son seul poste.",
    "cause": "L'écran ne chargeait que les postes actifs.",
    "correctif": "Bouton « Afficher les postes désactivés ».",
-   "capture": "results/preuves/chromium/L-06/echec-0-Manon.png"
+   "capture": "results-avant/preuves/chromium/L-06/echec-0-Manon.png"
   },
   {
    "id": "AN-12",
@@ -194,7 +227,7 @@
    "observe": "550 € affichés au lieu de 350 €.",
    "cause": "L'écran additionnait recettes et rémunérations.",
    "correctif": "Recettes des firmes seules, comme dans les statistiques.",
-   "capture": "results/preuves/chromium/L-115/echec-0-Manon.png"
+   "capture": "results-avant/preuves/chromium/L-115/echec-0-Manon.png"
   },
   {
    "id": "AN-13",
@@ -207,7 +240,7 @@
    "observe": "« Numéro invalide » : rien n'est créé tant que l'indicatif +32 prérempli n'est pas effacé.",
    "cause": "L'indicatif seul était traité comme un numéro.",
    "correctif": "L'indicatif seul vaut « sans téléphone ».",
-   "capture": "results/preuves/chromium/L-126/echec-0-Ada.png"
+   "capture": "results-avant/preuves/chromium/L-126/echec-0-Ada.png"
   },
   {
    "id": "AN-14",
@@ -220,7 +253,7 @@
    "observe": "Aucun message.",
    "cause": "L'état d'erreur n'était pas traité sur ces écrans.",
    "correctif": "Message « Impossible de charger les données » avec « Réessayer ».",
-   "capture": "results/preuves/chromium/M-11/echec-0-Manon.png"
+   "capture": "results-avant/preuves/chromium/M-11/echec-0-Manon.png"
   },
   {
    "id": "AN-15",
