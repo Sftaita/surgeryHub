@@ -321,7 +321,7 @@
    "etapes": "Ouvrir une note de crédit, puis le tableau de bord.",
    "observe": "« SENT », « GENERATED », « 350.00 EUR ».",
    "cause": "Valeurs affichées telles quelles.",
-   "correctif": "Statuts en français, montants au format belge."
+   "correctif": "Statuts en français ; montants au format belge dans le tableau de bord, les listes et les statistiques. Reste le détail des factures, décomptes et tarifs (« 50.00 € ») : BL-143."
   },
   {
    "id": "AN-24",

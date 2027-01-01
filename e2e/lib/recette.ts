@@ -31,7 +31,7 @@ export const expect: typeof baseExpect = new Proxy(baseExpect, { apply(t, self, 
 /** Firefox et WebKit abandonnent une navigation lancée pendant la redirection qui suit la connexion : on la relance. */
 function patient(page: Page) {
   const goto = page.goto.bind(page);
-  page.goto = async (url, options) => { for (let n = 0; ; n++) try { return await goto(url, options); } catch (e) { if (n > 4 || !/interrupted|NS_BINDING_ABORTED|ERR_ABORTED/.test(String(e))) throw e; await page.waitForTimeout(300); } };
+  page.goto = async (url, options) => { for (let n = 0; ; n++) try { return await goto(url, options); } catch (e) { if (n > 4 || !/interrupted|NS_BINDING_ABORTED|ERR_ABORTED|unknown error/.test(String(e))) throw e; await page.waitForTimeout(300); } };
 }
 
 export class App {
