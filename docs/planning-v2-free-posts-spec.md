@@ -1694,7 +1694,7 @@ Ce paragraphe prime sur les §15 et §17 pour les points qu'il cite. L'ADR corre
   (§15.2) reste hors périmètre. Seuls existent le retrait ponctuel et le changement d'horaires d'une
   date non réservée.
 
-### 18.2 Batch 02 — état (implémenté localement, non fusionné, non déployé)
+### 18.2 Batch 02 — état (déployé le 2026-12-28, `v2026.12.28-prod`)
 
 | Élément | Réalisation |
 |---|---|
@@ -1713,7 +1713,7 @@ Ce paragraphe prime sur les §15 et §17 pour les points qu'il cite. L'ADR corre
 
 ---
 
-### 18.3 Batch 03 — état (2026-12-28, non fusionné, non déployé)
+### 18.3 Batch 03 — état (déployé le 2026-12-28, `v2026.12.28-prod`)
 
 La réservation ferme est implémentée : visibilité des chirurgiens affiliés, une réservation et une mission
 par date, publication immédiate (D-4), demande d'annulation validée par un manager (D-2). La release de
