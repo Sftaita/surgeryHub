@@ -1,0 +1,15 @@
+capture absente AN-01 results-avant/preuves/chromium/H-06/second-manager.png
+capture absente AN-02 results-avant/preuves/chromium/D-10/echec-0-Manon.png
+capture absente AN-03 results-avant/preuves/chromium/D-05/echec-0-Manon.png
+capture absente AN-05 results-avant/preuves/chromium/J-02/echec-0-Manon.png
+capture absente AN-10 results-avant/preuves/chromium/J-20/echec-0-Manon.png
+capture absente AN-11 results-avant/preuves/chromium/L-06/echec-0-Manon.png
+capture absente AN-12 results-avant/preuves/chromium/L-115/echec-0-Manon.png
+capture absente AN-13 results-avant/preuves/chromium/L-126/echec-0-Ada.png
+capture absente AN-14 results-avant/preuves/chromium/M-11/echec-0-Manon.png
+échecs (régressions à analyser) : K-28/mobile L-70/chromium
+ANOMALIES SANS ÉCHEC : AN-01 AN-02 AN-03 AN-04 AN-05 AN-06 AN-07 AN-08 AN-09 AN-10 AN-11 AN-12 AN-13 AN-14 AN-15 AN-17 AN-18 AN-19 AN-20 AN-21 AN-22 AN-23 AN-24 AN-25 AN-26 AN-27 AN-28 AN-29 AN-31 AN-32 AN-33
+402 exécutions, 292 scénarios : 398 PASS, 2 FAIL, 0 CONNU, 2 NOT RUN
+  non joué BL-074 (D-194, lots 04 et 05) : G-05 (chromium) Poste libre avec instrumentiste préaffectée
+  non joué BL-083 (push réel : téléphone nécessaire) : L-125 (chromium) Réception réelle d'une notification push
+scénarios attendus sans résultat : C-04/chromium C-05/chromium C-06/chromium C-07/chromium C-08/chromium C-09/chromium C-10/chromium D-01/chromium D-02/chromium D-03/chromium D-04/chromium D-05/chromium D-06/chromium D-07/chromium D-08/chromium D-09/chromium D-10/chromium D-11/chromium D-12/chromium D-13/chromium D-14/chromium D-15/chromium D-16/chromium E-01/chromium E-02/chromium E-03/chromium E-04/chromium E-05/chromium E-06/chromium E-07/chromium E-08/chromium E-09/chromium E-10/chromium E-11/chromium E-12/chromium M-12/chromium M-14/chromium M-15/chromium M-16/chromium M-17/chromium N-01/chromium N-02/chromium N-03/chromium N-04/chromium N-05/chromium H-01/webkit K-01/webkit K-20/webkit K-23/webkit L-15/mobile L-21/mobile L-22/mobile L-36/mobile G-17/tablet H-01/tablet K-13/tablet K-20/tablet K-28/tablet K-31/tablet L-15/tablet L-21/tablet L-22/tablet L-36/tablet L-25/tablet L-63/tablet L-68/tablet L-72/tablet L-82/tablet L-84/tablet L-87/tablet L-90/tablet L-96/tablet L-97/tablet L-100/tablet L-116/tablet L-117/tablet L-122/tablet L-124/tablet M-10/tablet M-13/tablet N-09/tablet N-14/tablet N-15/tablet N-20/tablet N-22/tablet N-21/tablet X-02/tablet
