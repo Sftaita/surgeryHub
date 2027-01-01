@@ -1,7 +1,7 @@
 import { expect, scenario, seed, step, type App } from "../lib/recette";
 import { line, missions } from "../lib/construction";
-import { dialog, mailsTo, notifs, ok, room, rooms, slotAt, slots, toast } from "../lib/fgl";
-import { day } from "../lib/regression";
+import { dialog, mailsTo, notifs, ok, room, rooms, selfAbsence, slotAt, slots, toast } from "../lib/fgl";
+import { day, mission as openMission } from "../lib/regression";
 import type { Page } from "@playwright/test";
 
 const M = "Manager", I = "Instrumentiste", S = "Chirurgien", T = "Mercredi salle 4";
@@ -107,9 +107,10 @@ scenario({ id: "O-12", role: "Système", expected: "Sans réponse après le dél
 });
 
 // ── Règles voisines ──────────────────────────────────────────────────────────
-scenario({ id: "O-13", role: I, expected: "Ines, préaffectée le 3 mars matin, ne peut pas prendre une mission au même moment. En congé ce jour-là, sa préaffectation prend fin et Manon est prévenue." }, "Engagement réel et absence", async (app) => {
-  app.allowed.push(/409 POST .*claim/); await offered(app, { dates: [W1], accept: true }); const other = await post(app, { title: "Salle 5" }); await reserve(app, "Anne", W1).catch(() => {}); void other;
-  await ok(app, "Ines", "POST", "/api/absences/mine", { dateStart: W1, dateEnd: W1 }).catch(() => ok(app, "Manon", "POST", "/api/absences", { userId: seed.users.Ines, dateStart: W1, dateEnd: W1 })); await app.worker(); expect((await pre(app))[0]).toMatch(/Ines ENDED ABSENCE/);
+scenario({ id: "O-13", role: I, expected: "Ines, préaffectée dans 30 jours le matin, ne peut pas prendre une mission au même moment : l'offre dit pourquoi et l'appel direct est refusé ; Iris le peut. Puis Ines pose un congé ce jour-là : sa préaffectation prend fin, Manon est prévenue, la date reste proposée." }, "Engagement réel et absence", async (app) => {
+  app.allowed.push(/409 POST .*claim/); const d = day(30), p = await soon(app, 30); await offered(app, { post: p, dates: [d], accept: true }); const id = await openMission(app, { day: 30, mode: "POOL" }); const i = await app.as("Ines", "/app/i/offers"); await expect(i.getByTestId("offer-claim-block")).toContainText(/Vous ne pouvez pas prendre cette mission/); expect((await app.api("Ines", "POST", `/api/missions/${id}/claim`)).status).toBe(409);
+  const r = await app.as("Iris", "/app/i/offers"); await r.getByRole("button", { name: "Prendre la mission" }).click(); await expect(r.getByText("Ajoutée à votre planning")).toBeVisible(); expect(await app.one("SELECT u.firstname FROM mission m JOIN user u ON u.id=m.instrumentist_id WHERE m.id=?", [id])).toBe("Iris");
+  await i.goto("/app/i/absences"); await (await selfAbsence(i, d)).getByRole("button", { name: "Créer l'absence" }).click(); await expect.poll(async () => (await pre(app))[0]).toBe(`${d} Ines ENDED ABSENCE`); await app.worker(); expect(await state(app)).toEqual([`${d} AVAILABLE`]); expect(await notifs(app, "PREASSIGNMENT_MANAGER")).toContain("Manon");
 });
 scenario({ id: "O-14", role: "Tous", expected: "Un chirurgien et une autre instrumentiste ne peuvent ni lire, ni répondre, ni libérer à la place d'Ines. Iris ne voit rien de la proposition." }, "Permissions sur les préaffectations", async (app) => {
   app.allowed.push(/40[34]/); const { post: p, ids } = await offered(app, { dates: [W1] }); const s = await slotAt(app, W1); const no = async (who: string, method: string, url: string, body?: unknown) => expect([403, 404], `${who} ${method} ${url}`).toContain((await app.api(who, method, url, body)).status);
@@ -120,6 +121,6 @@ scenario({ id: "O-14", role: "Tous", expected: "Un chirurgien et une autre instr
 // ── Annonce des nouveaux postes libres ───────────────────────────────────────
 scenario({ id: "O-15", role: `${M}, ${S}`, expected: "Un nouveau poste à Alpha est annoncé une seule fois à Anne et Bruno, pas aux chirurgiens des autres sites. Le réglage du site coupé, le poste suivant n'est pas annoncé." }, "Annoncer un nouveau poste libre", async (app) => {
   await post(app); await app.worker(); expect(await notifs(app, "FREE_POST_PUBLISHED")).toEqual(["Anne", "Bruno"]); const count = () => app.one("SELECT COUNT(*) FROM notification_event WHERE event_type='FREE_POST_PUBLISHED'"); const n = Number(await count());
-  const b = await app.as("Bruno", "/app/s/notifications"); await expect(b.getByText(new RegExp(T)).first()).toBeVisible(); const m = await app.as("Manon", "/app/m/planning/v2?tab=settings"); const toggle = m.getByRole("switch", { name: /postes libres du site Alpha/ }).or(m.getByRole("button", { name: /postes libres du site Alpha/ })); await toggle.click(); await toast(m, "Réglage enregistré");
+  const b = await app.as("Bruno", "/app/s/notifications"); await expect(b.getByText(new RegExp(T)).first()).toBeVisible(); const m = await app.as("Manon", "/app/m/planning/v2?tab=settings"); await m.getByText("Communication des absences", { exact: true }).first().click(); const toggle = m.getByRole("switch", { name: "Annoncer les nouveaux postes libres du site Alpha" }); await toggle.click(); await toast(m, "Réglage enregistré");
   await post(app, { title: "Autre salle" }); await app.worker(); expect(Number(await count())).toBe(n); expect(await app.sql("SELECT c.announce_free_posts a, c.notify_colleagues_enabled n FROM absence_communication_site_config c JOIN hospital h ON h.id=c.site_id WHERE h.name='Alpha'")).toEqual([expect.objectContaining({ a: 0 })]);
 });
