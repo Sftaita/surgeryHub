@@ -1,6 +1,6 @@
 import * as Sentry from "@sentry/react";
 import ReactDOM from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
+import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import App from "./app/App";
 import { AppProviders } from "./app/providers/AppProviders";
 import { installStaleBundleRecovery } from "./app/features/app-version/staleBundleRecovery";
@@ -17,10 +17,7 @@ Sentry.init({
 // D-163 — chunk d'un ancien bundle introuvable après un déploiement : un rechargement.
 installStaleBundleRecovery();
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <BrowserRouter>
-    <AppProviders>
-      <App />
-    </AppProviders>
-  </BrowserRouter>
-);
+// A data router, required by `useBlocker` (unsaved changes); the routes stay declared in AppRouter.
+const router = createBrowserRouter([{ path: "*", element: <AppProviders><App /></AppProviders> }]);
+
+ReactDOM.createRoot(document.getElementById("root")!).render(<RouterProvider router={router} />);

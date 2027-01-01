@@ -289,7 +289,7 @@ export default function SurgeonMissionRequestFormPage() {
       <Box
         component="button"
         type="button"
-        onClick={() => mutation.mutate()}
+        onClick={(event: React.MouseEvent) => { if (event.detail <= 1) mutation.mutate(); /* never the second click of a double click */ }}
         disabled={!canSubmit}
         sx={{
           mt: "12px", width: "100%", height: 52, border: "none", borderRadius: "12px",

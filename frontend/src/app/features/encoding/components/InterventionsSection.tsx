@@ -123,6 +123,7 @@ const SHADOW_MD = "0 2px 6px rgba(22,32,43,.06), 0 8px 20px rgba(22,32,43,.08)";
 
 function extractErrorMessage(err: any): string {
   return (
+    err?.response?.data?.error?.message ??
     err?.response?.data?.message ??
     err?.response?.data?.detail ??
     err?.message ??

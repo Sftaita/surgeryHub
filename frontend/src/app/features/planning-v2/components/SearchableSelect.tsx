@@ -66,12 +66,14 @@ export function matchesSearch(option: Pick<SearchableOption, "label" | "sub">, q
  */
 export function SearchableSelect({ label, placeholder, options, value, onChange, icon, disabled, required, footer }: Props) {
   const selected = options.find((o) => o.id === value) ?? null;
+  const id = React.useId();
   const grouped = options.some((o) => o.group !== undefined);
 
   return (
     <Box>
       <Typography
         component="label"
+        htmlFor={id}
         sx={{ display: "block", fontSize: 12, fontWeight: 700, color: planningV2Colors.textBody, mb: 1 }}
       >
         {label}
@@ -82,6 +84,7 @@ export function SearchableSelect({ label, placeholder, options, value, onChange,
         )}
       </Typography>
       <Autocomplete
+        id={id}
         disabled={disabled}
         options={options}
         value={selected}

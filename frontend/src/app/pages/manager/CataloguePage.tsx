@@ -74,7 +74,7 @@ export default function CataloguePage() {
     },
     onError: (err: any) => {
       setFormError(
-        err?.response?.data?.message ?? "Erreur lors de la création.",
+        err?.response?.data?.error?.message ?? err?.response?.data?.message ?? "Erreur lors de la création.",
       );
     },
   });
@@ -96,7 +96,7 @@ export default function CataloguePage() {
     },
     onError: (err: any) => {
       setFormError(
-        err?.response?.data?.message ?? "Erreur lors de la mise à jour.",
+        err?.response?.data?.error?.message ?? err?.response?.data?.message ?? "Erreur lors de la mise à jour.",
       );
     },
   });

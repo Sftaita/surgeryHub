@@ -3,6 +3,7 @@
 namespace App\Controller;
 
 use App\Entity\User;
+use App\Security\Exception\AccountSuspendedException;
 use App\Repository\UserRepository;
 use App\Security\Google\GoogleIdTokenVerifier;
 use App\Security\Google\GoogleTokenRejectedException;
@@ -52,12 +53,17 @@ final class AuthGoogleController
             return new JsonResponse(['error' => 'Invalid Google token'], 401);
         }
 
-        // Same answer for an unknown and a suspended account: no account enumeration.
         $user = $users->findOneByEmailInsensitive($email);
-        if (!$user instanceof User || !$user->isActive()) {
-            $logger->info('Google login refused', ['reason' => $user === null ? 'unknown_account' : 'inactive_account']);
+        if (!$user instanceof User) {
+            $logger->info('Google login refused', ['reason' => 'unknown_account']);
 
             return new JsonResponse(['error' => 'Invalid Google token'], 401);
+        }
+        // Google has just proven who this is: the suspension can be told, as after a correct password.
+        if (!$user->isActive()) {
+            $logger->info('Google login refused', ['reason' => 'inactive_account']);
+
+            return new JsonResponse(['code' => AccountSuspendedException::CODE, 'message' => AccountSuspendedException::MESSAGE], 401);
         }
 
         // D-157 — session d'appareil (refresh token glissant, rotation au refresh)

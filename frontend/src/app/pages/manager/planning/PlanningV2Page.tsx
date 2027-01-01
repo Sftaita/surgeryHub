@@ -13,6 +13,7 @@ import { PlanningSettingsTab } from "../../../features/planning-v2/tabs/Planning
 import { useQuery } from "@tanstack/react-query";
 import { getAlerts } from "../../../features/planning-v2/api/planningV2.api";
 import { HelpButton } from "../../../features/help/HelpButton";
+import { useUnsavedChangesGuard } from "../../../ui/useUnsavedChangesGuard";
 
 /**
  * Planning V2 — the official manager planning UI as of the Batch 13 cutover. The
@@ -31,6 +32,9 @@ export default function PlanningV2Page() {
     initialTab === "rooms" || initialTab === "generate" || initialTab === "alerts" || initialTab === "settings" ? initialTab : "posts",
   );
 
+  const [unsavedCount, setUnsavedCount] = React.useState(0);
+  const guard = useUnsavedChangesGuard(unsavedCount);
+
   // Light badge count — open alerts only, just to draw attention to the tab. Failure
   // to load is silent here (the Alertes tab itself shows the real error state).
   const openAlertsQuery = useQuery({
@@ -41,6 +45,7 @@ export default function PlanningV2Page() {
 
   return (
     <Stack spacing={2.5}>
+      {guard.dialog}
       <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1.5}>
         <Stack direction="row" alignItems="center" spacing={1.25} flexWrap="wrap" useFlexGap>
           <Typography variant="h6" fontWeight={700}>Planning</Typography>
@@ -65,10 +70,10 @@ export default function PlanningV2Page() {
       </Stack>
 
       <Box sx={{ bgcolor: "background.paper", borderRadius: 2, border: "1px solid", borderColor: "divider" }}>
-        <PlanningV2Tabs value={tab} onChange={setTab} alertBadgeCount={openAlertsQuery.data?.total} />
+        <PlanningV2Tabs value={tab} onChange={(next) => next !== tab && guard.confirmLeave(() => setTab(next))} alertBadgeCount={openAlertsQuery.data?.total} />
         <Box sx={{ p: { xs: 2, md: 3 } }}>
           {tab === "posts" && <SurgeonPostsTab />}
-          {tab === "generate" && <GeneratePlanningTab />}
+          {tab === "generate" && <GeneratePlanningTab onUnsavedChange={setUnsavedCount} />}
           {tab === "alerts" && <PlanningAlertsTab />}
           {tab === "rooms" && <AvailableRoomsTab />}
           {tab === "settings" && <PlanningSettingsTab />}

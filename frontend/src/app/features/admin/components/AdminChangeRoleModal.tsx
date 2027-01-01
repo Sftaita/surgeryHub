@@ -65,8 +65,8 @@ export function AdminChangeRoleModal({ open, user, onClose, onSuccess }: Props) 
       <DialogContent dividers>
         {mutation.isError && (
           <Alert severity="error" sx={{ mb: 2 }}>
-            {(mutation.error as Error & { response?: { data?: { detail?: string } } })
-              ?.response?.data?.detail ?? "Erreur lors du changement de rôle."}
+            {(mutation.error as Error & { response?: { data?: { error?: { message?: string } } } })
+              ?.response?.data?.error?.message ?? "Erreur lors du changement de rôle."}
           </Alert>
         )}
         <Typography variant="body2" sx={{ mb: 2 }}>

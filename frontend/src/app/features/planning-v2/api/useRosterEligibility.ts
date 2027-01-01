@@ -25,7 +25,8 @@ function slotKey(slot: RosterSlot): string {
 }
 
 function isCompleteSlot(slot: RosterSlot): boolean {
-  return slot.date !== "" && slot.startTime !== "" && slot.endTime !== "";
+  // while hours are being typed they can be reversed for a moment: the server would answer 400
+  return slot.date !== "" && slot.startTime !== "" && slot.endTime !== "" && slot.startTime < slot.endTime;
 }
 
 /**

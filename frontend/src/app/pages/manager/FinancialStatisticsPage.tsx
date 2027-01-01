@@ -1,3 +1,4 @@
+import { LoadErrorAlert } from "../../ui/LoadErrorAlert";
 import * as React from "react";
 import { Alert, Box, Chip, CircularProgress, MenuItem, Paper, Select, Stack, Tab, Table, TableBody, TableCell, TableFooter, TableHead, TableRow, Tabs, Typography } from "@mui/material";
 import { useQuery } from "@tanstack/react-query";
@@ -105,6 +106,7 @@ function OverviewTab({ filter }: { filter: ApiFilter }) {
   const query = useQuery({ queryKey: ["fin-stats", "overview", filter], queryFn: () => getOverview(filter) });
 
   if (query.isLoading) return <CircularProgress size={24} />;
+  if (query.isError) return <LoadErrorAlert queries={[query]} />;
   if (!query.data) return null;
   const { activity, currencies } = query.data;
 
@@ -239,7 +241,7 @@ function TimeseriesTab({ filter }: { filter: ApiFilter }) {
         <ExportPdfButton onExport={() => exportStatisticsPdf("timeseries", filter, { granularity })} />
       </Stack>
 
-      {query.isLoading ? <CircularProgress size={24} /> : (
+      {query.isLoading ? <CircularProgress size={24} /> : query.isError ? <LoadErrorAlert queries={[query]} /> : (
         <>
           <FinancialSummary groups={totals.map((t) => ({ currency: t.currency, cards: [
             { label: "Total recettes calculées", amount: t.generatedFirmRevenue, kind: "revenue" },
@@ -298,6 +300,7 @@ function TimeseriesTab({ filter }: { filter: ApiFilter }) {
 function PipelineTab({ filter }: { filter: ApiFilter }) {
   const query = useQuery({ queryKey: ["fin-stats", "pipeline", filter], queryFn: () => getPipeline(filter) });
   if (query.isLoading) return <CircularProgress size={24} />;
+  if (query.isError) return <LoadErrorAlert queries={[query]} />;
   if (!query.data) return null;
   const p = query.data;
 
@@ -366,7 +369,7 @@ function summaryGroups(totals: Totals | undefined, cards: (t: Totals[number]) =>
 }
 
 function RankingTab<T>({ query, columns, p, view, filter, maxWidth, caption, summary }: {
-  query: { data?: Page<T>; isLoading: boolean };
+  query: { data?: Page<T>; isLoading: boolean; isError: boolean; refetch: () => unknown };
   columns: RankingColumn<T>[];
   p: PaginationState;
   view: "by-firm" | "by-instrumentist" | "by-surgeon" | "by-intervention";
@@ -375,6 +378,7 @@ function RankingTab<T>({ query, columns, p, view, filter, maxWidth, caption, sum
   caption?: React.ReactNode;
   summary: (t: Totals[number]) => SummaryCard[];
 }) {
+  if (query.isError) return <LoadErrorAlert queries={[query]} />;
   return (
     <Stack spacing={2} sx={{ width: "100%", maxWidth, mx: "auto" }}>
       {caption && <Typography variant="caption" color="text.secondary">{caption}</Typography>}

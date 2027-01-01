@@ -56,7 +56,7 @@ function startOfNextMonthIso(): string {
 
 function getInstrumentistLabel(mission: Mission): string {
   const i = mission.instrumentist;
-  if (!i) return "À couvrir";
+  if (!i) return mission.status === "CANCELLED" ? "Sans instrumentiste" : "À couvrir";
   const displayName = i.displayName?.trim();
   if (displayName) return displayName;
   const fn = (i.firstname ?? "").trim();

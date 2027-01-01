@@ -179,7 +179,7 @@ export default function EditMissionDialog({ open, onClose, mission }: Props) {
             value={siteName}
             fullWidth
             disabled
-            helperText="Lecture seule (Lot 2a). Le changement de site fera l’objet d’un lot distinct si nécessaire."
+            helperText="Le site ne se modifie pas ici."
           />
 
           <DateTimePicker

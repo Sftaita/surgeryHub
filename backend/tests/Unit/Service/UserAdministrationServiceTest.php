@@ -85,7 +85,7 @@ final class UserAdministrationServiceTest extends TestCase
     public function testCreateUserThrowsConflictWhenEmailAlreadyUsed(): void
     {
         $this->expectException(ConflictHttpException::class);
-        $this->expectExceptionMessage('Email already used');
+        $this->expectExceptionMessage('Cette adresse e-mail est déjà utilisée.');
 
         $admin = $this->buildAdmin();
         $dto   = $this->buildCreateDto('existing@example.com', 'ROLE_SURGEON', [1]);
@@ -340,7 +340,7 @@ final class UserAdministrationServiceTest extends TestCase
     public function testResendInvitationThrowsConflictWhenAccountActivated(): void
     {
         $this->expectException(ConflictHttpException::class);
-        $this->expectExceptionMessage('already activated');
+        $this->expectExceptionMessage('déjà activé');
 
         $admin  = $this->buildAdmin();
         $target = $this->buildUser(['ROLE_INSTRUMENTIST']);
@@ -394,7 +394,7 @@ final class UserAdministrationServiceTest extends TestCase
     public function testResendInvitationThrowsWhenResentTooRecently(): void
     {
         $this->expectException(ConflictHttpException::class);
-        $this->expectExceptionMessage('wait at least');
+        $this->expectExceptionMessage('attendez au moins');
 
         $admin  = $this->buildAdmin();
         $target = $this->buildUser(['ROLE_INSTRUMENTIST']);
@@ -510,7 +510,7 @@ final class UserAdministrationServiceTest extends TestCase
     public function testRemoveSiteMembershipThrowsConflictWhenLastSiteForInstrumentist(): void
     {
         $this->expectException(ConflictHttpException::class);
-        $this->expectExceptionMessage('at least one site is required');
+        $this->expectExceptionMessage('au moins un site');
 
         $admin  = $this->buildAdmin();
         $site   = $this->buildSite(1, 'CHU');

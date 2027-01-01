@@ -172,7 +172,7 @@ export async function markFirmInvoicePaid(id: number): Promise<FirmInvoice> {
 }
 
 export function getFirmInvoicePdfUrl(id: number): string {
-  return `${import.meta.env.VITE_API_BASE_URL}/api/firm-invoices/${id}/pdf`;
+  return `/api/firm-invoices/${id}/pdf`;
 }
 
 // ── D-135 — brouillon de facture (endpoints de transition dédiés) ──────────

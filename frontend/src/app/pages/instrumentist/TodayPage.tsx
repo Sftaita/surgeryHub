@@ -1,3 +1,4 @@
+import { LoadErrorAlert } from "../../ui/LoadErrorAlert";
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -574,25 +575,31 @@ export default function TodayPage() {
   const { from, to } = React.useMemo(() => todayRange(), []);
   const { from: upFrom, to: upTo } = React.useMemo(() => upcomingRange(), []);
 
-  const { data: todayData, isLoading: loadingToday } = useQuery({
+  const todayQuery = useQuery({
     queryKey: ["missions", "today", { from, to }],
     queryFn: () => fetchMissions(1, 10, { assignedToMe: true, status: TODAY_STATUSES, from, to }),
     refetchInterval: 60_000,
   });
 
-  const { data: upcomingData } = useQuery({
+  const { data: todayData, isLoading: loadingToday } = todayQuery;
+
+  const upcomingQuery = useQuery({
     queryKey: ["missions", "upcoming", { upFrom, upTo }],
     queryFn: () => fetchMissions(1, 10, { assignedToMe: true, status: "ASSIGNED,DECLARED", from: upFrom, to: upTo }),
     refetchInterval: 60_000,
   });
 
-  const { data: pendingEncodingData } = useQuery({
+  const { data: upcomingData } = upcomingQuery;
+
+  const pendingQuery = useQuery({
     queryKey: ["missions", "pending-encoding"],
     queryFn: () => fetchMissions(1, 20, { assignedToMe: true, status: ENCODING_PENDING_STATUSES, to: from }),
     refetchInterval: 60_000,
   });
 
-  const { data: offersData, isLoading: loadingOffers } = useQuery({
+  const { data: pendingEncodingData } = pendingQuery;
+
+  const offersQuery = useQuery({
     // Clé propre à l'aperçu (4 offres) : partager ["missions","offers"] avec la liste
     // complète (100) faisait afficher 4 offres sur l'écran Offres (recette D-156). Le
     // préfixe commun garde les invalidations ["missions","offers"] existantes.
@@ -601,6 +608,7 @@ export default function TodayPage() {
     refetchInterval: 60_000,
   });
 
+  const { data: offersData, isLoading: loadingOffers } = offersQuery;
   const todayMissions = todayData?.items ?? [];
   // Aperçu des 3 missions à venir les plus proches dans le temps — le reste se
   // consulte via "Voir tout" (redirige vers Offres, décision produit explicite).
@@ -631,7 +639,8 @@ export default function TodayPage() {
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-      {loadingToday ? null : mainMission ? <TodayMissionHero mission={mainMission} /> : <NoMissionCard />}
+      <LoadErrorAlert queries={[todayQuery, upcomingQuery, pendingQuery, offersQuery]} />
+      {loadingToday || todayQuery.isError ? null : mainMission ? <TodayMissionHero mission={mainMission} /> : <NoMissionCard />}
 
       {upcomingMissions.length > 0 && (
         <Box sx={{ display: "flex", flexDirection: "column", gap: "11px" }}>

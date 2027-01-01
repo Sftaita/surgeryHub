@@ -194,7 +194,8 @@ export function PostFormDialog({
     ? `${surgeonName} · ${siteName} · ${periodLabel} · ${presetLabel.toLowerCase()}`
     : "Complétez le formulaire pour voir le résumé.";
 
-  function handleSubmit() {
+  function handleSubmit(event: React.MouseEvent) {
+    if (event.detail > 1) return; // second click of a double click: `submitting` may not be rendered yet
     if (!canSubmit) return;
     onSubmit({
       surgeonId: surgeonId as number,

@@ -3,6 +3,7 @@
 namespace App\Tests\Functional;
 
 use App\Entity\Firm;
+use App\Entity\MaterialItem;
 use App\Entity\User;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -166,5 +167,28 @@ final class FirmControllerTest extends WebTestCase
 
         $second = $this->request($client, 'POST', '/api/firms', $token, ['name' => $name]);
         self::assertSame(Response::HTTP_CONFLICT, $second->getStatusCode());
+    }
+
+    /** Recette D-198 : le refus est expliqué (409), jamais « Internal server error ». */
+    public function test_a_used_firm_cannot_be_deleted_and_the_refusal_is_explained(): void
+    {
+        $client = $this->boot();
+        $token = $this->login($client, $this->createUser('ROLE_MANAGER'));
+        $created = $this->request($client, 'POST', '/api/firms', $token, ['name' => 'Firm-' . bin2hex(random_bytes(4))]);
+        $id = json_decode($created->getContent(), true)['id'];
+        $this->createdFirmIds[] = $id;
+        $item = (new MaterialItem())->setFirm($this->em->getReference(Firm::class, $id))->setLabel('Matériel')->setUnit('pièce')
+            ->setReferenceCode('REF-' . bin2hex(random_bytes(3)))->setIsImplant(false);
+        $this->em->persist($item);
+        $this->em->flush();
+
+        $refused = $this->request($client, 'DELETE', "/api/firms/{$id}", $token);
+        $count = (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM firm WHERE id = ?', [$id]);
+        $this->em->getConnection()->executeStatement('DELETE FROM material_item WHERE firm_id = ?', [$id]);
+        $this->em->clear();
+
+        self::assertSame(Response::HTTP_CONFLICT, $refused->getStatusCode(), $refused->getContent());
+        self::assertStringContainsString('Cette firme est utilisée', json_decode($refused->getContent(), true)['error']['message']);
+        self::assertSame(1, $count);
     }
 }
