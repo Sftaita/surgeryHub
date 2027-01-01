@@ -128,7 +128,7 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
   décide (ses missions restent ouvertes sans instrumentiste tant qu'aucune affiliation n'existe) ; générer février (correctif D-197 déployé le 2026-12-20).
 
 ### BL-005 — Aucune limitation de débit sur l'authentification
-- **Module** : authentification et sécurité. **Statut** : `TODO`. **Priorité** : P1.
+- **Module** : authentification et sécurité. **Statut** : `IN_PROGRESS`. **Priorité** : P1.
   **Confirmé le 2026-12-12** par lecture seule du serveur : aucune limitation à aucun niveau.
 - **Constat.** Aucune limitation n'existe dans l'application :
   - `backend/config/packages/security.yaml` ne déclare pas de `login_throttling` ;
@@ -153,6 +153,8 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 - **Prochaine action.** Lot sécurité dédié : `login_throttling` sur `json_login`, limiteurs sur
   `/api/auth/google`, le refresh et les invitations, ou un middleware Traefik `rateLimit`. ADR
   et validation d'abord.
+- **Mise à jour du 2027-01-01** : correctif prêt (D-199), PR dédiée, à déployer après accord. Seuils, limites et
+  procédure : ADR D-199 et `docs/production.md`.
 
 ### BL-125 — Compte instrumentiste #62 : identité, légitimité et autorisations à vérifier
 - **Module** : comptes et sécurité. **Statut** : `TODO`. **Priorité** : P1 (proposée).

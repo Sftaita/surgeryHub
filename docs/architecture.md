@@ -4686,3 +4686,9 @@ Mission B (07:45–18:00) ─┴─ PrestationGrouping ──┤
 - **Frontend.** Onglet Postes : deux accordéons exclusifs, « Chirurgiens » (inchangé) et « Postes libres »
   (liste, fiche, formulaire). Tout ce qui est affiché vient du serveur : dates, titre proposé, horaires par
   défaut, compteurs, impact et actions permises.
+
+## Limitation des connexions (D-199)
+
+`LoginThrottleSubscriber` (événements du firewall `login`) → `AuthThrottle` (règles, jeton d'appareil, journal) →
+`AuthThrottleStore` (table `auth_throttle`, SQL atomique). Seuils et attentes : `ThrottleRule`. Les contrôleurs
+refresh, Google et invitations n'appellent que `rejectedToken()`.

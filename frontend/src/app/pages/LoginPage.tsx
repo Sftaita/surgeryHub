@@ -17,7 +17,7 @@ function getNiceErrorMessage(err: any): string {
   // Sent by the server only once the credentials are proven correct.
   if (err?.response?.data?.code === "ACCOUNT_SUSPENDED") return err.response.data.message;
   if (status === 401) return "Email ou mot de passe incorrect.";
-  if (status === 429) return "Trop de tentatives. Réessaie dans quelques instants.";
+  if (status === 429) return err.response.data?.message ?? "Trop de tentatives. Réessayez dans quelques instants.";
   if (status >= 500) return "Erreur serveur. Réessaie plus tard.";
   if (!err?.response) return "Serveur injoignable. Vérifie ta connexion internet.";
   return "Connexion impossible. Réessaie.";

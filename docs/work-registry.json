@@ -1865,6 +1865,34 @@
       ],
       "nextAction": "Déployé le 2026-12-31 (v2026.12.31-prod). Non clos : décision de l’utilisateur sur la PR #139, puis validation explicite de la recette.",
       "lastReviewed": "2026-12-31"
+    },
+    {
+      "id": "D-199",
+      "title": "Limitation des tentatives de connexion — BL-005",
+      "description": "Attente progressive et plafonnée après des échecs répétés, par compte + adresse, par compte et par adresse. Un appareil déjà connu garde son propre compteur. Même réponse pour un compte inconnu.",
+      "kind": "fix",
+      "priority": "P1",
+      "userImpact": "Aucun pour une connexion normale ; un message indique le temps d’attente après cinq échecs.",
+      "status": "developpe",
+      "statusSince": "2027-01-01",
+      "refs": {
+        "decision": "D-199",
+        "branches": [
+          "fix/bl-005-limitation-connexions"
+        ],
+        "prs": [],
+        "commits": []
+      },
+      "pendingOps": [
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "utilisateur",
+          "description": "Migration additive Version20270101120000, puis contrôles décrits dans docs/production.md."
+        }
+      ],
+      "nextAction": "Validation de l’utilisateur, puis fusion et déploiement.",
+      "lastReviewed": "2027-01-01"
     }
   ]
 }

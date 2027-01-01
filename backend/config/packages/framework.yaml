@@ -2,6 +2,12 @@
 framework:
     secret: "%env(APP_SECRET)%"
 
+    # D-199 — adresse réelle du client. Chaîne de production : client → Traefik → nginx → php-fpm, ces
+    # deux derniers n'étant joignables que sur les réseaux Docker privés. Traefik remplace toute valeur
+    # X-Forwarded-For envoyée par le client (aucun forwardedHeaders de confiance). Seul cet en-tête est cru.
+    trusted_proxies: 'private_ranges'
+    trusted_headers: ['x-forwarded-for']
+
     # Note that the session will be started ONLY if you read or write from it.
     session: true
 

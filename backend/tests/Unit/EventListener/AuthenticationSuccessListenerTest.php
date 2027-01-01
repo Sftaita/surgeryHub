@@ -12,6 +12,8 @@ use Gesdinet\JWTRefreshTokenBundle\Generator\RefreshTokenGenerator;
 use Gesdinet\JWTRefreshTokenBundle\Model\RefreshTokenManagerInterface;
 use Lexik\Bundle\JWTAuthenticationBundle\Event\AuthenticationSuccessEvent;
 use Lexik\Bundle\JWTAuthenticationBundle\Services\JWTTokenManagerInterface;
+use App\Security\Throttle\AuthThrottle;
+use App\Security\Throttle\AuthThrottleStore;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\Request;
@@ -49,7 +51,7 @@ final class AuthenticationSuccessListenerTest extends TestCase
         $jwt = $this->createMock(JWTTokenManagerInterface::class);
         $jwt->method('createFromPayload')->willReturnCallback(static fn ($user, array $payload) => 'jwt-sid-'.$payload['sid']);
         $sessions = new DeviceSessionService($em, $generator, $this->createMock(UserRepository::class), new NullLogger(), $jwt);
-        $listener = new AuthenticationSuccessListener($sessions, $requestStack, new NullLogger());
+        $listener = new AuthenticationSuccessListener($sessions, $requestStack, new NullLogger(), new AuthThrottle($this->createMock(AuthThrottleStore::class), new NullLogger(), 'secret'));
 
         return [$listener, $manager, function () use (&$saved) {
             return $saved;
@@ -134,7 +136,7 @@ final class AuthenticationSuccessListenerTest extends TestCase
         $sessions = $this->createMock(DeviceSessionService::class);
         $sessions->expects(self::never())->method('open');
 
-        $listener = new AuthenticationSuccessListener($sessions, $requestStack, new NullLogger());
+        $listener = new AuthenticationSuccessListener($sessions, $requestStack, new NullLogger(), new AuthThrottle($this->createMock(AuthThrottleStore::class), new NullLogger(), 'secret'));
 
         $originalData = ['token' => 'jwt'];
         $event = new AuthenticationSuccessEvent($originalData, (new User())->setEmail('user@example.com'), new Response());

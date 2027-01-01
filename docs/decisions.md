@@ -18634,3 +18634,43 @@ change. Aucun `SurgeonSchedulePost` n'est créé ni modifié.
 **Repli.** L'ancien code ignore les deux colonnes : aucune mission n'est perdue. Il ne connaît en revanche ni
 les marques ni les retraits. Avant un repli, publier ou supprimer les brouillons déjà modifiés, sinon il peut
 y afficher des doublons.
+
+## D-199 — Limitation des tentatives de connexion (BL-005, 2027-01-01)
+
+**Contexte.** L'API publique acceptait un nombre illimité de mots de passe : aucune limite dans l'application,
+dans nginx ni dans Traefik. L'application voyait en outre l'adresse de Traefik à la place de celle du client.
+
+**Décision.** Chaque essai est compté **avant** la vérification du mot de passe, puis rendu s'il réussit. Au-delà
+d'un seuil, l'API répond `429` avec le temps d'attente : 30 s, puis 1, 2, 5 et 15 minutes au maximum.
+
+| Compteur | Seuil | Remise à zéro | Vise |
+|---|---|---|---|
+| compte + adresse | 5 échecs | 1 h sans essai, ou réussite | essais répétés |
+| compte, toutes adresses | 20 échecs | 6 h sans essai | attaque distribuée |
+| adresse, tous comptes | 40 échecs | 1 h sans essai | un mot de passe essayé sur beaucoup de comptes |
+| appareil connu du compte | 5 échecs | 1 h sans essai, ou réussite | remplace les trois précédents |
+| adresse, jetons invalides | 60 | 1 h sans essai | invitations, refresh, Google |
+
+- **Aucun blocage définitif.** L'attente est plafonnée, et un essai refusé ne la prolonge pas.
+- **Un tiers ne peut pas bloquer une personne sur son appareil.** Après une connexion, l'appareil reçoit un jeton
+  signé, propre au compte (180 jours). Il a son propre compteur et ignore ceux des autres. Ce jeton ne donne
+  aucun accès et reste après une déconnexion.
+- **Rien n'est révélé.** Compte existant, inconnu ou pas encore activé : mêmes réponses, mêmes seuils, et le même
+  coût de calcul (un hachage est effectué même sans compte). Un compte suspendu garde son message, qui exige déjà
+  le bon mot de passe.
+- **Jetons.** Une invitation, un refresh ou un jeton Google **valides** ne sont jamais refusés, car un hôpital
+  entier peut partager une adresse. Un refresh invalide reste un `401`.
+- **Stockage.** Table `auth_throttle`, écrite en SQL avec verrou de ligne : des essais simultanés ne passent pas
+  ensemble. Elle ne contient que des empreintes HMAC, supprimées après 24 h. Le cache de production est un
+  dossier de fichiers, sans opération atomique.
+- **Adresse du client.** `trusted_proxies: private_ranges`, et seul `X-Forwarded-For` est cru. Traefik remplace
+  toute valeur envoyée par le client (vérifié en production le 2027-01-01 : adresse falsifiée ignorée). Une
+  adresse IPv6 compte pour son réseau `/64`.
+- **Journal.** Un avertissement `auth.throttled` à chaque attente : règle, nombre d'essais, durée, adresse,
+  empreinte du compte. Jamais l'e-mail ni le mot de passe.
+
+**Limites acceptées.** Pendant une attaque distribuée, la personne visée attend jusqu'à 15 minutes sur un appareil
+**neuf** ; `app:auth:unlock <e-mail>` lève cette attente. Une adresse qui dépasse 40 échecs ralentit aussi les
+appareils inconnus du même réseau.
+
+**Repli.** L'ancien code ignore la table et le champ `deviceTokens`.
