@@ -4687,6 +4687,12 @@ Mission B (07:45–18:00) ─┴─ PrestationGrouping ──┤
   (liste, fiche, formulaire). Tout ce qui est affiché vient du serveur : dates, titre proposé, horaires par
   défaut, compteurs, impact et actions permises.
 
+## Limitation des connexions (D-199)
+
+`LoginThrottleSubscriber` (événements du firewall `login`) → `AuthThrottle` (règles, jeton d'appareil, journal) →
+`AuthThrottleStore` (table `auth_throttle`, SQL atomique). Seuils et attentes : `ThrottleRule`. Les contrôleurs
+refresh, Google et invitations n'appellent que `rejectedToken()`.
+
 ## Saisies d'encodage non confirmées (BL-142, phase A)
 
 Les écritures d'encodage et d'heures portent la clé `encodingWriteKey` (`features/encoding/pendingWrites.ts`).

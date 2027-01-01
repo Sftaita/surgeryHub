@@ -9,6 +9,8 @@ use App\Security\Google\GoogleIdTokenVerifier;
 use App\Security\Google\GoogleTokenRejectedException;
 use App\Security\Google\GoogleUnavailableException;
 use App\Security\Session\DeviceSessionService;
+use App\Security\Throttle\AuthThrottle;
+use App\Security\Throttle\TooManyAttemptsException;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -30,6 +32,7 @@ final class AuthGoogleController
         UserRepository $users,
         DeviceSessionService $sessions,
         LoggerInterface $logger,
+        AuthThrottle $throttle,
     ): JsonResponse {
         if (!$google->isEnabled()) {
             return new JsonResponse(['error' => 'Not found'], 404);
@@ -49,6 +52,11 @@ final class AuthGoogleController
             return new JsonResponse(['error' => 'Google unavailable'], 503);
         } catch (GoogleTokenRejectedException $e) {
             $logger->info('Google login refused', ['reason' => $e->getMessage()]);
+            try {
+                $throttle->rejectedToken($request);
+            } catch (TooManyAttemptsException $refused) {
+                return $refused->response();
+            }
 
             return new JsonResponse(['error' => 'Invalid Google token'], 401);
         }
@@ -72,6 +80,7 @@ final class AuthGoogleController
         return new JsonResponse([
             'token' => $sessions->accessToken($user, $session),
             'refresh_token' => $session->getRefreshToken(),
+            'device_token' => $throttle->issueDeviceToken($user->getUserIdentifier()),
         ]);
     }
 }
