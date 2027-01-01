@@ -261,6 +261,10 @@ commit serveur vs dernier tag prod vs migrations en attente) — voir
 ci-dessous supposent que ce rapport a été produit et que la décision de
 déployer a été validée.
 
+**Mise en production avec migration (règle de l'utilisateur, 2027-01-01).** La sauvegarde faite juste avant la bascule doit
+aussi être restaurée dans une base isolée et comparée à la production avant d'appliquer la migration. Une archive
+intègre ne suffit pas.
+
 ### 0. Pré-requis : pas de cherry-pick partiel
 
 > Si le serveur a plus d'un commit de retard : **interdiction de déployer
@@ -1024,6 +1028,18 @@ tail -5 /home/deploy/logs/free-posts-materialize.log; ls /home/deploy/logs/free-
 ```
 
 ### Désactivation / repli
+
+**Contrôle nocturne (2027-01-01).** `deploy/server/free_posts_check.sh`, installé dans `/home/deploy/scripts/`, passe à
+00:50 (Bruxelles), 30 minutes après la matérialisation. Il ne dépend d'aucun poste de travail et n'écrit rien en base :
+
+- un seul passage dans l'heure, code de retour 0, ni erreur au journal ni fichier `.FAILED` ;
+- la simulation `--dry-run` ne trouve plus aucune date à créer, retirer ou rendre ;
+- aucune occurrence en double (un poste, une date).
+
+Lire le résultat : `cat /home/deploy/logs/free-posts-check.STATE` (`OK` ou la liste des anomalies) ; historique dans
+`free-posts-check.log`. Une anomalie est aussi écrite dans syslog (`surgicalhub-cron`). Aucun e-mail (décision du
+2026-12-29). Relance sans effet : `FORCE_RUN=1 WINDOW_HOURS=24 /home/deploy/scripts/free_posts_check.sh`. Avant un repli,
+retirer aussi cette ligne de la crontab.
 
 `crontab -l | grep -v 'free_posts_materialize.sh' | crontab -` — **toujours en premier** avant un repli
 vers `a30d375a` (la commande n'y existe pas). Remettre la ligne après réinstallation de D-194.
