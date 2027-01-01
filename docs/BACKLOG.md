@@ -4,6 +4,9 @@
 > Planning V2). Créé par l'audit global du 2026-12-12 (`docs/audits/2026-12-12-audit-global.md`).
 > Règles de tenue : `CLAUDE.md` § « Gouvernance du backlog ».
 >
+> - **Mise à jour du 2026-12-31 (`v2026.12.31-prod`)** : PR #138 fusionnée et déployée (`59ea1ff6`,
+>   OFFICIAL). BL-141 reste ouvert : recette navigateur exhaustive en cours, correctifs dans la PR #139
+>   (non fusionnée), clôture sur validation explicite de l'utilisateur.
 > - **Mise à jour du 2026-12-30** : BL-141 (D-198, éditeur de construction du planning) ouvert,
 >   implémenté sur `feat/planning-construction-editor`, non fusionné.
 > - **Mise à jour du 2026-12-28 (mise en production)** : #134, #135 et #136 fusionnées, `v2026.12.28-prod`
@@ -213,15 +216,16 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
   déploiement sans accord explicite.
 
 ### BL-141 — D-198 : éditeur de construction du planning, modification complète et postes ponctuels
-- **Module** : Planning V2. **Statut** : `IN_PROGRESS` depuis le 2026-12-30 (implémenté sur branche, non
-  fusionné). **Priorité** : P1 (demande de l'utilisateur).
-- **Réf.** : registre `D-198` ; ADR D-198 (`docs/decisions.md`) ; branche `feat/planning-construction-editor`.
+- **Module** : Planning V2. **Statut** : `IN_PROGRESS` depuis le 2026-12-30 ; déployé le 2026-12-31
+  (`v2026.12.31-prod`, `59ea1ff6`), non clos. **Priorité** : P1 (demande de l'utilisateur).
+- **Réf.** : registre `D-198` ; ADR D-198 (`docs/decisions.md`) ; PR #138 (fusionnée), PR #139 (correctifs
+  de recette, non fusionnée).
 - **Besoin.** Avant publication, modifier chirurgien, site, instrumentiste et horaires d'une seule date, et
   ajouter un poste ponctuel, sans toucher aux postes récurrents.
 - **État réel.** Backend, interface, tests et recette navigateur locale terminés. Migration additive
   `Version20261230100000` (deux colonnes JSON nullables).
-- **Prochaine action.** Revue et validation fonctionnelle par l'utilisateur. Aucune fusion ni mise en production
-  sans accord explicite.
+- **Prochaine action.** Décision de l'utilisateur sur la PR #139, puis validation explicite de la recette avant
+  clôture. Aucune fusion ni mise en production sans accord.
 
 ## 3. Améliorations P2
 
@@ -621,7 +625,7 @@ l'est. Tout élément ouvert du registre doit avoir au moins un lien.
 | `D-196` | BL-060 | livraison |
 | `D-194` | BL-074 | livraison |
 | `BL-138-AFFILIATION-CHIRURGIEN` | BL-138 | livraison |
-| `D-198` | BL-141 | livraison |
+| `D-198` | BL-141 | suite |
 | `D-193` | BL-062 | livraison |
 | `D-195` | BL-093 | livraison |
 | `D-197` | BL-123 | livraison |
