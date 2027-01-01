@@ -2,25 +2,34 @@ import * as React from "react";
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
 import { useBlocker } from "react-router-dom";
 
+/** Guard of the screen with unsaved changes, for actions outside it (signing out). */
+let active: ((proceed: () => void) => void) | null = null;
+
+/** Runs `proceed` at once, or after the current screen has confirmed the loss of its unsaved changes. */
+export function leaveSafely(proceed: () => void) { if (active) active(proceed); else proceed(); }
+
 /**
  * Unsaved changes are never dropped without saying so: closing or reloading the page asks the
  * browser's own confirmation, leaving the screen (menu, link, Back button) asks ours.
  */
 export function useUnsavedChangesGuard(count: number) {
   const dirty = count > 0;
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
+  const leaving = React.useRef(false); // the user has confirmed: nothing asks twice
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && !leaving.current && currentLocation.pathname !== nextLocation.pathname);
   const [pending, setPending] = React.useState<(() => void) | null>(null);
 
   React.useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    const ask = (proceed: () => void) => setPending(() => proceed);
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
+    active = ask;
+    return () => { window.removeEventListener("beforeunload", warn); if (active === ask) active = null; };
   }, [dirty]);
 
   const blocked = blocker.state === "blocked";
   const stay = () => { if (blocked) blocker.reset(); setPending(null); };
-  const leave = () => { if (blocked) blocker.proceed(); pending?.(); setPending(null); };
+  const leave = () => { leaving.current = true; if (blocked) blocker.proceed(); pending?.(); setPending(null); leaving.current = false; };
 
   return {
     /** Runs `proceed` at once, or after confirmation while changes are not saved. */

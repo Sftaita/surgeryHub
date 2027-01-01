@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { createMemoryRouter, Link, RouterProvider } from "react-router-dom";
-import { useUnsavedChangesGuard } from "./useUnsavedChangesGuard";
+import { leaveSafely, useUnsavedChangesGuard } from "./useUnsavedChangesGuard";
 
 function Screen() {
   const [count, setCount] = React.useState(0);
@@ -54,5 +54,20 @@ describe("useUnsavedChangesGuard", () => {
     await user.click(screen.getByText("Ailleurs"));
     await user.click(await screen.findByRole("button", { name: "Quitter" }));
     expect(await screen.findByText("Autre écran")).toBeInTheDocument();
+  });
+
+  it("déconnexion : immédiate sans modification, confirmée une seule fois sinon", async () => {
+    const signOut = vi.fn();
+    const user = open();
+    leaveSafely(signOut);
+    expect(signOut).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByText("Modifier"));
+    act(() => leaveSafely(signOut));
+    await user.click(await screen.findByRole("button", { name: "Continuer l'édition" }));
+    expect(signOut).toHaveBeenCalledTimes(1);
+    act(() => leaveSafely(signOut));
+    await user.click(await screen.findByRole("button", { name: "Quitter" }));
+    expect(signOut).toHaveBeenCalledTimes(2);
   });
 });

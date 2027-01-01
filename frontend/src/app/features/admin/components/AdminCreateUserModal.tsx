@@ -132,8 +132,8 @@ export function AdminCreateUserModal({ open, onClose }: Props) {
           <Stack spacing={2.5} sx={{ pt: 0.5 }}>
             {mutation.isError && (
               <Alert severity="error">
-                {(mutation.error as Error & { response?: { data?: { detail?: string } } })
-                  ?.response?.data?.detail ?? "Une erreur est survenue."}
+                {(mutation.error as Error & { response?: { data?: { error?: { message?: string } } } })
+                  ?.response?.data?.error?.message ?? "Une erreur est survenue."}
               </Alert>
             )}
 

@@ -1,3 +1,4 @@
+import { leaveSafely } from "../ui/useUnsavedChangesGuard";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Outlet, NavLink, useLocation, useNavigate } from "react-router-dom";
@@ -471,8 +472,10 @@ export function DesktopLayout() {
                 <MenuItem
                   onClick={() => {
                     setMenuAnchor(null);
-                    logout();
-                    navigate("/login", { replace: true });
+                    leaveSafely(() => {
+                      logout();
+                      navigate("/login", { replace: true });
+                    });
                   }}
                   sx={{
                     height: 42, borderRadius: "10px", color: COLOR.red600, fontWeight: 600, fontSize: "14px",
