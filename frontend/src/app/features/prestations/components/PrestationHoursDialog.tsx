@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Box, Stack } from "@mui/material";
+import { encodingWriteKey } from "../../encoding/pendingWrites";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 
@@ -95,6 +96,7 @@ export default function PrestationHoursDialog({ open, onClose, anchorMissionId, 
   const total = Math.max(0, endEff - draft.start);
 
   const mutation = useMutation({
+    mutationKey: encodingWriteKey(anchorMissionId),
     mutationFn: () => {
       const day = dayjs(prestation.date).startOf("day");
       return savePrestationPresence(anchorMissionId, {

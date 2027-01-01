@@ -1,3 +1,4 @@
+import { leaveSafely } from "../ui/useUnsavedChangesGuard";
 import * as React from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Box, Popover, useMediaQuery } from "@mui/material";
@@ -1020,8 +1021,10 @@ export function MobileLayout() {
 
   const handleLogout = () => {
     setMenuAnchor(null);
-    logout();
-    navigate("/login", { replace: true });
+    leaveSafely(() => {
+      logout();
+      navigate("/login", { replace: true });
+    });
   };
 
   const profilePath = isSurgeon ? "/app/s/profile" : "/app/i/profile";

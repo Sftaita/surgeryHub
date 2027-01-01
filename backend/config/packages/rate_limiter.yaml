@@ -33,7 +33,7 @@ framework:
             limit: 600
             interval: '1 minute'
         # D-175 — routes publiques du service worker (accusés, renouvellement), plafond GLOBAL par
-        # route (pas d'adresse client fiable derrière traefik → nginx, voir PushDeviceController).
+        # route (voir PushDeviceController).
         # Un appareil envoie 1 à 2 requêtes d'accusés par notification (20 accusés au plus chacune) :
         # 600/min couvre une diffusion à tous les utilisateurs actifs avec une large marge. Au-delà,
         # le service worker garde ses accusés en file et les renvoie plus tard (aucune perte).

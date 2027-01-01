@@ -6212,16 +6212,28 @@ doit pas en envoyer sur `/api/auth/*`.
 ### `POST /api/auth/login`
 
 ```json
-{ "email": "user@example.com", "password": "...", "rememberMe": false }
+{ "email": "user@example.com", "password": "...", "rememberMe": false, "deviceTokens": ["<jeton>"] }
 ```
+
+`deviceTokens` (optionnel, 5 au plus) : jetons d'appareil reçus lors de connexions précédentes (D-199). Un jeton
+invalide ou d'un autre compte est ignoré.
 
 `rememberMe` est optionnel ; absent ou omis, il est traité comme `false` (rétrocompatible avec les clients existants).
 
 **Réponse — 200 :**
 
 ```json
-{ "token": "<jwt access token>", "refresh_token": "<refresh token>" }
+{ "token": "<jwt access token>", "refresh_token": "<refresh token>", "device_token": "<jeton d'appareil>" }
 ```
+
+**Trop de tentatives — 429** (D-199), identique que le compte existe ou non, avec l'en-tête `Retry-After` :
+
+```json
+{ "code": "TOO_MANY_ATTEMPTS", "message": "Trop de tentatives. Réessayez dans 30 secondes.", "retryAfter": 30 }
+```
+
+Le même `429` répond à une adresse qui présente trop de jetons invalides sur `/api/auth/google`,
+`GET /api/invitations/{token}` et `POST /api/invitations/complete`. Un jeton valide n'est jamais refusé.
 
 Le login ouvre une **session d'appareil** (D-157). Fenêtre d'inactivité du refresh token, prolongée à
 chaque refresh :
@@ -6236,6 +6248,22 @@ L'access token (JWT) a une durée de vie fixe de 1h, indépendante de `rememberM
 **Compte suspendu** (`login` et `google`) : `401 { "code": "ACCOUNT_SUSPENDED", "message": "Votre compte est actuellement suspendu…" }`, uniquement quand les
 identifiants sont corrects. Mot de passe faux ou compte inconnu : `401` générique inchangé, identique que le compte soit suspendu ou non.
 La suspension révoque les sessions ouvertes : leur requête suivante répond `401`.
+
+### `POST /api/auth/password/forgot` (D-200)
+
+`{ "email": "user@example.com" }` → toujours `202 { "message": "Si un compte actif correspond…" }`. `422` si l'adresse
+est mal écrite, `429` si une même adresse IP demande trop de liens.
+
+### `POST /api/auth/password/reset` (D-200)
+
+`{ "token": "<après # dans le lien>", "password": "…" }` → `200`. `422` si le mot de passe a moins de 8 caractères ou si le
+lien n'est plus valable (expiré, déjà utilisé, compte suspendu). Ferme toutes les sessions du compte.
+
+### `POST /api/me/password` (D-200)
+
+**AuthZ :** personne connectée. `{ "currentPassword": "…", "password": "…", "rememberMe": true }` →
+`200 { "token": "…", "refresh_token": "…" }` : nouvelle session de cet appareil, toutes les autres sont fermées. `422` si
+le mot de passe actuel est faux, `429` après 5 erreurs.
 
 ### `POST /api/auth/google`
 
@@ -6265,7 +6293,7 @@ un rejeu et la session entière est révoquée.
 **Réponse — 200 :**
 
 ```json
-{ "token": "<nouveau jwt>", "refresh_token": "<nouveau refresh token>" }
+{ "token": "<nouveau jwt>", "refresh_token": "<nouveau refresh token>", "device_token": "<jeton d'appareil>" }
 ```
 
 **401** `{"code":401,"message":"Invalid JWT Refresh Token"}` si la session ne peut plus être restaurée
@@ -8101,7 +8129,7 @@ sur un endpoint d'un autre compte → **409** `{ "code": "PUSH_SUBSCRIPTION_FORE
 
 Firewall `push_device` (aucun authentificateur JWT), plafond global de 600 requêtes/minute par route
 (429 au-delà ; le service worker garde alors ses accusés en file et les renvoie plus tard). Global et
-non par IP : sans proxys de confiance configurés, l'adresse client vue par Symfony est celle du proxy.
+non par IP : tout un hôpital peut partager une adresse.
 
 ```json
 { "receipts": [ { "receipt": "clé de l'envoi (base64url)", "event": "RECEIVED", "at": 1761835200000 } ] }

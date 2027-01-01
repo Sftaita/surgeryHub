@@ -1,3 +1,4 @@
+import { NETWORK_FAILURE_MESSAGE, isNetworkFailure } from "../../encoding/pendingWrites";
 import { apiClient } from "../../../api/apiClient";
 import type { MissionEncodingResponse } from "../../encoding/api/encoding.types";
 
@@ -125,6 +126,7 @@ export async function updateRoomLabel(missionId: number, roomLabel: string | nul
 /** Erreur API normalisée ({error: {code, message, …}}), sans interprétation métier. */
 export function prestationError(err: unknown): { status?: number; code?: string; message: string; extra: Record<string, unknown> } {
   const e = err as { response?: { status?: number; data?: { error?: Record<string, unknown> } }; message?: string };
+  if (isNetworkFailure(err)) return { message: NETWORK_FAILURE_MESSAGE, extra: {} };
   const error = e?.response?.data?.error ?? {};
   return {
     status: e?.response?.status,

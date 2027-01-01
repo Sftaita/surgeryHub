@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Box } from "@mui/material";
+import { NETWORK_FAILURE_MESSAGE, isNetworkFailure, usePendingWrites } from "../../encoding/pendingWrites";
 import { useMutation, useQuery } from "@tanstack/react-query";
 
 import type { Mission } from "../api/missions.types";
@@ -35,6 +36,7 @@ type Props = {
 type MissingItem = { code: string; label: string; section: string };
 
 function extractErrorMessage(err: any): string {
+  if (isNetworkFailure(err)) return NETWORK_FAILURE_MESSAGE;
   return (
     err?.response?.data?.error?.message ??
     err?.response?.data?.message ??
@@ -152,7 +154,10 @@ export default function SubmitDialog({ open, mission, onClose, onSubmitted, help
   const requiresComment = !isLoading && mission.type === "BLOCK" && materialLineCount === 0;
   const canSubmit = !requiresComment || comment.trim() !== "";
 
+  const unsent = usePendingWrites().length;
+
   const mutation = useMutation({
+    networkMode: "always", // jamais différée : hors connexion, elle échoue tout de suite
     mutationFn: () => submitMission(mission.id, { noMaterial: materialLineCount === 0, comment: comment.trim() }),
     onSuccess: () => {
       // D-172 — activité sans instrumentiste : on soumet au manager, rien n'est clôturé.
@@ -235,11 +240,17 @@ export default function SubmitDialog({ open, mission, onClose, onSubmitted, help
           : "Vérifiez les informations, encodez vos heures prestées et validez pour clôturer la mission."}
       </Box>
 
+      {unsent > 0 && (
+        <Box role="alert" sx={{ mt: "14px", fontSize: 13, fontWeight: 600, color: "#8A5300", lineHeight: 1.5 }}>
+          {unsent > 1 ? `${unsent} saisies ne sont` : "1 saisie n'est"} pas encore enregistrée{unsent > 1 ? "s" : ""} : la validation sera possible ensuite.
+        </Box>
+      )}
+
       <Box
         component="button"
         type="button"
         onClick={() => mutation.mutate()}
-        disabled={mutation.isPending || isLoading || !canSubmit}
+        disabled={mutation.isPending || isLoading || !canSubmit || unsent > 0}
         sx={{
           mt: "16px", width: "100%", height: 54, border: "none", borderRadius: "13px",
           background: GREEN_800, color: "#fff", fontFamily: "inherit", fontSize: 15.5, fontWeight: 700,
