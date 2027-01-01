@@ -96,7 +96,7 @@ scenario({ id: "L-14", role: M, expected: "Un établissement est créé, renomm�
 
 // ── Comptes et invitations ───────────────────────────────────────────────────
 async function invite(app: App, p: Page, kind: "surgeons" | "instrumentists", first: string, email: string) {
-  await p.goto(`/app/m/${kind}`); await p.getByRole("button", { name: /^\+|Créer|Ajouter|Nouve/ }).first().click(); const d = dialog(p); await d.getByLabel(/^Prénom/).fill(first); await d.getByLabel(/^Nom/).fill("Test"); await d.getByLabel(/^Email/).fill(email); await choose(d, /^Sites d/, "Alpha"); await p.keyboard.press("Escape"); await d.getByRole("button", { name: "Créer" }).click();
+  await p.goto(`/app/m/${kind}`); await p.getByRole("button", { name: /^\+|Créer|Ajouter|Nouve/ }).first().click(); const d = dialog(p); await d.getByLabel(/^Prénom/).fill(first); await d.getByLabel(/^Nom/).fill("Test"); await d.getByLabel(/^Email/).fill(email); await choose(d, /^Sites d/, "Alpha"); await d.getByRole("button", { name: "Créer" }).click();
 }
 async function link(app: App, who: string) { await app.worker(); const m = (await mailsTo(app, who)).at(-1); expect(m, `invitation reçue par ${who}`).toBeTruthy(); const c = await app.mail(m!.id); const u = `${c.html} ${c.text}`.match(/\/complete-account\?token=[\w.%-]+/); expect(u, "lien d'activation dans l'e-mail").toBeTruthy(); return u![0]; }
 async function complete(v: Page, url: string, pw = "Recette123!", again = pw) { await v.goto(url); await v.getByLabel(/^Téléphone/).fill("+32470123456"); await v.getByLabel(/^Mot de passe/).fill(pw); await v.getByLabel(/^Confirmer le mot de passe/).fill(again); await v.getByRole("button", { name: "Activer mon compte" }).click(); }
