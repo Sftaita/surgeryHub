@@ -18667,6 +18667,12 @@ d'un seuil, l'API répond `429` avec le temps d'attente : 30 s, puis 1, 2, 5 et 
   adresse IPv6 compte pour son réseau `/64`.
 - **Journal.** Un avertissement `auth.throttled` à chaque attente : règle, nombre d'essais, durée, adresse,
   empreinte du compte. Jamais l'e-mail ni le mot de passe.
+- **Journal borné et alerte (BL-146, 2027-01-01).** Écrit tout de suite, par un canal dédié. Une ligne par attente
+  ouverte, jamais par essai refusé, et 100 au plus par heure. À la 20e attente d'une même heure, puis à la 200e, la
+  2 000e et la 20 000e, l'événement `auth.attack_suspected` part au niveau erreur : il crée une alerte Sentry.
+- **Sentry ne reçoit aucun secret (BL-146).** Le filtre de D-140 ne couvrait que les erreurs, pas les mesures de
+  performance (10 % des requêtes), ni les routes d'invitation et de changement de mot de passe. Il couvre désormais
+  les deux, aucun corps de requête n'est lu, le jeton est retiré des adresses et les traces n'ont plus d'arguments.
 
 **Limites acceptées.** Pendant une attaque distribuée, la personne visée attend jusqu'à 15 minutes sur un appareil
 **neuf** ; `app:auth:unlock <e-mail>` lève cette attente. Une adresse qui dépasse 40 échecs ralentit aussi les

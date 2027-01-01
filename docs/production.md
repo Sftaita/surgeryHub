@@ -247,7 +247,8 @@ Migration additive `Version20270101120000` (table `auth_throttle`). Aucune varia
 2. Contrôler sans compte réel : six `POST /api/auth/login` avec une adresse `@exemple.invalid`. Attendu : cinq
    `401`, puis `429` avec `Retry-After: 30`.
 3. Contrôler l'adresse retenue : refaire l'appel avec un en-tête `X-Forwarded-For` falsifié. Attendu : toujours `429`.
-4. Journal : `docker logs surgicalhub-php 2>&1 | grep auth.throttled` (attente ouverte, adresse du testeur).
+4. Journal : `docker logs surgicalhub-php 2>&1 | grep auth.throttled` (attente ouverte, adresse du testeur). Attaque
+   probable : `grep auth.attack_suspected` (20 attentes ou plus dans l'heure), signalée aussi dans Sentry.
 5. Retirer les essais : `DELETE FROM auth_throttle;`. La table ne contient que des compteurs.
 
 Aide à une personne bloquée par une attaque : `php bin/console app:auth:unlock <e-mail>`.
