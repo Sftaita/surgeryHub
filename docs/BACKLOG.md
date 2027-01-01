@@ -433,7 +433,7 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 - **Prochaine action.** Convertir en `Europe/Brussels` avant formatage ; test sous PHP UTC.
 
 ### BL-130 — E-mail d'envoi du décompte instrumentiste : filtre Twig inexistant `string_pad`
-- **Module** : décomptes / e-mails. **Statut** : `TODO`. **Priorité** : P2 (proposée).
+- **Module** : décomptes / e-mails. **Statut** : `IN_PROGRESS`. **Priorité** : P2 (proposée).
 - **Origine.** Audit des fuseaux horaires (2026-12-17), décision du 2026-12-18, hors PR #124.
 - **Preuve.** `backend/templates/emails/instrumentist_statement_sent.html.twig:16` et `:19` :
   `statement.periodMonth|string_pad(2, '0', 'left')`. Ce filtre n'existe ni dans Twig ni dans
@@ -443,8 +443,12 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
   événement d'envoi ni de renvoi : l'erreur n'a encore touché personne.
 - **Lien.** BL-054 (aucun test fonctionnel de `InstrumentistStatementController`) l'aurait
   détecté.
-- **Prochaine action.** Remplacer par un formatage existant (`"%02d"|format(…)`), avec un test
-  qui rend le gabarit.
+- **Production (lecture seule, 2027-01-01).** Toujours un seul décompte (10/2026), généré et jamais envoyé. Aucun
+  e-mail en échec ni en attente : rien à renvoyer.
+- **Correctif (PR dédiée).** Gabarit réparé et rendu **avant** la mise en file ; sort réel de l'e-mail affiché sur
+  le décompte ; renvoi avec confirmation, refusé tant que le précédent est en cours ; adresse invalide refusée.
+  Tests : `InstrumentistStatementDeliveryTest`, scénarios L-112 et L-127 (serveur d'e-mail en panne).
+- **Prochaine action.** Accord de l'utilisateur, puis déploiement (aucune migration).
 
 ### BL-133 — Maintenance du stockage du VPS (disque à 82 % → 64 %)
 - **Module** : infrastructure / exploitation. **Statut** : `IN_PROGRESS` (nettoyage autorisé fait le
@@ -510,6 +514,7 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 | BL-140 | Exploitation | Le cron du serveur (Ubuntu `cron 3.0pl1`) ignore `CRON_TZ` : `check_uncovered_escalations.sh`, prévu à 07:00 Europe/Brussels (D-110), part à 07:00 UTC (08:00 à Bruxelles en hiver, 09:00 en été). Constaté au déploiement de D-194 (2026-12-28) ; le cron D-194 en tient compte (garde horaire) | TODO | fichier journal modifié à 07:00:11 UTC le 2026-12-28 ; `dpkg -l cron` | Décider de l'heure voulue, puis appliquer la même garde horaire ou une heure UTC explicite ; aucun changement sans accord |
 | BL-142 | Encodage | Recette D-198 (M-13, N-15) : réseau coupé pendant l'encodage, aucun message ; un geste en attente est perdu si la page est fermée ou rechargée avant le retour du réseau. Page restée ouverte : il part seul, une fois (N-14) | TODO | `docs/audits/2027-01-01-recette-d198-complements.md` §4 | Décider : prévenir (option 1), puis conserver sur l'appareil (option 2) |
 | BL-143 | Facturation | Recette D-198 (M-17, AN-23) : montants encore affichés « 50.00 € » dans le détail des factures, décomptes, notes et tarifs ; valeurs justes, seule la présentation diffère | TODO | `frontend/src/app/features/financial-statistics/components/FinancialAmount.tsx` | Employer le même format partout |
+| BL-144 | Facturation | Trouvé pendant BL-130 : l'envoi d'une facture firme la marque « Envoyée » avant la mise en file de l'e-mail, et l'écran ne montre pas un échec d'envoi | TODO | `FirmInvoiceController::send()`, `BillingDocumentMailer::sendFirmInvoiceEmail()` | Appliquer le même suivi que pour les décomptes (BL-130), dans une PR séparée |
 
 ---
 
