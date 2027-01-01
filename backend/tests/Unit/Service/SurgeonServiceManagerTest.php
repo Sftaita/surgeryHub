@@ -78,7 +78,7 @@ final class SurgeonServiceManagerTest extends TestCase
     public function testDeleteSiteMembershipThrowsConflictWhenLastSite(): void
     {
         $this->expectException(ConflictHttpException::class);
-        $this->expectExceptionMessage('at least one site is required');
+        $this->expectExceptionMessage('Impossible de retirer le dernier site');
 
         $surgeon    = $this->buildUserWithId(1, ['ROLE_SURGEON']);
         $site       = $this->buildSite(1, 'Delta');

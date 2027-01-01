@@ -38,10 +38,7 @@ async function fillRequiredFieldsExceptSite(user: ReturnType<typeof userEvent.se
   await user.type(screen.getByLabelText(/Prénom/i), "Jean");
   await user.type(screen.getByLabelText(/^Nom/i), "Martin");
   await user.type(screen.getByLabelText(/^Email/i), "jean.martin@example.com");
-  // PhoneInputField auto-fills "+32" from its default country on mount, which
-  // fails phone validation unless cleared — unrelated to the site rules under test.
-  const phoneInput = screen.getByLabelText(/Téléphone/i);
-  await user.clear(phoneInput);
+  // « +32 » stays prefilled: an optional phone must not block the creation.
 }
 
 describe("AdminCreateUserModal — règles d'affiliation aux sites", () => {

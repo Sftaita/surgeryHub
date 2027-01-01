@@ -121,7 +121,8 @@ export function AbsenceFormSheet({
 
   const previewEnabled = hasValidDates;
 
-  function handleSubmit() {
+  function handleSubmit(event: React.MouseEvent) {
+    if (event.detail > 1) return; // second click of a double click: `submitting` may not be rendered yet
     if (!hasValidDates) return;
     onSubmit({ dateStart: effectiveStart, dateEnd: effectiveEnd, reason: reason.trim() || null });
   }

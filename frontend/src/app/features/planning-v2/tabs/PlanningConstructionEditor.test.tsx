@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -340,5 +340,25 @@ describe("Éditeur de construction — recalcul et enregistrement", () => {
     expect(screen.queryByTestId("deploying")).not.toBeInTheDocument();
     expect(input("Instrumentiste", panel())).toBeEnabled();
     expect(api.deployPlanningV2).toHaveBeenCalledTimes(1);
+  });
+
+  // Recette D-10 — le second envoi transformait l'ajout enregistré en suppression en attente.
+  it("double clic : une seule génération, un seul enregistrement, un seul déploiement", async () => {
+    const user = await openPreview();
+    const twice = (el: HTMLElement) => { fireEvent.click(el); fireEvent.click(el); };
+    twice(generateButton());
+    await screen.findByRole("button", { name: "Déployer le planning" }, { timeout: 8000 });
+    expect(api.generatePlanningV2).toHaveBeenCalledTimes(1);
+
+    await user.click(row());
+    await changeInstrumentist(user);
+    await waitFor(() => expect(screen.getByTestId("save-draft-before-deploy")).toBeEnabled(), { timeout: 8000 });
+    twice(screen.getByTestId("save-draft-before-deploy"));
+    const deployButton = await screen.findByRole("button", { name: "Déployer le planning" }, { timeout: 8000 });
+    expect(api.updateDraft).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => expect(deployButton).toBeEnabled());
+    twice(deployButton);
+    await waitFor(() => expect(api.deployPlanningV2).toHaveBeenCalledTimes(1));
   });
 });

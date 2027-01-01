@@ -68,6 +68,16 @@ describe("extractErrorV2()", () => {
     expect(extractErrorV2(err)).toBe("Site introuvable");
   });
 
+  it("reads a refusal whose message is at the root of the response", () => {
+    const err = { isAxiosError: true, message: "Request failed with status code 409", response: { status: 409, data: { code: "PLANNING_DRAFT_ALREADY_EXISTS", message: "Un brouillon existe déjà" } } };
+    expect(extractErrorV2(err)).toBe("Un brouillon existe déjà");
+  });
+
+  it("never shows the technical message of axios", () => {
+    expect(extractErrorV2({ isAxiosError: true, message: "Request failed with status code 500", response: { status: 500, data: {} } })).toMatch(/^Le serveur n'a pas pu traiter la demande \(erreur 500\)/);
+    expect(extractErrorV2({ isAxiosError: true, message: "Network Error" })).toMatch(/^Le serveur ne répond pas/);
+  });
+
   it("falls back to the error's own message", () => {
     const err = new Error("Network failure");
     expect(extractErrorV2(err)).toBe("Network failure");

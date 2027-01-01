@@ -36,7 +36,7 @@ Liste toutes les firmes, triées par nom.
 
 **Notes :**
 - Utilisé pour peupler le select dans les formulaires matériel et le sélecteur de firme de Catalogue > Prestations.
-- `POST`/`PATCH`/`DELETE /api/firms(/{id})` existent également (`FirmController`), `MANAGE`-gated — non documentés en détail ici (hors périmètre de ce lot).
+- `POST`/`PATCH`/`DELETE /api/firms(/{id})` existent également (`FirmController`), `MANAGE`-gated — non documentés en détail ici (hors périmètre de ce lot). `DELETE` répond `409` (message en français) si la firme est utilisée : la désactiver.
 
 ### `POST /api/firms/{id}/logo` (Catalogue > Prestations, refonte UX)
 
@@ -1818,7 +1818,7 @@ Supprimer une affiliation site d'un instrumentiste.
 ```
 
 **Erreurs possibles :** `404` — messages : `Instrumentist not found` / `Site membership not found` ;
-`409` — `Cannot remove the last site of an instrumentist — at least one site is required.`
+`409` — `Impossible de retirer le dernier site : une personne doit garder au moins un site.`
 
 ---
 
@@ -5396,6 +5396,11 @@ de la `PlanningVersion` ciblée.
 > premier test fonctionnel (EntityManager réel) à exercer ce chemin de code — les tests
 > unitaires existants mockaient `EntityManager` et ne pouvaient pas révéler ce bug.
 
+**Réponse — 409 `PLANNING_VERSION_NOT_DRAFT`** (D-198) : la version n'est plus un brouillon (déjà
+publiée par un double clic ou par un autre manager, ou archivée). La version est verrouillée pendant le
+contrôle : rien n'est modifié, aucun PDF ni e-mail ne repart, aucune version archivée n'est réactivée.
+Une version publiée se modifie par `POST /api/planning/versions/{id}/apply-modifications`.
+
 **Réponse — 409 `DRAFT_CONFLICTS`** (D-090, audit Planning V2) :
 
 Avant toute publication, `deploy()` revalide chaque mission `DRAFT` de la version contre
@@ -6222,6 +6227,10 @@ chaque refresh :
 
 L'access token (JWT) a une durée de vie fixe de 1h, indépendante de `rememberMe`.
 
+**Compte suspendu** (`login` et `google`) : `401 { "code": "ACCOUNT_SUSPENDED", "message": "Votre compte est actuellement suspendu…" }`, uniquement quand les
+identifiants sont corrects. Mot de passe faux ou compte inconnu : `401` générique inchangé, identique que le compte soit suspendu ou non.
+La suspension révoque les sessions ouvertes : leur requête suivante répond `401`.
+
 ### `POST /api/auth/google`
 
 Même contrat que `/api/auth/login` : accepte un champ optionnel `rememberMe` (boolean, défaut `false`) en plus de `credential`
@@ -6232,7 +6241,7 @@ Même contrat que `/api/auth/login` : accepte un champ optionnel `rememberMe` (b
   `accounts.google.com`, non expiré, `email_verified` vrai ;
 - seul un compte **existant et actif** (e-mail, sans distinction de casse) est connecté ; aucun compte
   n'est créé (les comptes naissent d'une invitation) ;
-- **401** `{"error":"Invalid Google token"}` pour tout refus (jeton, compte inconnu ou suspendu : même
+- **401** `{"error":"Invalid Google token"}` pour un jeton refusé ou un compte inconnu (même
   réponse) ; **503** si Google est injoignable ; **400** sans `credential`.
 
 ### `POST /api/auth/refresh`

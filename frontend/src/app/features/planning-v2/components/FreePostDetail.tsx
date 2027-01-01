@@ -21,6 +21,7 @@ const WITHDRAWN_LABELS: Record<FreePostWithdrawnReason, string> = {
   MANAGER_EXCEPTION: "Retirée (exception)",
   POST_DEACTIVATED: "Retirée (poste désactivé)",
   POST_CHANGED: "Retirée (récurrence modifiée)",
+  RESERVATION_CANCELLED: "Retirée (réservation annulée)",
 };
 
 export const FREE_POSTS_QUERY_KEY = ["planning-v2", "free-posts"] as const;
@@ -209,7 +210,7 @@ export function FreePostDetail({ post, onEdit }: { post: FreeSchedulePostV2; onE
   );
 }
 
-function OccurrenceStatus({ occurrence: o }: { occurrence: FreePostOccurrenceV2 }) {
+export function OccurrenceStatus({ occurrence: o }: { occurrence: FreePostOccurrenceV2 }) {
   if (o.status === "CLAIMED") {
     return (
       <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: planningV2Colors.ok }} noWrap>
@@ -218,7 +219,7 @@ function OccurrenceStatus({ occurrence: o }: { occurrence: FreePostOccurrenceV2 
     );
   }
   if (o.status === "WITHDRAWN") {
-    return <Typography sx={{ fontSize: 12.5, color: planningV2Colors.textSecondary }} noWrap>{o.withdrawnReason ? WITHDRAWN_LABELS[o.withdrawnReason] : "Retirée"}</Typography>;
+    return <Typography sx={{ fontSize: 12.5, color: planningV2Colors.textSecondary }} noWrap>{o.withdrawnReason ? WITHDRAWN_LABELS[o.withdrawnReason] ?? "Retirée" : "Retirée"}</Typography>;
   }
   return <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: planningV2Colors.infoFg }}>Disponible</Typography>;
 }

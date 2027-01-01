@@ -45,6 +45,7 @@ import {
   MissionListRow,
   AvailableRoomsListSection,
   EmptyStateRow,
+  onHeaderSurface,
 } from "../../features/mobile-planning/planningPrimitives";
 
 // Planning chirurgien (Lot 2, socle mobile D-095) — réutilise intégralement le moteur
@@ -87,7 +88,7 @@ function formatSingleDayLabel(dayKey: string): string {
 
 function getInstrumentistLabel(mission: Mission): string {
   const i = mission.instrumentist;
-  if (!i) return "À couvrir";
+  if (!i) return mission.status === "CANCELLED" ? "Sans instrumentiste" : "À couvrir";
   const displayName = i.displayName?.trim();
   if (displayName) return displayName;
   const fn = (i.firstname ?? "").trim();
@@ -329,7 +330,7 @@ export default function SurgeonPlanningPage() {
     <Box onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd} sx={{ display: "flex", flexDirection: "column", gap: "20px" }}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1.5} flexWrap="wrap" useFlexGap>
         <SegmentedControl view={view} onChange={(v) => updateSearchParams({ view: v })} />
-        <Stack direction="row" alignItems="center" spacing={0.25}>
+        <Stack direction="row" alignItems="center" spacing={0.25} sx={onHeaderSurface}>
           <IconButton size="small" onClick={() => handlePeriodShift(-1)}>
             <ChevronLeftIcon fontSize="small" />
           </IconButton>

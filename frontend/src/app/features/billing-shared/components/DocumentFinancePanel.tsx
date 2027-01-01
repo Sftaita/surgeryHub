@@ -42,6 +42,10 @@ const METHOD_LABELS: Record<PaymentMethod, string> = {
   OTHER: "Autre",
 };
 
+/** Status of a correction note (credit, debit, balance). */
+export const CORRECTION_STATUS_LABELS: Record<string, string> = {
+  DRAFT: "Brouillon", GENERATED: "Générée", SENT: "Émise", PAID: "Payée", CANCELLED: "Annulée", ABANDONED: "Abandonnée",
+};
 const PAYMENT_STATUS_LABELS: Record<string, string> = {
   UNPAID: "Non payé",
   PARTIALLY_PAID: "Partiellement payé",
@@ -410,7 +414,7 @@ export default function DocumentFinancePanel({ resource, document, lines, correc
                     <TableCell>
                       <Chip size="small" label={c.documentType === "CREDIT_NOTE" ? "Crédit" : "Débit"} color={c.documentType === "CREDIT_NOTE" ? "error" : "info"} variant="outlined" />
                     </TableCell>
-                    <TableCell>{c.status}</TableCell>
+                    <TableCell>{CORRECTION_STATUS_LABELS[c.status] ?? c.status}</TableCell>
                     <TableCell align="right">{Number(c.totalAmount).toFixed(2)} {document.currency}</TableCell>
                     <TableCell align="right">
                       <Button size="small" onClick={() => navigate(`${correctionsBasePath}/${c.id}`)}>Détail</Button>

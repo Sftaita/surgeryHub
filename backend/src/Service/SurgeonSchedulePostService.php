@@ -450,7 +450,7 @@ class SurgeonSchedulePostService
     private function assertDateRange(\DateTimeImmutable $startDate, ?\DateTimeImmutable $endDate): void
     {
         if ($endDate !== null && $endDate < $startDate) {
-            throw new BadRequestHttpException('endDate doit être postérieure ou égale à startDate.');
+            throw new BadRequestHttpException('La date de fin doit être égale ou postérieure à la date de début.');
         }
     }
 

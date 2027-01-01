@@ -64,6 +64,7 @@
         <th>Date</th>
         <th>Horaire</th>
         <th>Type</th>
+        <th>Site</th>
         <th>Instrumentation</th>
       </tr>
     </thead>
@@ -79,6 +80,7 @@
             <span class="badge-consultation">Consultation</span>
           {% endif %}
         </td>
+        <td>{{ mission.site ? mission.site.name : '—' }}</td>
         <td>
           {% if mission.instrumentist %}
             {% set instrName = (mission.instrumentist.firstname ~ ' ' ~ mission.instrumentist.lastname)|trim %}

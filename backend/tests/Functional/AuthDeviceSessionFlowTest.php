@@ -210,6 +210,30 @@ final class AuthDeviceSessionFlowTest extends WebTestCase
         self::assertCount(0, $this->rows($other));
     }
 
+    /** Recette D-198 (AN-24) — the suspension is told to the account's owner only, never to someone who guesses. */
+    #[WithoutErrorHandler]
+    public function testTheSuspensionIsToldOnlyAfterACorrectPassword(): void
+    {
+        $attempt = function (string $email, string $password): array {
+            $this->client->request('POST', '/api/auth/login', server: ['CONTENT_TYPE' => 'application/json'],
+                content: json_encode(['email' => $email, 'password' => $password]));
+            self::assertSame(401, $this->client->getResponse()->getStatusCode());
+
+            return json_decode((string) $this->client->getResponse()->getContent(), true);
+        };
+        $wrongWhileActive = $attempt($this->email, 'mauvais');
+        $this->em->createQuery('UPDATE App\Entity\User u SET u.active = false WHERE u.email = :e')->setParameter('e', $this->email)->execute();
+        $this->em->clear();
+
+        $refused = $attempt($this->email, self::PASSWORD);
+        self::assertSame('ACCOUNT_SUSPENDED', $refused['code']);
+        self::assertStringContainsString('Votre compte est actuellement suspendu', $refused['message']);
+        self::assertCount(0, $this->rows($this->email), 'No session is opened.');
+
+        self::assertSame($wrongWhileActive, $attempt($this->email, 'mauvais'), 'Wrong password: same answer as an active account.');
+        self::assertSame($wrongWhileActive, $attempt('inconnu-'.$this->email, self::PASSWORD), 'Unknown account: same answer.');
+    }
+
     #[WithoutErrorHandler]
     public function testAnEmailChangeClosesTheSessionsOpenedUnderTheFormerEmail(): void
     {
@@ -352,7 +376,9 @@ final class AuthDeviceSessionFlowTest extends WebTestCase
         $this->em->createQuery('UPDATE App\Entity\User u SET u.active = false WHERE u.email = :e')->setParameter('e', $this->email)->execute();
         $this->em->clear();
         $google(['email' => $this->email]);
-        self::assertSame(401, $this->google(true)['status'], 'Suspended account.');
+        $refused = $this->google(true);
+        self::assertSame(401, $refused['status'], 'Suspended account.');
+        self::assertSame('ACCOUNT_SUSPENDED', $refused['code']);
     }
 
     /** @return array{status: int, token?: string, refresh_token?: string} */
