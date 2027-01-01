@@ -1,0 +1,15 @@
+capture absente AN-01 results-avant/preuves/chromium/H-06/second-manager.png
+capture absente AN-02 results-avant/preuves/chromium/D-10/echec-0-Manon.png
+capture absente AN-03 results-avant/preuves/chromium/D-05/echec-0-Manon.png
+capture absente AN-05 results-avant/preuves/chromium/J-02/echec-0-Manon.png
+capture absente AN-10 results-avant/preuves/chromium/J-20/echec-0-Manon.png
+capture absente AN-11 results-avant/preuves/chromium/L-06/echec-0-Manon.png
+capture absente AN-12 results-avant/preuves/chromium/L-115/echec-0-Manon.png
+capture absente AN-13 results-avant/preuves/chromium/L-126/echec-0-Ada.png
+capture absente AN-14 results-avant/preuves/chromium/M-11/echec-0-Manon.png
+échecs (régressions à analyser) : aucun
+ANOMALIES SANS ÉCHEC : AN-01 AN-02 AN-03 AN-04 AN-05 AN-06 AN-07 AN-08 AN-09 AN-10 AN-11 AN-12 AN-13 AN-14 AN-15 AN-16 AN-17 AN-18 AN-19 AN-20 AN-21 AN-22 AN-23 AN-24 AN-25 AN-26 AN-27 AN-28 AN-29 AN-30 AN-31 AN-32 AN-33
+489 exécutions, 335 scénarios : 487 PASS, 0 FAIL, 0 CONNU, 2 NOT RUN
+  non joué BL-074 (D-194, lots 04 et 05) : G-05 (chromium) Poste libre avec instrumentiste préaffectée
+  non joué BL-083 (push réel : téléphone nécessaire) : L-125 (chromium) Réception réelle d'une notification push
+scénarios attendus sans résultat : aucun
