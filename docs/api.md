@@ -3266,15 +3266,21 @@ exclusivement des `FinancialCalculationLine` déjà figées.
 { "emailTo": "ole@example.com" }
 ```
 
-**Effets :** `status → SENT`, PDF figé au premier envoi (source `instrumentist_statement:{id}`),
+**Effets (tout ou rien, BL-130) :** `status → SENT`, PDF figé au premier envoi (source `instrumentist_statement:{id}`),
+e-mail rendu une première fois (un gabarit en erreur refuse l'envoi, le décompte reste `GENERATED`),
 événement `INSTRUMENTIST_STATEMENT_SENT`, livraison tracée (destinataire rattaché à
-l'instrumentiste quand l'adresse est la sienne, sinon « adresse explicite »).
+l'instrumentiste quand l'adresse est la sienne, sinon « adresse explicite »). Adresse invalide : `422`.
+Décompte déjà envoyé, y compris par une demande simultanée : `409`, aucun second e-mail.
+
+Le détail expose `emailDelivery` : `null` si aucun e-mail n'est parti, sinon
+`{ status: QUEUED|SENT|FAILED, recipient, queuedAt, sentAt, failedAt, failureReason }`.
+`status = SENT` sur le décompte veut dire « émis » ; seul `emailDelivery` dit si l'e-mail est parti.
 
 #### `POST /api/instrumentist-statements/{id}/resend`
 
 H5b (D-132). **Précondition :** `status ∈ {SENT, PAID}` (sinon `409`). Body optionnel
 `{ "emailTo": "…" }` (défaut : adresse du premier envoi). Même PDF (même `sha256`),
-événement `INSTRUMENTIST_STATEMENT_RESENT`, nouvelle livraison tracée, aucun changement de statut.
+événement `INSTRUMENTIST_STATEMENT_RESENT`, nouvelle livraison tracée, aucun changement de statut. `409` tant que l'envoi précédent est `QUEUED`.
 
 #### `POST /api/instrumentist-statements/{id}/mark-paid`
 

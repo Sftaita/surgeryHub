@@ -12,13 +12,13 @@ body { font-family: Arial, sans-serif; color: #333; font-size: 14px; line-height
 <div class="container">
   <div class="header"><div class="title">SurgicalHub — Décompte de prestations</div></div>
 
-  <p>Bonjour <strong>{{ statement.instrumentistNameSnapshot }}</strong>,</p>
-  <p>Veuillez trouver ci-joint votre décompte de prestations pour la période <strong>{{ statement.periodMonth|string_pad(2, '0', 'left') }}/{{ statement.periodYear }}</strong>.</p>
+  <p>Bonjour <strong>{{ name }}</strong>,</p>
+  <p>Veuillez trouver ci-joint votre décompte de prestations pour la période <strong>{{ period }}</strong>.</p>
 
   <div class="info-box">
-    <strong>Période :</strong> {{ statement.periodMonth|string_pad(2, '0', 'left') }}/{{ statement.periodYear }}<br>
-    <strong>Montant total :</strong> {{ statement.totalAmount|number_format(2, ',', ' ') }} €<br>
-    <strong>Lignes :</strong> {{ statement.lines|length }}
+    <strong>Période :</strong> {{ period }}<br>
+    <strong>Montant total :</strong> {{ totalAmount|number_format(2, ',', ' ') }} {{ currency == 'EUR' ? '€' : currency }}<br>
+    <strong>Lignes :</strong> {{ lineCount }}
   </div>
 
   <p>Ce document est joint à cet email au format PDF.</p>
