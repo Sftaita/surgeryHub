@@ -40,11 +40,15 @@ final class InstrumentistAuthorizationChangeReaction
         private readonly PlanningAlertService $alerts,
         private readonly UserRepository $users,
         private readonly MessageBusInterface $bus,
+        // D-194 (lot 05) — her pre-assignments on free posts end with the authorization.
+        private readonly ?\App\Service\FreePostPreassignmentService $preassignments = null,
     ) {}
 
     /** @return list<PlanningAlert> the alerts newly raised */
     public function onSiteMembershipRemoved(User $person, Hospital $site): array
     {
+        $this->preassignments?->endForPerson($person, \App\Enum\PreassignmentEndReason::MEMBERSHIP_REMOVED, null, $site);
+
         return [
             ...$this->raise($person, PlanningAlertType::SITE_AFFILIATION_REMOVED, $site, 'instrumentist'),
             ...$this->raise($person, PlanningAlertType::SURGEON_UNAFFILIATED, $site, 'surgeon'),
@@ -54,6 +58,8 @@ final class InstrumentistAuthorizationChangeReaction
     /** @return list<PlanningAlert> the alerts newly raised */
     public function onSuspended(User $instrumentist): array
     {
+        $this->preassignments?->endForPerson($instrumentist, \App\Enum\PreassignmentEndReason::ACCOUNT_SUSPENDED, null);
+
         return $this->raise($instrumentist, PlanningAlertType::INSTRUMENTIST_INACTIVE, null, 'instrumentist');
     }
 

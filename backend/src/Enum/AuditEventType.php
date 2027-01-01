@@ -408,6 +408,12 @@ enum AuditEventType: string
     case ROOM_SLOT_CANCELLATION_REFUSED   = 'ROOM_SLOT_CANCELLATION_REFUSED';
     case ROOM_SLOT_RESERVATION_CANCELLED  = 'ROOM_SLOT_RESERVATION_CANCELLED';
 
+    /**
+     * D-194 (lot 04) — une préaffectation a changé : `status` (PENDING, ACCEPTED, REFUSED, ENDED, CONVERTED), `endReason`,
+     * `withdrew` (désistement d'une mission réservée), date, poste, instrumentiste, auteur (noms figés, R-12 ; auteur nul = automatique).
+     */
+    case FREE_POST_PREASSIGNMENT = 'FREE_POST_PREASSIGNMENT';
+
     // D-147 — journal d'activité manager : regroupement des événements par domaine, pour
     // filtrer le journal. Purement descriptif (aucune règle métier ne s'appuie dessus).
     public const CATEGORY_MISSION         = 'MISSION';
@@ -434,6 +440,7 @@ enum AuditEventType: string
             str_starts_with($v, 'SURGEON_MISSION_REQUEST_') => self::CATEGORY_SURGEON_REQUEST,
             str_starts_with($v, 'PLANNING_'),
             str_starts_with($v, 'ROOM_SLOT_'),
+            $this === self::FREE_POST_PREASSIGNMENT,
             str_starts_with($v, 'ROOM_TAKEOVER_')           => self::CATEGORY_PLANNING,
             str_starts_with($v, 'MISSION_DECLARED'),
             str_starts_with($v, 'MISSION_ENCODING_'),

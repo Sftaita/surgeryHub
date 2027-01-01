@@ -141,6 +141,9 @@ class DefaultNotificationPreferenceResolver implements NotificationPreferenceRes
         // D-181 — a manager changed the instrumentist of a published mission (often the same
         // day): operational, the three people concerned must not miss it.
         NotificationType::MISSION_REASSIGNMENT_NOTICE,
+        // D-194 — an answer is expected within a deadline; her planning changes.
+        NotificationType::PREASSIGNMENT_OFFERED,
+        NotificationType::PREASSIGNMENT_UPDATED,
     ];
 
     /**
@@ -164,6 +167,11 @@ class DefaultNotificationPreferenceResolver implements NotificationPreferenceRes
         // D-177 — the exclusive 48 h priority offer: pushed whenever a device is subscribed,
         // in addition to the email.
         NotificationType::ROOM_TAKEOVER_MISSION_OFFER,
+        // D-194 — pre-assignments, and new free posts (same channel as an available room, D-161).
+        NotificationType::PREASSIGNMENT_OFFERED,
+        NotificationType::PREASSIGNMENT_UPDATED,
+        NotificationType::PREASSIGNMENT_MANAGER,
+        NotificationType::FREE_POST_PUBLISHED,
     ];
 
     public function __construct(

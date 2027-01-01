@@ -60,6 +60,8 @@ class AbsenceImpactCoordinator
         private readonly LoggerInterface $logger,
         // D-177 — an instrumentist's absence ends her room take-over priorities on missions it covers.
         private readonly ?RoomTakeoverPriorityService $priorities = null,
+        // D-194 (lot 05) — and her pre-assignments on free posts.
+        private readonly ?\App\Service\FreePostPreassignmentService $preassignments = null,
     ) {
     }
 
@@ -144,6 +146,13 @@ class AbsenceImpactCoordinator
             $this->priorities?->onAbsenceRecorded($absence);
         } catch (\Throwable $e) {
             $this->logger->error('AbsenceImpactCoordinator: room take-over priority re-evaluation failed', ['absenceId' => $absence->getId(), 'error' => $e->getMessage()]);
+        }
+        try {
+            if ($user !== null) {
+                $this->preassignments?->endForPerson($user, \App\Enum\PreassignmentEndReason::ABSENCE, $actor, from: $absence->getDateStart(), to: $absence->getDateEnd());
+            }
+        } catch (\Throwable $e) {
+            $this->logger->error('AbsenceImpactCoordinator: pre-assignment release failed', ['absenceId' => $absence->getId(), 'error' => $e->getMessage()]);
         }
         $neutralized  = $this->surgeonOccurrences->neutralize($absence, $actor, $impacts);
         $instrumentist = $this->instrumentistOccurrences->record($absence, $actor, $newImpacts, $recovered);

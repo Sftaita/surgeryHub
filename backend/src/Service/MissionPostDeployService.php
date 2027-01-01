@@ -855,11 +855,12 @@ class MissionPostDeployService
         ?int $causedByAbsenceId = null,
         ?int $reassignedFromMissionId = null,
         array $auditContext = [],
+        MissionAssignmentSource $source = MissionAssignmentSource::MANAGER_ASSIGNMENT,
     ): void {
         // D-150 — under the mission row lock, re-checked against the committed state.
         $payload = $this->assignments->inLockedChange(
             $mission,
-            fn (): array => $this->applyAssign($mission, $actor, $newInstrumentistId, $policy, $causedByAbsenceId, $reassignedFromMissionId, $auditContext),
+            fn (): array => $this->applyAssign($mission, $actor, $newInstrumentistId, $policy, $causedByAbsenceId, $reassignedFromMissionId, $auditContext, $source),
         );
 
         if (!$notify) {
@@ -884,6 +885,7 @@ class MissionPostDeployService
         ?int $causedByAbsenceId,
         ?int $reassignedFromMissionId,
         array $auditContext = [],
+        MissionAssignmentSource $source = MissionAssignmentSource::MANAGER_ASSIGNMENT,
     ): array {
         if (!in_array($mission->getStatus(), [MissionStatus::OPEN, MissionStatus::ASSIGNED], true)) {
             throw new ConflictHttpException('Mission must be OPEN or ASSIGNED to assign');
@@ -907,7 +909,7 @@ class MissionPostDeployService
             : null;
 
         $previousStatusEnum = $mission->getStatus();
-        $this->assignments->assign($mission, $newInstrumentist, MissionAssignmentSource::MANAGER_ASSIGNMENT, $actor);
+        $this->assignments->assign($mission, $newInstrumentist, $source, $actor);
         if ($mission->getStatus() === MissionStatus::OPEN) {
             $mission->setStatus(MissionStatus::ASSIGNED);
         }

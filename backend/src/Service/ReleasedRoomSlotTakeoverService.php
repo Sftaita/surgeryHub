@@ -76,6 +76,8 @@ class ReleasedRoomSlotTakeoverService
         ?RoomTakeoverPriorityService $priorities = null,
         // D-194 — always autowired; the single recurrence engine (D-197).
         ?RecurrenceExpander $recurrence = null,
+        // D-194 (lot 04) — optional only for the hand-wired tests; always autowired.
+        private readonly ?FreePostPreassignmentService $preassignments = null,
     ) {
         $this->priorities = $priorities ?? new RoomTakeoverPriorityService($em, $eligibility, $audit, $bus, new NullLogger());
         $this->recurrence = $recurrence ?? new RecurrenceExpander();
@@ -303,7 +305,11 @@ class ReleasedRoomSlotTakeoverService
 
         $this->em->flush();
 
-        return new TakeoverResult($slot, $mission, $publication, $payload, $actor);
+        // D-194 (lot 04) — the instrumentist who accepted this date gets the mission, if she still can.
+        $preassignment = $freePost !== null ? $this->preassignments?->resolveReservation($slot, $mission, $actor) : null;
+        $this->em->flush();
+
+        return new TakeoverResult($slot, $mission, $publication, $payload, $actor, $preassignment);
     }
 
     /**
@@ -328,6 +334,7 @@ class ReleasedRoomSlotTakeoverService
             ],
             occurredAt: new \DateTimeImmutable(),
         ));
+        $this->preassignments?->afterReservation($result->preassignment, $result->actor);
     }
 
     /**

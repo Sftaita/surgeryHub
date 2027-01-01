@@ -77,6 +77,9 @@ class AbsenceCommunicationSiteConfigController extends AbstractController
         if (array_key_exists('notifyColleaguesEnabled', $data) && !is_bool($data['notifyColleaguesEnabled'])) {
             throw new BadRequestHttpException('notifyColleaguesEnabled doit être un booléen.');
         }
+        if (array_key_exists('announceFreePosts', $data) && !is_bool($data['announceFreePosts'])) {
+            throw new BadRequestHttpException('announceFreePosts doit être un booléen.');
+        }
         if (array_key_exists('notifyBlockManagementEnabled', $data) && !is_bool($data['notifyBlockManagementEnabled'])) {
             throw new BadRequestHttpException('notifyBlockManagementEnabled doit être un booléen.');
         }
@@ -94,6 +97,7 @@ class AbsenceCommunicationSiteConfigController extends AbstractController
         return [
             'site' => ['id' => $site->getId(), 'name' => $site->getName()],
             'notifyColleaguesEnabled' => $config?->isNotifyColleaguesEnabled() ?? false,
+            'announceFreePosts'       => $config?->isAnnounceFreePosts() ?? true,
             'notifyBlockManagementEnabled' => $config?->isNotifyBlockManagementEnabled() ?? false,
             // Lecture seule ici — provient de Hospital, jamais écrit depuis cet endpoint (voir
             // le docblock de la classe).

@@ -32,6 +32,7 @@ final class FreeSchedulePostDescriber extends AbstractGovernedDescriber
             'recurrence.anchorDate' => 'Date de référence de la rotation',
             'recurrence.weekPattern' => 'Rythme (toutes les semaines, une semaine sur deux)',
             'startDate' => 'Début', 'endDate' => 'Fin', 'status' => 'Statut',
+            'releaseLeadDays' => 'Délai de libération de l\'instrumentiste (jours)',
         ];
     }
 

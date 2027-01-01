@@ -223,6 +223,15 @@ enum NotificationType: string
     // manager ni un motif. 27 caractères (< 32).
     case MISSION_REASSIGNMENT_NOTICE = 'MISSION_REASSIGNMENT_NOTICE';
 
+    // ── Préaffectations sur les postes libres (D-194, lots 04 et 05) ─────────
+    // OFFERED → l'instrumentiste : dates proposées, réponse attendue. UPDATED → l'instrumentiste :
+    // proposition close, libération, préaffectation non maintenue (texte neutre). MANAGER → managers
+    // opérationnels : réponse, désistement, libération. FREE_POST_PUBLISHED → chirurgiens du site.
+    case PREASSIGNMENT_OFFERED = 'PREASSIGNMENT_OFFERED';
+    case PREASSIGNMENT_UPDATED = 'PREASSIGNMENT_UPDATED';
+    case PREASSIGNMENT_MANAGER = 'PREASSIGNMENT_MANAGER';
+    case FREE_POST_PUBLISHED = 'FREE_POST_PUBLISHED';
+
     // ── H5a — email flows migrated to NotificationDispatcher ─────────────────
     // Encoding reminder D+1 (D-083) — RETIRED by D-143 (replaced by ENCODING_REMINDER,
     // J+1/J+2/J+4). Value kept so the existing outbound / dispatch history keeps its type.
@@ -333,13 +342,13 @@ enum NotificationType: string
             self::MISSION_RESTORED_MGR, self::ABSENCE_IMPACT_SUMMARY, self::CATALOGUE_REQUEST_CREATED,
             self::SURGEON_MISSION_REQUEST_CREATED, self::ENCODING_ANOMALY_REPORTED, self::MISSION_DECLARED,
             self::ENCODING_ESCALATION, self::ASSIGNMENT_REFUSED_BY_SURGEON, self::ASSIGNMENT_REVIEW_REQUESTED,
-            self::ROOM_CANCELLATION_REQUESTED => [$m],
+            self::ROOM_CANCELLATION_REQUESTED, self::PREASSIGNMENT_MANAGER => [$m],
 
             self::PLANNING_DEPLOYED_SURGEON, self::SURGEON_POST_COVERED, self::SURGEON_POST_UNCOVERED,
             self::ABSENCE_SURGEON_MISSION_OPENED, self::ABSENCE_OCCURRENCE_UNCOVERED, self::MISSION_UNCOVERED_ESCALATION,
             self::SURGEON_MISSION_OPEN_PUBLISHED, self::SURGEON_MISSION_REQUEST_ACCEPTED, self::SURGEON_MISSION_REQUEST_REJECTED,
             self::ENCODING_ANOMALY_RESOLVED, self::ENCODING_SUBMITTED, self::ROOM_SLOT_AVAILABLE,
-            self::ROOM_CANCELLATION_DECIDED => [$s],
+            self::ROOM_CANCELLATION_DECIDED, self::FREE_POST_PUBLISHED => [$s],
 
             self::PLANNING_DEPLOYED_INSTRUMENTIST, self::OPEN_MISSION_AVAILABLE, self::PLANNING_MISSION_REASSIGNED,
             self::PLANNING_MISSION_RELEASED, self::MISSION_OFFERED, self::MISSION_ASSIGNED_DIRECTLY,
@@ -347,7 +356,8 @@ enum NotificationType: string
             self::ABSENCE_OCCURRENCE_CANCELLED, self::ABSENCE_POOL_MISSION_AVAILABLE, self::ABSENCE_OCCURRENCE_RESTORED,
             self::ROOM_TAKEOVER_MISSION_OFFER, self::ENCODING_REMINDER_D1, self::MISSION_DECLARED_APPROVED,
             self::MISSION_DECLARED_REJECTED, self::ENCODING_REMINDER, self::ENCODING_ANOMALY_INSTRUMENTIST,
-            self::ENCODING_UPDATED_BY_SURGEON, self::MISSION_HOURS_REMINDER, self::ENCODING_TAKEN_OVER => [$i],
+            self::ENCODING_UPDATED_BY_SURGEON, self::MISSION_HOURS_REMINDER, self::ENCODING_TAKEN_OVER,
+            self::PREASSIGNMENT_OFFERED, self::PREASSIGNMENT_UPDATED => [$i],
 
             self::PLANNING_MISSION_CANCELLED, self::PLANNING_CHANGE_SUMMARY, self::PLANNING_MISSION_ADDED,
             self::MISSION_REASSIGNMENT_NOTICE,

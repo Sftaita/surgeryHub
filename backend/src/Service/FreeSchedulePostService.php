@@ -64,6 +64,9 @@ class FreeSchedulePostService
     /** Occurrences listed by the form's preview (same count as the nominative posts). */
     public const PREVIEW_COUNT = 6;
 
+    /** A delay beyond the horizon would make every date impossible to propose. */
+    public const MAX_RELEASE_LEAD_DAYS = 60;
+
     private const WEEKDAY_TITLES = [1 => 'Lundi', 2 => 'Mardi', 3 => 'Mercredi', 4 => 'Jeudi', 5 => 'Vendredi', 6 => 'Samedi', 7 => 'Dimanche'];
     private const PERIOD_TITLES = ['MATIN' => ' matin', 'APRES_MIDI' => ' après-midi', 'JOURNEE' => ''];
 
@@ -71,9 +74,15 @@ class FreeSchedulePostService
     private readonly RecurrenceExpander $expander;
     private readonly ConvertedPostOccupancy $occupancy;
 
+    /** @var list<\App\Entity\FreePostPreassignment> ended by the running transaction, announced once it is committed */
+    private array $endedPreassignments = [];
+    private ?User $actor = null;
+
     public function __construct(
         private readonly EntityManagerInterface $em,
         private readonly AuditService $audit,
+        // D-194 (lot 04) — optional only for the hand-wired tests; always autowired.
+        private readonly ?FreePostPreassignmentService $preassignments = null,
     ) {
         $this->rules = new RecurrenceRuleBuilder();
         $this->expander = new RecurrenceExpander();
@@ -107,6 +116,7 @@ class FreeSchedulePostService
             ->setRecurrence($rule)
             ->setStartDate($input['startDate'])
             ->setEndDate($input['endDate'] ?? null)
+            ->setReleaseLeadDays(self::leadDays($input['releaseLeadDays'] ?? 14))
             ->setCreatedBy($actor);
 
         $this->transactional(function () use ($post): void {
@@ -161,24 +171,30 @@ class FreeSchedulePostService
      *
      * @return array{post: FreeSchedulePost, impact: array<string, mixed>}
      */
-    public function update(FreeSchedulePost $post, array $input): array
+    public function update(FreeSchedulePost $post, array $input, ?User $actor = null): array
     {
+        $this->actor = $actor;
         if (isset($input['siteId']) && $input['siteId'] !== $post->getSite()?->getId()) {
             throw new BadRequestHttpException('Le site d\'un poste libre ne se modifie pas : désactivez-le et créez un poste libre sur l\'autre site.');
         }
 
         $impact = [];
-        $this->transactional(function () use ($post, $input, &$impact): void {
+        $previousLead = $post->getReleaseLeadDays();
+        $this->transactional(function () use ($post, $input, &$impact, &$previousLead): void {
             $this->em->lock($post, LockMode::PESSIMISTIC_WRITE);
             $this->em->refresh($post);
 
             $previousHours = [$post->getStartTime(), $post->getEndTime()];
+            $previousLead = $post->getReleaseLeadDays();
             $this->applyChanges($post, $input);
             $post->touch(Clock::get()->now());
             $this->em->flush();
 
             $impact = $this->synchronize($post, $previousHours);
         });
+        if ($previousLead !== $post->getReleaseLeadDays()) {
+            $this->preassignments?->onLeadDaysChanged($post);
+        }
 
         return ['post' => $post, 'impact' => $impact];
     }
@@ -189,8 +205,9 @@ class FreeSchedulePostService
      *
      * @return array<string, mixed> impact
      */
-    public function deactivate(FreeSchedulePost $post): array
+    public function deactivate(FreeSchedulePost $post, ?User $actor = null): array
     {
+        $this->actor = $actor;
         $impact = [];
         $this->transactional(function () use ($post, &$impact): void {
             $this->em->lock($post, LockMode::PESSIMISTIC_WRITE);
@@ -331,6 +348,7 @@ class FreeSchedulePostService
                 throw new FreePostConflictException(FreePostConflictException::INVALID_TRANSITION, 'Cette date est déjà retirée.');
             }
             $slot->markWithdrawn(FreePostOccurrenceWithdrawReason::MANAGER_EXCEPTION, Clock::get()->now());
+            $this->endPreassignments([$slot], $actor);
             $this->audit->recordGlobal($actor, AuditEventType::ROOM_SLOT_WITHDRAWN, $this->snapshot($slot, $actor));
             $this->em->flush();
         });
@@ -380,6 +398,9 @@ class FreeSchedulePostService
             }
             $before = [$slot->getStartTime()?->format('H:i'), $slot->getEndTime()?->format('H:i')];
             $slot->reschedule($startTime, $endTime);
+            if ($before !== [$startTime->format('H:i'), $endTime->format('H:i')]) {
+                $this->endPreassignments([$slot], $actor);
+            }
             $this->audit->recordGlobal($actor, AuditEventType::ROOM_SLOT_RESCHEDULED, $this->snapshot($slot, $actor) + [
                 'fromStartTime' => $before[0],
                 'fromEndTime'   => $before[1],
@@ -513,6 +534,7 @@ class FreeSchedulePostService
             $slot->reschedule($post->getStartTime(), $post->getEndTime());
         }
         $this->em->flush();
+        $this->endPreassignments([...array_column($plan['withdraw'], 0), ...$plan['retime']], $this->actor);
 
         foreach ($plan['create'] as $date) {
             $this->insertOccurrence($post, $date->format('Y-m-d'));
@@ -706,6 +728,9 @@ class FreeSchedulePostService
 
     private function applyChanges(FreeSchedulePost $post, array $input): void
     {
+        if (array_key_exists('releaseLeadDays', $input)) {
+            $post->setReleaseLeadDays(self::leadDays($input['releaseLeadDays']));
+        }
         if (array_key_exists('title', $input)) {
             $post->setTitle($this->normalizeTitle($input['title']));
         }
@@ -815,6 +840,7 @@ class FreeSchedulePostService
      */
     private function transactional(callable $work): void
     {
+        $this->endedPreassignments = [];
         $connection = $this->em->getConnection();
         $connection->beginTransaction();
         try {
@@ -824,5 +850,23 @@ class FreeSchedulePostService
             $connection->rollBack();
             throw $e;
         }
+        $this->preassignments?->announceEnded($this->endedPreassignments, $this->actor);
+    }
+
+    /** @param list<ReleasedOperatingRoomSlot> $slots dates withdrawn or whose hours just changed */
+    private function endPreassignments(array $slots, ?User $actor): void
+    {
+        $this->actor = $actor;
+        $ids = array_map(static fn (ReleasedOperatingRoomSlot $s) => (int) $s->getId(), $slots);
+        $this->endedPreassignments = [...$this->endedPreassignments, ...($this->preassignments?->endForChangedDates($ids, $actor) ?? [])];
+    }
+
+    private static function leadDays(mixed $days): int
+    {
+        if (!is_int($days) || $days < 0 || $days > self::MAX_RELEASE_LEAD_DAYS) {
+            throw new BadRequestHttpException(sprintf('Le délai de libération doit être un nombre entier de jours entre 0 et %d.', self::MAX_RELEASE_LEAD_DAYS));
+        }
+
+        return $days;
     }
 }
