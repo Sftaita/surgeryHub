@@ -192,10 +192,10 @@ sinon, aucune donnée patient). Voir `MissionPublishedMessageHandler`.
 **Transition :** `OPEN → ASSIGNED`
 
 - Transactionnel (verrouillage pessimiste)
-- Anti-double : `MissionVoter::canClaim()` refuse (`403`) dès que la mission n'est plus
-  `OPEN`/déjà assignée — avant même d'atteindre le service. À l'intérieur du verrou
-  pessimiste, `MissionPostDeployService::claim()` relit `status`/`instrumentist` (source de
-  vérité unique) pour fermer la fenêtre TOCTOU.
+- Mission déjà prise : `409` et « Cette mission vient d'être prise par une autre personne. » pour une instrumentiste
+  affiliée au site (BL-134) ; `403` sans détail pour toute autre, ou si la mission n'est plus `OPEN`. À l'intérieur
+  du verrou pessimiste, `MissionPostDeployService::claim()` relit `status`/`instrumentist` (source de vérité unique)
+  pour fermer la fenêtre TOCTOU.
 - `409` si instrumentiste non éligible (`MissionEligibilityService`) (Batch 15D)
 - Crée un `AuditEvent(MISSION_CLAIMED_FROM_POOL)` (Batch 15B)
 - Dispatche `MissionLifecycleChangedMessage(CLAIMED)` (Batch 15B)
