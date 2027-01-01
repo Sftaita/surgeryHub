@@ -8,6 +8,7 @@ use App\Entity\Hospital;
 use App\Entity\RecurrenceRule;
 use App\Entity\ReleasedOperatingRoomSlot;
 use App\Entity\ShiftPeriodConfig;
+use App\Entity\SurgeonSchedulePost;
 use App\Entity\User;
 use App\Enum\AuditEventType;
 use App\Enum\FreePostOccurrenceWithdrawReason;
@@ -68,6 +69,7 @@ class FreeSchedulePostService
 
     private readonly RecurrenceRuleBuilder $rules;
     private readonly RecurrenceExpander $expander;
+    private readonly ConvertedPostOccupancy $occupancy;
 
     public function __construct(
         private readonly EntityManagerInterface $em,
@@ -75,6 +77,7 @@ class FreeSchedulePostService
     ) {
         $this->rules = new RecurrenceRuleBuilder();
         $this->expander = new RecurrenceExpander();
+        $this->occupancy = new ConvertedPostOccupancy($em);
     }
 
     // ── Posts ────────────────────────────────────────────────────────────────
@@ -111,6 +114,43 @@ class FreeSchedulePostService
             $this->em->flush();
             $this->synchronize($post, null);
         });
+
+        return $post;
+    }
+
+    /**
+     * Lot 02b — the free post that takes over a nominative post from $from, inside the caller's
+     * transaction (FreePostConversionService). Same site, period, rotation and end. The withheld dates
+     * (still occupied, or cancelled) are written first as WITHDRAWN, even past the horizon: the daily
+     * materialization must never offer a room a published mission still uses.
+     *
+     * @param list<string> $withheld dates YYYY-MM-DD
+     */
+    public function createFromPostInTransaction(SurgeonSchedulePost $source, \DateTimeImmutable $from, ?string $title, array $withheld, User $actor): FreeSchedulePost
+    {
+        $site = $source->getSite();
+        $config = $this->periodConfig($site, $source->getPeriod());
+        $title = $title !== null && trim($title) !== '' ? $title : self::suggestTitle($source->getRecurrence()->getWeekdays(), $source->getPeriod(), $site);
+
+        $post = (new FreeSchedulePost())
+            ->setTitle($this->normalizeTitle($title))
+            ->setSite($site)
+            ->setType($source->getType())
+            ->setPeriod($source->getPeriod())
+            ->setStartTime($config->getStartTime())
+            ->setEndTime($config->getEndTime())
+            ->setRecurrence(clone $source->getRecurrence())
+            ->setStartDate($from)
+            ->setEndDate($source->getEndDate())
+            ->setConvertedFromPost($source)
+            ->setCreatedBy($actor);
+        $this->em->persist($post);
+        $this->em->flush();
+
+        foreach ($withheld as $date) {
+            $this->insertOccurrence($post, $date, FreePostOccurrenceWithdrawReason::MANAGER_EXCEPTION);
+        }
+        $this->synchronize($post, null);
 
         return $post;
     }
@@ -313,6 +353,9 @@ class FreeSchedulePostService
                     'Le poste libre ne prévoit plus cette date (poste inactif ou récurrence modifiée) : elle ne peut pas être rendue.',
                 );
             }
+            if (($occupied = $this->stillOccupied($slot)) !== null) {
+                throw new FreePostConflictException(FreePostConflictException::ROOM_OCCUPIED, $occupied);
+            }
             $slot->markRestored();
             $this->audit->recordGlobal($actor, AuditEventType::ROOM_SLOT_RESTORED, $this->snapshot($slot, $actor));
             $this->em->flush();
@@ -471,29 +514,67 @@ class FreeSchedulePostService
         }
         $this->em->flush();
 
-        $connection = $this->em->getConnection();
         foreach ($plan['create'] as $date) {
-            // Idempotent: a concurrent materialization of the same date is absorbed by the UNIQUE.
-            $connection->executeStatement(
-                'INSERT INTO released_operating_room_slot
-                    (site_id, post_id, schedule_post_id, free_post_id, source, occurrence_date, period, start_time, end_time, surgeon_id, source_absence_id, status, created_at)
-                 VALUES (:site, NULL, NULL, :post, :source, :date, :period, :start, :end, NULL, NULL, :status, :createdAt)
-                 ON DUPLICATE KEY UPDATE id = id',
-                [
-                    'site'      => $post->getSite()?->getId(),
-                    'post'      => $post->getId(),
-                    'source'    => ReleasedRoomSlotSource::FREE_POST->value,
-                    'date'      => $date->format('Y-m-d'),
-                    'period'    => $post->getPeriod()->value,
-                    'start'     => $post->getStartTime()->format('H:i:s'),
-                    'end'       => $post->getEndTime()->format('H:i:s'),
-                    'status'    => ReleasedRoomSlotStatus::AVAILABLE->value,
-                    'createdAt' => $now->format('Y-m-d H:i:s'),
-                ],
-            );
+            $this->insertOccurrence($post, $date->format('Y-m-d'));
         }
 
         return $plan['impact'];
+    }
+
+    /** Idempotent: a concurrent materialization of the same date is absorbed by the UNIQUE. */
+    private function insertOccurrence(FreeSchedulePost $post, string $date, ?FreePostOccurrenceWithdrawReason $withdrawn = null): void
+    {
+        $now = Clock::get()->now()->format('Y-m-d H:i:s');
+        $this->em->getConnection()->executeStatement(
+            'INSERT INTO released_operating_room_slot
+                (site_id, post_id, schedule_post_id, free_post_id, source, occurrence_date, period, start_time, end_time, surgeon_id, source_absence_id, status, created_at, withdrawn_at, withdrawn_reason)
+             VALUES (:site, NULL, NULL, :post, :source, :date, :period, :start, :end, NULL, NULL, :status, :createdAt, :withdrawnAt, :withdrawnReason)
+             ON DUPLICATE KEY UPDATE id = id',
+            [
+                'site'      => $post->getSite()?->getId(),
+                'post'      => $post->getId(),
+                'source'    => ReleasedRoomSlotSource::FREE_POST->value,
+                'date'      => $date,
+                'period'    => $post->getPeriod()->value,
+                'start'     => $post->getStartTime()->format('H:i:s'),
+                'end'       => $post->getEndTime()->format('H:i:s'),
+                'status'    => ($withdrawn === null ? ReleasedRoomSlotStatus::AVAILABLE : ReleasedRoomSlotStatus::WITHDRAWN)->value,
+                'createdAt' => $now,
+                'withdrawnAt'     => $withdrawn !== null ? $now : null,
+                'withdrawnReason' => $withdrawn?->value,
+            ],
+        );
+    }
+
+    /**
+     * Lot 02b — dates of a converted post whose room is still used by what was published before the
+     * conversion: date → mission, null for a room already released by an absence. One query each.
+     *
+     * @return array<string, ?\App\Entity\Mission>
+     */
+    public function occupiedDates(FreeSchedulePost $post): array
+    {
+        $source = $post->getConvertedFromPost();
+        if ($source === null) {
+            return [];
+        }
+
+        return $this->occupancy->missionsByDate($source, $post->getStartDate())
+            + array_map(static fn () => null, $this->occupancy->releasedRoomsByDate($source, $post->getStartDate()));
+    }
+
+    private function stillOccupied(ReleasedOperatingRoomSlot $slot): ?string
+    {
+        $post = $slot->getFreePost();
+        $occupied = $post !== null ? $this->occupiedDates($post) : [];
+        $date = $slot->getOccurrenceDate()->format('Y-m-d');
+        if (!array_key_exists($date, $occupied)) {
+            return null;
+        }
+
+        return $occupied[$date] !== null
+            ? sprintf('Cette salle est encore occupée par la mission de %s : annulez-la d\'abord depuis le planning.', $occupied[$date]->getSurgeon()?->getDrName() ?? 'ce poste')
+            : 'Cette salle est déjà proposée à la suite d\'une absence.';
     }
 
     /**

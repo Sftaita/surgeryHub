@@ -21,10 +21,11 @@ interface Props {
   onEdit: (post: SurgeonSchedulePostV2) => void;
   onToggleActive: (post: SurgeonSchedulePostV2) => void;
   onManageExceptions: (post: SurgeonSchedulePostV2) => void;
+  onConvert?: (post: SurgeonSchedulePostV2) => void;
   exceptionCount?: number;
 }
 
-export function PostCard({ post, variant = "card", onEdit, onToggleActive, onManageExceptions, exceptionCount = 0 }: Props) {
+export function PostCard({ post, variant = "card", onEdit, onToggleActive, onManageExceptions, onConvert, exceptionCount = 0 }: Props) {
   const [menuAnchor, setMenuAnchor] = React.useState<HTMLElement | null>(null);
   const endingSoon = isEndingSoon(post.endDate);
 
@@ -59,7 +60,7 @@ export function PostCard({ post, variant = "card", onEdit, onToggleActive, onMan
             <Chip size="small" label="Désactivé" sx={{ height: 22, fontSize: 11.5, fontWeight: 700, bgcolor: "#F1F4F7", color: planningV2Colors.textMuted }} />
           )}
         </Stack>
-        <IconButton size="small" onClick={(e) => setMenuAnchor(e.currentTarget)} sx={{ color: planningV2Colors.textSecondary }}>
+        <IconButton size="small" aria-label="Actions du poste" onClick={(e) => setMenuAnchor(e.currentTarget)} sx={{ color: planningV2Colors.textSecondary }}>
           <MoreHorizIcon fontSize="small" />
         </IconButton>
         <Menu anchorEl={menuAnchor} open={!!menuAnchor} onClose={() => setMenuAnchor(null)}>
@@ -67,6 +68,9 @@ export function PostCard({ post, variant = "card", onEdit, onToggleActive, onMan
           <MenuItem onClick={() => { setMenuAnchor(null); onToggleActive(post); }}>
             {post.active ? "Désactiver" : "Réactiver"}
           </MenuItem>
+          {onConvert && post.active && post.type === "BLOCK" && (
+            <MenuItem onClick={() => { setMenuAnchor(null); onConvert(post); }}>Convertir en poste libre…</MenuItem>
+          )}
         </Menu>
       </Stack>
 

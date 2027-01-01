@@ -1,6 +1,6 @@
 import { choose, expect, notRun, scenario, seed, step, type App } from "../lib/recette";
 import { editor, line, missions } from "../lib/construction";
-import { ALERTS, ROOMS, dialog, mailsTo, managerRooms, notifs, ok, room, roomRow, rooms, slotAt, slots, toast } from "../lib/fgl";
+import { ALERTS, ROOMS, dialog, mailsTo, generated, managerRooms, notifs, ok, published, room, roomRow, rooms, slotAt, slots, toast } from "../lib/fgl";
 import type { Page } from "@playwright/test";
 
 const M = "Manager", S = "Chirurgien", POSTS = "/app/m/planning/v2";
@@ -131,4 +131,48 @@ scenario({ id: "G-21", role: M, expected: "Bruno a réservé la salle libre d'Al
 });
 scenario({ id: "G-22", role: "Manager et chirurgien", expected: "Publier ou réserver des dates libres n'envoie aucun e-mail aux chirurgiens ; seul le pool d'instrumentistes est prévenu lors d'une réservation." }, "Messages envoyés par le flux nominal", async (app) => {
   await post(app); await app.worker(); expect(await app.mails()).toEqual([]); await reserveApi(app, "Bruno", (await slotAt(app, W1)).id); await app.worker(); expect([...new Set((await app.mails()).map((m) => m.to))].sort()).toEqual(["ines", "iris"]);
+});
+
+// ── Conversion d'un poste nominatif (lot 02b) ────────────────────────────────
+// Anne opère chaque lundi matin à Alpha avec Ines ; converti à partir du 22 février 2027.
+const D0 = "2027-02-22", MONDAYS = ["2027-03-01", "2027-03-08", "2027-03-15", "2027-03-22", "2027-03-29"];
+const converted = async (app: App) => (await state(app)).filter((s) => s < "2027-04");
+const annePost = async (app: App) => { const r = (await app.sql(`SELECT active, end_date e FROM surgeon_schedule_post WHERE id=${seed.posts.anne}`))[0]; return `${r.active} ${r.e === null ? "sans fin" : String(r.e).slice(0, 10)}`; };
+async function conversion(p: Page, from = D0) {
+  await p.goto(POSTS); const go = p.getByRole("button", { name: "Actions du poste" }); await expect(p.getByRole("button", { name: /Anne/ }).first().or(go.first()).first()).toBeVisible();
+  if (!(await go.count())) await p.getByRole("button", { name: /Anne/ }).first().click();
+  await go.first().click(); await p.getByRole("menuitem", { name: /Convertir en poste libre/ }).click(); const d = dialog(p); await d.getByLabel("Poste libre à partir du").fill(from); return d;
+}
+scenario({ id: "G-23", role: "Manager et chirurgien", expected: "Mars est publié : l'aperçu liste les cinq lundis conservés avec Ines. Après la conversion, le poste d'Anne s'arrête le 21 février, ses missions ne bougent pas, seul le 22 février est proposé et Bruno peut le réserver. Personne n'est prévenu par la conversion.", tags: ["cross", "mobile"] }, "Convertir un poste nominatif en poste libre", async (app) => {
+  await published(app); const before = (await missions(app)).map(line); const since = (await app.mails()).length, seen = (await notifs(app)).length;
+  const p = await app.as("Manon"); const d = await conversion(p); await expect(d.getByText(/mission conservée \(Ines/)).toHaveCount(5); await expect(d.getByLabel("Titre du poste libre")).toHaveValue(/Lundi matin – Alpha/); await app.shot(p, "apercu");
+  await d.getByRole("button", { name: "Convertir" }).click(); await toast(p, /Poste libre créé à partir du 22 février 2027/);
+  expect(await annePost(app)).toBe("1 2027-02-21"); expect((await missions(app)).map(line)).toEqual(before); expect(await converted(app)).toEqual([`${D0} AVAILABLE`, ...MONDAYS.map((x) => `${x} WITHDRAWN`)]);
+  await app.worker(); expect((await app.mails()).length).toBe(since); expect((await notifs(app)).length).toBe(seen);
+  const b = await app.as("Bruno"); await rooms(b); const s = await slotAt(app, D0); await (await reserve(b, s.id)).click(); await toast(b, /réserv/i); expect(await mission(app, D0)).toEqual([`${D0} 08:00-13:00 Alpha Bruno à pourvoir OPEN`]); expect((await missions(app)).map(line)).toEqual(expect.arrayContaining(before));
+});
+scenario({ id: "G-24", role: M, expected: "Un planning de mars en construction empêche la conversion et l'écran dit lequel ; une fois supprimé, la conversion passe." }, "Conversion pendant la construction d'un planning", async (app) => {
+  const id = await generated(app); const p = await app.as("Manon"); let d = await conversion(p); await expect(d.getByText(/Un planning en construction couvre ces dates \(1(er)? mars 2027 – 31 mars 2027\)/)).toBeVisible(); await expect(d.getByRole("button", { name: "Convertir" })).toBeDisabled(); expect(await slots(app)).toEqual([]);
+  await ok(app, "Manon", "DELETE", `/api/planning/versions/${id}`); d = await conversion(p); await d.getByRole("button", { name: "Convertir" }).click(); await toast(p, /Poste libre créé/); expect(await converted(app)).toEqual([D0, ...MONDAYS].map((x) => `${x} AVAILABLE`));
+});
+scenario({ id: "G-25", role: M, expected: "Marc annule le 8 mars pendant que Manon regarde l'aperçu : sa confirmation est refusée, l'aperçu se met à jour, puis un double clic ne convertit qu'une fois." }, "Aperçu de conversion périmé puis double clic", async (app) => {
+  app.allowed.push(/409 POST .*convert-to-free-post/); const p = await app.as("Manon"); const d = await conversion(p); const go = d.getByRole("button", { name: "Convertir" }); await expect(go).toBeEnabled();
+  await ok(app, "Marc", "POST", `/api/planning/surgeon-posts/${seed.posts.anne}/exceptions`, { type: "CANCELLED", occurrenceDate: W1.replace("03-03", "03-08") });
+  await go.click(); await expect(d.getByText(/La situation de ce poste a changé depuis l'aperçu/)).toBeVisible(); await expect(d.getByText(/date annulée/)).toBeVisible(); expect(await slots(app)).toEqual([]); expect(await annePost(app)).toBe("1 sans fin");
+  await expect(go).toBeEnabled(); await go.dblclick(); await toast(p, /Poste libre créé/); await p.waitForTimeout(800); expect(Number(await app.one("SELECT COUNT(*) FROM free_schedule_post"))).toBe(1); expect((await slotAt(app, "2027-03-08")).status).toBe("WITHDRAWN");
+});
+scenario({ id: "G-26", role: M, expected: "La date d'une mission conservée n'a pas de bouton « Remettre à disposition ». La mission annulée depuis les missions, la date peut être remise et Bruno la voit." }, "Remettre une date après l'annulation de la mission conservée", async (app) => {
+  await published(app); const p = await app.as("Manon"); await (await conversion(p)).getByRole("button", { name: "Convertir" }).click(); await toast(p, /Poste libre créé/); const kept = occ(p, MONDAYS[0]); await expect(kept).toContainText(/Non proposée · mission conservée de .*Anne/); await expect(kept.getByRole("button", { name: "Remettre à disposition" })).toHaveCount(0);
+  app.allowed.push(/409 POST .*restore/); const s = await slotAt(app, MONDAYS[0]); expect((await app.api("Manon", "POST", `/api/planning/free-post-occurrences/${s.id}/restore`, {})).status).toBe(409);
+  const m = Number(await app.one(`SELECT id FROM mission WHERE DATE(start_at)='${MONDAYS[0]}' AND schedule_post_id=${seed.posts.anne}`)); await ok(app, "Manon", "POST", `/api/missions/${m}/cancel`, { reason: "Essai de recette" });
+  await free(p); await p.getByText(/Lundi matin – Alpha/).first().click(); await occ(p, MONDAYS[0]).getByRole("button", { name: "Remettre à disposition" }).click(); await toast(p, "Date remise à disposition"); expect((await slotAt(app, MONDAYS[0])).status).toBe("AVAILABLE"); const b = await app.as("Bruno"); await rooms(b); await expect(room(b, s.id)).toBeVisible();
+});
+scenario({ id: "G-27", role: M, expected: "Marc construit mars pendant que Manon convertit le poste d'Anne : sa génération est refusée, le planning recalculé ne contient plus Anne, et la publication ne double aucune salle." }, "Éditeur resté ouvert pendant une conversion", async (app) => {
+  app.allowed.push(/409 POST \/api\/planning\/v2\/generate/); const e = await editor(app); await expect(e.row(MONDAYS[0])).toContainText("Ines"); const p = await app.as("Marc"); await (await conversion(p)).getByRole("button", { name: "Convertir" }).click(); await toast(p, /Poste libre créé/);
+  await e.button(/^Générer/).click(); await expect(e.page.getByText(/Le planning a changé depuis la prévisualisation/)).toBeVisible(); await e.settled(); await expect(e.row(MONDAYS[0])).toHaveCount(0); await e.generate(); await e.deploy(); expect(await mission(app, MONDAYS[0])).toEqual([]); expect((await slotAt(app, MONDAYS[0])).status).toBe("AVAILABLE");
+});
+scenario({ id: "G-28", role: M, expected: "Une date passée, ou avant le début du poste, est refusée avec l'explication ; réseau coupé pendant la confirmation : message clair, rien n'est converti, un nouvel essai réussit." }, "Dates refusées et coupure réseau à la conversion", async (app) => {
+  app.allowed.push(/422 GET .*convert-to-free-post/, /ERR_|Failed to fetch|NetworkError|Network Error/i); const p = await app.as("Manon"); const d = await conversion(p, "2026-12-28"); await expect(d.getByText("La date de conversion ne peut pas être passée.")).toBeVisible(); const go = d.getByRole("button", { name: "Convertir" }); await expect(go).toBeDisabled();
+  await d.getByLabel("Poste libre à partir du").fill(D0); await expect(go).toBeEnabled(); await p.route(/convert-to-free-post$/, (r) => r.abort("internetdisconnected")); await go.click(); await expect(d.getByRole("alert")).toBeVisible(); await expect(d.getByText(/Request failed/)).toHaveCount(0); expect(await slots(app)).toEqual([]); expect(await annePost(app)).toBe("1 sans fin");
+  await p.unroute(/convert-to-free-post$/); await expect(go).toBeEnabled(); await go.click(); await toast(p, /Poste libre créé/); expect(await annePost(app)).toBe("1 2027-02-21");
 });

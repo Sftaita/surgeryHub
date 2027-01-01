@@ -19,7 +19,7 @@ const card = (p: Page, surgeon: string) => p.getByRole("button", { name: new Reg
 /** Boutons à icône seule (ils n'ont ni libellé ni infobulle). */
 const icons = (s: Page | Locator) => s.locator("main button:not([title]):not([aria-label]), .MuiDrawer-paper button:not([title]):not([aria-label])").filter({ hasNotText: /\S/ });
 /** Menu « … » du poste affiché. */
-async function menu(p: Page, surgeon: string, item: string) { await p.goto(POSTS); if (item === "Réactiver") await p.getByRole("button", { name: /Afficher les postes désactivés/ }).click(); await card(p, surgeon).click(); await icons(p).first().click(); await p.getByRole("menuitem", { name: item }).click(); }
+async function menu(p: Page, surgeon: string, item: string) { await p.goto(POSTS); if (item === "Réactiver") await p.getByRole("button", { name: /Afficher les postes désactivés/ }).click(); await card(p, surgeon).click(); await p.getByRole("button", { name: "Actions du poste" }).first().click(); await p.getByRole("menuitem", { name: item, exact: true }).click(); }
 const people = async (p: Page, kind: "surgeons" | "instrumentists", who: string) => { await p.goto(`/app/m/${kind}`); await p.getByRole("row").filter({ hasText: who }).getByRole("button", { name: "Ouvrir" }).click(); await expect(p.getByRole("heading", { name: kind === "surgeons" ? "Fiche chirurgien" : "Fiche instrumentiste" })).toBeVisible(); };
 const confirmDelete = (p: Page) => dialog(p).getByRole("button", { name: /Retirer|Supprimer|Confirmer/ }).last().click();
 

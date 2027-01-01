@@ -22,6 +22,9 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  * - FREE_POST_COMMITMENT_NOT_ACKNOWLEDGED — recette D-194 (A-04) : réservation d'une date de poste
  *   libre sans l'accusé de l'engagement ferme (D-2) que seul l'écran actuel envoie — un frontend
  *   ancien (en cache) ne réserve jamais sans avoir montré l'avertissement.
+ * - FREE_POST_CONVERSION_DRAFT    — lot 02b : un planning en construction couvre les dates à convertir.
+ * - FREE_POST_CONVERSION_CHANGED  — lot 02b : la situation relue n'est plus celle de l'aperçu confirmé.
+ * - FREE_POST_ROOM_OCCUPIED       — lot 02b : la salle est encore occupée par une mission du poste converti.
  */
 class FreePostConflictException extends ConflictHttpException
 {
@@ -31,6 +34,9 @@ class FreePostConflictException extends ConflictHttpException
     public const MISSION_STARTED = 'FREE_POST_MISSION_STARTED';
     public const CANCELLATION_PENDING = 'FREE_POST_CANCELLATION_PENDING';
     public const CANCELLATION_DECIDED = 'FREE_POST_CANCELLATION_DECIDED';
+    public const CONVERSION_DRAFT = 'FREE_POST_CONVERSION_DRAFT';
+    public const CONVERSION_CHANGED = 'FREE_POST_CONVERSION_CHANGED';
+    public const ROOM_OCCUPIED = 'FREE_POST_ROOM_OCCUPIED';
     public const COMMITMENT_NOT_ACKNOWLEDGED = 'FREE_POST_COMMITMENT_NOT_ACKNOWLEDGED';
 
     /** @param array<string, mixed> $extra */

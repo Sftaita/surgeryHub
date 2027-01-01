@@ -892,6 +892,8 @@ export interface FreeSchedulePostV2 {
   horizonEnd: string;
   createdAt: string;
   createdBy: { id: number; name: string } | null;
+  /** Lot 02b — the nominative post this free post took over from. */
+  convertedFrom?: { postId: number; surgeonName: string | null } | null;
   allowedActions: { edit: boolean; deactivate: boolean; reactivate: boolean };
 }
 
@@ -938,6 +940,24 @@ export interface FreePostPreviewV2 {
   impact: FreePostImpactV2 | null;
 }
 
+/** Lot 02b — what the conversion of a nominative post would do, computed by the server. */
+export interface FreePostConversionPreviewV2 {
+  effectiveDate: string;
+  nominativeEnd: string;
+  endDate: string | null;
+  suggestedTitle: string;
+  hours: { startTime: string; endTime: string } | null;
+  horizonEnd: string;
+  offeredDates: string[];
+  withheld: Array<{ date: string; reason: "MISSION" | "RELEASED_ROOM" | "EXCEPTION"; mission: KeptMissionV2 | null }>;
+  manualExceptions: Array<{ date: string; type: string; movedTo: string | null; startTime: string | null; endTime: string | null }>;
+  blockingDrafts: Array<{ versionId: number | null; periodStart: string; periodEnd: string }>;
+  /** To send back with the conversion: refused if the situation changed since. */
+  fingerprint: string;
+}
+
+export interface KeptMissionV2 { id: number; status: string; surgeon: string | null; instrumentist: string | null }
+
 export type FreePostWithdrawnReason = "MANAGER_EXCEPTION" | "POST_DEACTIVATED" | "POST_CHANGED" | "RESERVATION_CANCELLED";
 
 export interface FreePostOccurrenceV2 {
@@ -951,5 +971,7 @@ export interface FreePostOccurrenceV2 {
   reservedBy: { id: number; name: string } | null;
   reservedAt: string | null;
   mission: { id: number; status: string } | null;
+  /** Lot 02b — room still used by what was published before the conversion (mission null: released by an absence). */
+  occupiedBy?: { mission: KeptMissionV2 | null } | null;
   allowedActions: { withdraw: boolean; restore: boolean; reschedule: boolean };
 }
