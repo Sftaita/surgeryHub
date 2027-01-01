@@ -8107,7 +8107,7 @@ sur un endpoint d'un autre compte → **409** `{ "code": "PUSH_SUBSCRIPTION_FORE
 
 Firewall `push_device` (aucun authentificateur JWT), plafond global de 600 requêtes/minute par route
 (429 au-delà ; le service worker garde alors ses accusés en file et les renvoie plus tard). Global et
-non par IP : sans proxys de confiance configurés, l'adresse client vue par Symfony est celle du proxy.
+non par IP : tout un hôpital peut partager une adresse.
 
 ```json
 { "receipts": [ { "receipt": "clé de l'envoi (base64url)", "event": "RECEIVED", "at": 1761835200000 } ] }
