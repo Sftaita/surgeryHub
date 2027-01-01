@@ -1,0 +1,496 @@
+{
+ "contexte": {
+  "titre": "Recette navigateur de SurgicalHub, version corrigée",
+  "intro": "Scénarios joués à l'écran dans de vrais navigateurs, sur des données fictives et dans un environnement isolé. Chaque scénario a tourné sur la version corrigée (PR #139) et sur la version en production, avec la même suite. Un défaut connu et non corrigé reste compté en échec, avec sa référence au backlog.",
+  "recommandations": [
+   "Décider si BL-130 et BL-005 bloquent le déploiement de la PR #139.",
+   "Choisir une option contre la perte de saisie hors connexion (BL-142) ; recommandée : prévenir d'abord, conserver sur l'appareil ensuite.",
+   "Désigner un appareil pour le test push.",
+   "Rejouer la suite exhaustive avant chaque mise en production qui touche le planning, la facturation ou les comptes.",
+   "D-198 / BL-141 reste ouvert jusqu'à la validation définitive."
+  ],
+  "modules": {
+   "A": "Construction du planning",
+   "B": "Éditeur de construction",
+   "C": "Postes ponctuels",
+   "D": "Brouillons",
+   "E": "Conflits",
+   "F": "Absences et remplacements",
+   "G": "Postes libres (D-194)",
+   "H": "Publication",
+   "I": "Notifications et e-mails",
+   "J": "PDF et exports",
+   "K": "Rôles et connexion",
+   "L": "Régression générale",
+   "M": "Ergonomie et écrans",
+   "N": "Vérifications prioritaires",
+   "X": "Scénarios combinés"
+  },
+  "depot": "https://github.com/Sftaita/surgeryHub/blob/test/recette-e2e-d198/e2e/",
+  "preuves": "https://github.com/Sftaita/surgeryHub/tree/recette-preuves/d198/apres/",
+  "versions": [
+   [
+    "Version corrigée, PR #139, commit c1b9815f",
+    "https://github.com/Sftaita/surgeryHub/pull/139",
+    "PR #139"
+   ],
+   [
+    "Campagne sur la version corrigée, commit 592edc3f (suite + correctifs)",
+    "https://github.com/Sftaita/surgeryHub/actions/runs/53120712579",
+    "résultats GitHub"
+   ],
+   [
+    "Version en production, v2026.12.31-prod, commit 59ea1ff6",
+    "https://github.com/Sftaita/surgeryHub/commit/59ea1ff6965a3790d4f9fc6fa1a5bdb6c7457333",
+    "59ea1ff6"
+   ],
+   [
+    "Campagne de comparaison sur la version en production, commit 58fd351c",
+    "https://github.com/Sftaita/surgeryHub/actions/runs/53118656824",
+    "résultats GitHub"
+   ],
+   [
+    "Suite de tests",
+    "https://github.com/Sftaita/surgeryHub/pull/141",
+    "PR #141"
+   ],
+   [
+    "Captures avant et après correctifs",
+    "https://github.com/Sftaita/surgeryHub/tree/recette-preuves/d198",
+    "branche recette-preuves/d198"
+   ]
+  ]
+ },
+ "reserves": [
+  "G-05, poste libre avec instrumentiste préaffectée : fonction jamais livrée. Elle dépend des lots 04 et 05 de D-194 et de quatre décisions.",
+  "L-125, notification push sur un vrai téléphone : non joué. Il faut un appareil autorisé ; la méthode est décrite dans les compléments de recette.",
+  "WebKit sous Linux est le moteur de Safari, pas Safari sur un iPhone réel.",
+  "Les montants et les volumes sont ceux de données de test : la charge réelle n'est pas mesurée.",
+  "Deux défauts majeurs antérieurs restent ouverts : l'e-mail du décompte instrumentiste ne part jamais (BL-130) et les essais de mot de passe sont illimités (BL-005).",
+  "Encodage hors connexion : un geste en attente est perdu si la page est fermée avant le retour du réseau (BL-142)."
+ ],
+ "anomalies": [
+  {
+   "id": "AN-01",
+   "gravite": "Majeure",
+   "scenarios": [
+    "H-06"
+   ],
+   "titre": "Un second manager peut republier un planning déjà publié",
+   "etapes": "Deux managers ouvrent le même brouillon. Le premier le déploie. Le second clique ensuite sur « Déployer » dans son onglet resté ouvert.",
+   "observe": "Le second déploiement est accepté et tous les e-mails du planning repartent. Une version archivée entre-temps redeviendrait active.",
+   "cause": "PlanningDeploymentService::deploy() ne vérifiait pas que la version était encore un brouillon.",
+   "correctif": "Version verrouillée et contrôlée pendant la transaction ; refus 409 en français, aucun second envoi.",
+   "capture": "results-avant/preuves/chromium/H-06/second-manager.png"
+  },
+  {
+   "id": "AN-02",
+   "gravite": "Moyenne",
+   "scenarios": [
+    "D-10"
+   ],
+   "titre": "Un double clic sur « Enregistrer » prépare la suppression du poste ajouté",
+   "etapes": "Ajouter un poste ponctuel, puis double-cliquer sur « Enregistrer les modifications ».",
+   "observe": "Avec deux clics quasi instantanés, deux enregistrements partent. Le poste est bien créé, puis l'écran le marque « à retirer » : enregistrer de nouveau le supprimerait. À vitesse humaine (120 ms entre les clics), le défaut n'apparaît pas (D-16).",
+   "cause": "Le bouton n'était désactivé qu'au rendu suivant ; la seconde réponse était interprétée comme une annulation de l'ajout.",
+   "correctif": "Une seule opération à la fois, verrouillée dès le premier clic.",
+   "capture": "results-avant/preuves/chromium/D-10/echec-0-Manon.png"
+  },
+  {
+   "id": "AN-03",
+   "gravite": "Majeure",
+   "scenarios": [
+    "D-05",
+    "D-06",
+    "H-11"
+   ],
+   "titre": "Les modifications non enregistrées se perdent sans avertissement",
+   "etapes": "Modifier une occurrence, puis recharger la page, changer d'onglet ou cliquer sur « Quitter la modification ».",
+   "observe": "Tout est perdu, sans question.",
+   "cause": "Aucune protection de sortie n'existait sur l'écran Construire.",
+   "correctif": "Confirmation avant de quitter, pour l'onglet, la navigation, le rechargement et « Quitter la modification ».",
+   "capture": "results-avant/preuves/chromium/D-05/echec-0-Manon.png"
+  },
+  {
+   "id": "AN-04",
+   "gravite": "Moyenne",
+   "scenarios": [
+    "D-09",
+    "H-05"
+   ],
+   "titre": "Un double clic sur « Générer » ou « Déployer » envoie deux demandes",
+   "etapes": "Double-cliquer sur le bouton.",
+   "observe": "Deux appels partent au serveur. Aucun doublon de mission n'a été constaté en base.",
+   "cause": "Même cause que AN-02.",
+   "correctif": "Même verrou que AN-02, complété par le contrôle serveur de AN-01."
+  },
+  {
+   "id": "AN-05",
+   "gravite": "Moyenne",
+   "scenarios": [
+    "J-02"
+   ],
+   "titre": "Le PDF du chirurgien n'indique pas le site",
+   "etapes": "Publier un planning sur deux sites, puis ouvrir la pièce jointe reçue par un chirurgien.",
+   "observe": "Date, horaires et instrumentiste sont présents, mais pas le lieu.",
+   "cause": "Le modèle planning_surgeon.html.twig n'avait pas de colonne Site.",
+   "correctif": "Colonne Site ajoutée.",
+   "capture": "results-avant/preuves/chromium/J-02/echec-0-Manon.png"
+  },
+  {
+   "id": "AN-06",
+   "gravite": "Moyenne",
+   "scenarios": [
+    "X-07"
+   ],
+   "titre": "Après un aperçu expiré, une nouvelle tentative immédiate est encore refusée",
+   "etapes": "Modifier un poste récurrent pendant qu'un aperçu est ouvert, cliquer sur « Générer », puis recliquer dès le message.",
+   "observe": "Le bouton redevient actif avant la fin du recalcul : second refus, avec le même message.",
+   "cause": "Le recalcul était lancé sans que l'opération attende sa fin.",
+   "correctif": "« Générer » reste indisponible jusqu'à la fin du recalcul."
+  },
+  {
+   "id": "AN-07",
+   "gravite": "Moyenne",
+   "scenarios": [
+    "H-07"
+   ],
+   "titre": "La case « Envoyer les PDFs » n'a aucun effet",
+   "etapes": "Décocher la case, puis déployer.",
+   "observe": "Les e-mails et les PDF partent quand même.",
+   "cause": "L'option a été retirée du serveur (D-058), mais la case est restée à l'écran.",
+   "correctif": "Case retirée et remplacée par une phrase : les récapitulatifs partent à chaque déploiement. À confirmer."
+  },
+  {
+   "id": "AN-08",
+   "gravite": "Mineure",
+   "scenarios": [
+    "A-09",
+    "D-07"
+   ],
+   "titre": "Certains refus s'affichent en anglais technique",
+   "etapes": "Générer une période qui a déjà un brouillon, ou provoquer une erreur du serveur.",
+   "observe": "« Request failed with status code 409 ».",
+   "cause": "Le message du serveur n'était pas lu dans toutes ses formes.",
+   "correctif": "Message du serveur affiché, sinon une phrase en français."
+  },
+  {
+   "id": "AN-09",
+   "gravite": "Mineure",
+   "scenarios": [
+    "E-09",
+    "E-04"
+   ],
+   "titre": "Des appels refusés partent pendant la saisie des horaires",
+   "etapes": "Saisir une heure de fin antérieure au début.",
+   "observe": "Requêtes de disponibilité refusées en 400, sans effet visible.",
+   "cause": "La disponibilité était demandée même pour un horaire invalide.",
+   "correctif": "Plus d'appel tant que l'horaire est invalide."
+  },
+  {
+   "id": "AN-10",
+   "gravite": "Majeure",
+   "scenarios": [
+    "J-20",
+    "J-21",
+    "J-23",
+    "J-25"
+   ],
+   "titre": "Les boutons PDF de la facturation répondent « non autorisé »",
+   "etapes": "Ouvrir une facture, un décompte ou une note de correction, puis cliquer sur « Télécharger PDF ».",
+   "observe": "L'onglet ouvert reçoit une erreur 401. Les PDF joints aux e-mails sont corrects.",
+   "cause": "Le bouton était un simple lien : la session n'était pas transmise.",
+   "correctif": "Téléchargement avec la session, par un bouton commun aux cinq écrans.",
+   "capture": "results-avant/preuves/chromium/J-20/echec-0-Manon.png"
+  },
+  {
+   "id": "AN-11",
+   "gravite": "Majeure",
+   "scenarios": [
+    "L-06"
+   ],
+   "titre": "Un poste récurrent désactivé ne peut plus être réactivé",
+   "etapes": "Désactiver un poste dans Configuration → Postes, puis rouvrir l'écran.",
+   "observe": "Le poste disparaît, et le chirurgien aussi si c'était son seul poste.",
+   "cause": "L'écran ne chargeait que les postes actifs.",
+   "correctif": "Bouton « Afficher les postes désactivés ».",
+   "capture": "results-avant/preuves/chromium/L-06/echec-0-Manon.png"
+  },
+  {
+   "id": "AN-12",
+   "gravite": "Majeure",
+   "scenarios": [
+    "L-115"
+   ],
+   "titre": "Le « CA généré » du tableau de bord est faux",
+   "etapes": "Valoriser une mission à 350 € pour la firme et 200 € pour l'instrumentiste, puis ouvrir le tableau de bord.",
+   "observe": "550 € affichés au lieu de 350 €.",
+   "cause": "L'écran additionnait recettes et rémunérations.",
+   "correctif": "Recettes des firmes seules, comme dans les statistiques.",
+   "capture": "results-avant/preuves/chromium/L-115/echec-0-Manon.png"
+  },
+  {
+   "id": "AN-13",
+   "gravite": "Majeure",
+   "scenarios": [
+    "L-126"
+   ],
+   "titre": "Créer un utilisateur sans téléphone est impossible",
+   "etapes": "Utilisateurs → Créer, tout remplir sauf « Téléphone (optionnel) ».",
+   "observe": "« Numéro invalide » : rien n'est créé tant que l'indicatif +32 prérempli n'est pas effacé.",
+   "cause": "L'indicatif seul était traité comme un numéro.",
+   "correctif": "L'indicatif seul vaut « sans téléphone ».",
+   "capture": "results-avant/preuves/chromium/L-126/echec-0-Ada.png"
+  },
+  {
+   "id": "AN-14",
+   "gravite": "Majeure",
+   "scenarios": [
+    "M-11"
+   ],
+   "titre": "Une panne du serveur ressemble à une liste vide",
+   "etapes": "Ouvrir Firmes, Décomptes, Statistiques, Aujourd'hui ou Offres pendant que le serveur répond en erreur.",
+   "observe": "Aucun message.",
+   "cause": "L'état d'erreur n'était pas traité sur ces écrans.",
+   "correctif": "Message « Impossible de charger les données » avec « Réessayer ».",
+   "capture": "results-avant/preuves/chromium/M-11/echec-0-Manon.png"
+  },
+  {
+   "id": "AN-15",
+   "gravite": "Moyenne",
+   "scenarios": [
+    "L-04",
+    "L-36",
+    "F-22"
+   ],
+   "titre": "Un double clic crée un poste récurrent, une demande de mission ou une absence en double",
+   "etapes": "Double-cliquer très vite sur le bouton d'enregistrement.",
+   "observe": "Deux éléments identiques sont créés.",
+   "cause": "Aucun verrou avant la réponse du serveur.",
+   "correctif": "Le second clic d'un double clic est ignoré."
+  },
+  {
+   "id": "AN-16",
+   "gravite": "Mineure",
+   "scenarios": [
+    "L-37",
+    "L-70",
+    "L-35",
+    "F-20"
+   ],
+   "titre": "Refus du serveur affichés en anglais ou avec des noms techniques",
+   "etapes": "Inviter une adresse déjà utilisée, prendre une offre en conflit (BL-135) ou inverser deux dates.",
+   "observe": "« Request failed with status code 409 », « endDate doit être… ».",
+   "cause": "Message du serveur non lu sur plusieurs écrans, ou rédigé avec des noms de champs.",
+   "correctif": "Message lu partout, textes en français."
+  },
+  {
+   "id": "AN-17",
+   "gravite": "Mineure",
+   "scenarios": [
+    "G-16"
+   ],
+   "titre": "Date retirée sans libellé après l'annulation d'une réservation",
+   "etapes": "Annuler une réservation de poste libre en retirant la date, puis ouvrir le détail du poste.",
+   "observe": "La ligne n'a aucun statut.",
+   "cause": "Motif RESERVATION_CANCELLED inconnu de l'écran.",
+   "correctif": "« Retirée (réservation annulée) »."
+  },
+  {
+   "id": "AN-18",
+   "gravite": "Mineure",
+   "scenarios": [
+    "L-81",
+    "L-116"
+   ],
+   "titre": "Statut trompeur d'une mission annulée ou à venir",
+   "etapes": "Ouvrir le planning du chirurgien après une annulation (BL-137), ou la fiche d'une mission dans cinq jours.",
+   "observe": "« À couvrir » pour une mission annulée, « En cours » pour une mission à venir.",
+   "cause": "Libellés qui ignoraient le statut réel.",
+   "correctif": "« Sans instrumentiste » et « Confirmée »."
+  },
+  {
+   "id": "AN-19",
+   "gravite": "Mineure",
+   "scenarios": [
+    "L-102"
+   ],
+   "titre": "Supprimer une firme utilisée affiche une erreur interne",
+   "etapes": "Firmes → Supprimer une firme qui a du matériel ou des factures.",
+   "observe": "« Internal server error ». La firme est conservée.",
+   "cause": "Contrainte de la base non traduite.",
+   "correctif": "Refus 409 expliqué, avec la désactivation comme solution."
+  },
+  {
+   "id": "AN-20",
+   "gravite": "Mineure",
+   "scenarios": [
+    "K-21"
+   ],
+   "titre": "Connexion sans réseau : message en anglais",
+   "etapes": "Se connecter sans réseau.",
+   "observe": "« Network Error ».",
+   "cause": "Le texte technique passait avant le message français.",
+   "correctif": "« Serveur injoignable. Vérifie ta connexion internet. »"
+  },
+  {
+   "id": "AN-21",
+   "gravite": "Mineure",
+   "scenarios": [
+    "M-12"
+   ],
+   "titre": "« 0 mission » ou « Aucune offre » affiché pendant le chargement",
+   "etapes": "Ouvrir le suivi des encodages ou les offres sur une connexion lente.",
+   "observe": "Un faux vide s'affiche avant la réponse.",
+   "cause": "Valeur absente traitée comme zéro.",
+   "correctif": "« Chargement… » ou rien tant que la réponse n'est pas arrivée."
+  },
+  {
+   "id": "AN-22",
+   "gravite": "Mineure",
+   "scenarios": [
+    "M-04"
+   ],
+   "titre": "Onglets et boutons coupés sur petit écran",
+   "etapes": "Ouvrir Demandes chirurgien, Suivi des encodages ou Construire sur un téléphone de 390 px.",
+   "observe": "Onglets hors écran, textes de boutons qui débordent, étape « Déployer » coupée. Sur tablette, sélecteur de mois illisible sur l'en-tête vert.",
+   "cause": "Mises en page prévues pour un écran large.",
+   "correctif": "Onglets défilables, boutons et étapes à la ligne, fond blanc sous le sélecteur."
+  },
+  {
+   "id": "AN-23",
+   "gravite": "Mineure",
+   "scenarios": [
+    "L-110",
+    "M-17"
+   ],
+   "titre": "Statuts techniques et montants mal formatés",
+   "etapes": "Ouvrir une note de crédit, puis le tableau de bord.",
+   "observe": "« SENT », « GENERATED », « 350.00 EUR ».",
+   "cause": "Valeurs affichées telles quelles.",
+   "correctif": "Statuts en français ; montants au format belge dans le tableau de bord, les listes et les statistiques. Reste le détail des factures, décomptes et tarifs (« 50.00 € ») : BL-143."
+  },
+  {
+   "id": "AN-24",
+   "gravite": "Mineure",
+   "scenarios": [
+    "K-14",
+    "N-09"
+   ],
+   "titre": "Un compte suspendu lit « Email ou mot de passe incorrect »",
+   "etapes": "Se connecter avec un compte suspendu.",
+   "observe": "La suspension n'est pas mentionnée.",
+   "cause": "Tous les refus de connexion ont le même message.",
+   "correctif": "Après des identifiants corrects seulement : « Votre compte est actuellement suspendu. Veuillez contacter votre administrateur pour obtenir davantage d'informations. » Identifiants faux : message générique inchangé (arbitrage du 1er janvier)."
+  },
+  {
+   "id": "AN-25",
+   "gravite": "Mineure",
+   "scenarios": [
+    "M-13",
+    "N-15"
+   ],
+   "titre": "Hors connexion pendant l'encodage, aucun message",
+   "etapes": "Couper le réseau, puis appuyer sur « + ».",
+   "observe": "Les boutons se grisent sans explication. Rien n'est perdu ni doublé au retour du réseau.",
+   "cause": "Opération mise en attente par l'application (hypothèse).",
+   "correctif": "Non corrigé : étude et options dans docs/audits/2027-01-01-recette-d198-complements.md (BL-142)."
+  },
+  {
+   "id": "AN-26",
+   "gravite": "Moyenne",
+   "scenarios": [
+    "N-11"
+   ],
+   "titre": "Se déconnecter perd les modifications sans prévenir",
+   "etapes": "Modifier une ligne dans Générer planning, puis menu du compte → Se déconnecter.",
+   "observe": "La session se ferme aussitôt, la modification est perdue.",
+   "cause": "La déconnexion ne passait pas par la confirmation des autres sorties d'écran.",
+   "correctif": "Même confirmation « Quitter sans enregistrer ? »."
+  },
+  {
+   "id": "AN-27",
+   "gravite": "Mineure",
+   "scenarios": [
+    "N-08"
+   ],
+   "titre": "Créer un utilisateur avec une adresse déjà prise : « Une erreur est survenue. »",
+   "etapes": "Utilisateurs → Créer avec l'adresse d'un compte existant.",
+   "observe": "Le motif n'est pas affiché. Aucun doublon créé.",
+   "cause": "La fenêtre lisait un champ que le serveur n'envoie pas.",
+   "correctif": "Motif affiché, en français."
+  },
+  {
+   "id": "AN-28",
+   "gravite": "Majeure",
+   "scenarios": [
+    "L-112"
+   ],
+   "titre": "L'e-mail du décompte instrumentiste n'est jamais envoyé (BL-130)",
+   "etapes": "Décompte généré → Envoyer.",
+   "observe": "L'envoi échoue. Le PDF reste téléchargeable.",
+   "cause": "Filtre inexistant dans le modèle d'e-mail. Antérieur à D-198.",
+   "correctif": "Non corrigé : suivi au backlog."
+  },
+  {
+   "id": "AN-29",
+   "gravite": "Majeure",
+   "scenarios": [
+    "K-22"
+   ],
+   "titre": "Essais de mot de passe illimités (BL-005)",
+   "etapes": "Saisir de mauvais mots de passe à la suite.",
+   "observe": "Aucune limite.",
+   "cause": "Aucune limitation configurée. Antérieur à D-198.",
+   "correctif": "Non corrigé : suivi au backlog."
+  },
+  {
+   "id": "AN-30",
+   "gravite": "Moyenne",
+   "scenarios": [
+    "K-28"
+   ],
+   "titre": "Mot de passe oublié indisponible (BL-115)",
+   "etapes": "Connexion → Mot de passe oublié.",
+   "observe": "« Fonctionnalité bientôt disponible ».",
+   "cause": "Parcours non développé.",
+   "correctif": "Non corrigé : décision produit, suivie au backlog."
+  },
+  {
+   "id": "AN-31",
+   "gravite": "Mineure",
+   "scenarios": [
+    "L-69"
+   ],
+   "titre": "Offre prise par quelqu'un d'autre : « Accès refusé » (BL-134)",
+   "etapes": "Deux instrumentistes prennent la même offre.",
+   "observe": "La seconde lit un message trompeur et change de page. Une seule attribution.",
+   "cause": "L'écran ne lit pas le motif du serveur.",
+   "correctif": "Non corrigé : suivi au backlog."
+  },
+  {
+   "id": "AN-32",
+   "gravite": "Mineure",
+   "scenarios": [
+    "L-71"
+   ],
+   "titre": "Offres incompatibles encore listées (BL-136)",
+   "etapes": "Ouvrir les offres avec une mission au même moment.",
+   "observe": "L'offre est proposée, puis refusée au clic.",
+   "cause": "La liste ne signale pas l'incompatibilité.",
+   "correctif": "Non corrigé : décision attendue, suivie au backlog."
+  },
+  {
+   "id": "AN-33",
+   "gravite": "Mineure",
+   "scenarios": [
+    "L-19"
+   ],
+   "titre": "Affiliation annoncée retirée alors qu'elle existe encore",
+   "etapes": "Fiche d'une personne → Ajouter un site, puis Retirer aussitôt, pendant « En cours de synchronisation ».",
+   "observe": "« Affiliation retirée. » s'affiche, mais rien n'est envoyé au serveur : l'affiliation reste. Le refus du dernier site s'affichait en anglais.",
+   "cause": "L'écran traitait la ligne pas encore enregistrée comme déjà supprimée. Le premier passage de L-19 l'avait laissé passer : il jugeait l'absence d'offres sur une page encore en chargement. Toutes les vérifications d'absence attendent désormais les réponses du serveur.",
+   "correctif": "« Retirer » inactif tant que l'ajout n'est pas enregistré ; refus du dernier site en français."
+  }
+ ]
+}

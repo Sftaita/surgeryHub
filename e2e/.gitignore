@@ -1,0 +1,7 @@
+/node_modules/
+/.run/
+/results/
+/test-results/
+/playwright-report/
+/rapport/
+/results-avant/
