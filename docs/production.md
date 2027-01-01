@@ -268,6 +268,7 @@ deploy/deploy.sh prepare "$SHA"           # .deploy-dist/surgicalhub-<SHA>.tar.g
 | Contrôle | Règle |
 |---|---|
 | Commit autorisé | SHA complet, commit fusionné sur `origin/main` |
+| Recette exhaustive | La dernière campagne (`recette-rapport/…`) d'un contenu déployé identique est réussie. Sinon : *Actions → Recette navigateur → Run workflow*, `ref` = le SHA. `RECETTE=off` passe outre et le signale |
 | Contenu | `git archive` du commit, sans aucun fichier du disque |
 | Périmètre | Dérivé de `deploy/production/docker-compose.yml` et des instructions `COPY` de ses Dockerfiles ; `docker/` est inclus |
 | Version | `backend/REVISION` et le bundle frontend portent le SHA |
