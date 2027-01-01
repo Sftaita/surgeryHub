@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useEffect, useId, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import { Box, useMediaQuery } from "@mui/material";
 import { useAuth } from "../auth/AuthContext";
 import { consumeSessionExpired } from "../auth/authStorage";
@@ -17,7 +17,7 @@ function getNiceErrorMessage(err: any): string {
   // Sent by the server only once the credentials are proven correct.
   if (err?.response?.data?.code === "ACCOUNT_SUSPENDED") return err.response.data.message;
   if (status === 401) return "Email ou mot de passe incorrect.";
-  if (status === 429) return "Trop de tentatives. Réessaie dans quelques instants.";
+  if (status === 429) return err.response.data?.message ?? "Trop de tentatives. Réessayez dans quelques instants.";
   if (status >= 500) return "Erreur serveur. Réessaie plus tard.";
   if (!err?.response) return "Serveur injoignable. Vérifie ta connexion internet.";
   return "Connexion impossible. Réessaie.";
@@ -432,8 +432,8 @@ export default function LoginPage() {
         </Box>
         <Box sx={{ flex: 1 }} />
         <Box
-          component="a"
-          onClick={notAvailableYet}
+          component={RouterLink}
+          to="/forgot-password"
           sx={{ fontSize: 14, fontWeight: 600, color: GREEN_700, cursor: "pointer", textDecoration: "none" }}
         >
           Mot de passe oublié&nbsp;?

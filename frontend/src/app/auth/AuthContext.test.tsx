@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, act } from "@testing-library/react";
 import { AuthProvider, useAuth } from "./AuthContext";
+import { queryClient } from "../providers/queryClient";
 import { writeAuth, readAuth } from "./authStorage";
 import { dispatchSessionExpired } from "./sessionExpiredEvent";
 
@@ -191,5 +192,21 @@ describe("AuthContext", () => {
     });
 
     await waitFor(() => expect(screen.getByTestId("status").textContent).toBe("anonymous"));
+  });
+
+  // BL-142 — vider les données à la fin d'une session ne doit rien retirer à un visiteur (page d'invitation).
+  it("garde les données d'un visiteur, efface celles d'une session terminée", async () => {
+    queryClient.setQueryData(["invitation"], "publique");
+    renderProbe();
+    await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("anonymous"));
+    expect(queryClient.getQueryData(["invitation"])).toBe("publique");
+
+    vi.mocked(loginRequest).mockResolvedValue({ accessToken: "a", refreshToken: "r" });
+    vi.mocked(apiClient.get).mockResolvedValue({ data: { id: 1, role: "INSTRUMENTIST" } });
+    await act(async () => screen.getByText("login").click());
+    await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("authenticated"));
+    queryClient.setQueryData(["missionEncoding", 1], "privée");
+    act(() => screen.getByText("logout").click());
+    await waitFor(() => expect(queryClient.getQueryData(["missionEncoding", 1])).toBeUndefined());
   });
 });

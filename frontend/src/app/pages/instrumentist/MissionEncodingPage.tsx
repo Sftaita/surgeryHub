@@ -11,6 +11,8 @@ import type { UserRef } from "../../features/missions/api/missions.types";
 import { getEncodingBackTarget } from "../../layouts/scrollRestoration";
 import { resolveApiAssetUrl } from "../../api/apiAssetUrl";
 import { fetchMissionEncoding } from "../../features/encoding/api/encoding.api";
+import { usePendingWrites } from "../../features/encoding/pendingWrites";
+import { LeaveEncodingGuard } from "../../features/encoding/components/PendingWritesNotice";
 import InterventionsSection from "../../features/encoding/components/InterventionsSection";
 import { EncodeHeader } from "../../features/encoding/components/EncodeHeader";
 import { MissionReadOnlyCard } from "../../features/encoding/components/MissionReadOnlyCard";
@@ -60,6 +62,7 @@ export default function MissionEncodingPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
+  const unsent = usePendingWrites().length;
   const [openSubmit, setOpenSubmit] = React.useState(false);
   const [openEditHours, setOpenEditHours] = React.useState(false);
   // Aucun timestamp de sauvegarde n'existe côté backend (MissionEncodingResponse
@@ -199,13 +202,14 @@ export default function MissionEncodingPage() {
 
   return (
     <Box>
+      <LeaveEncodingGuard />
       <EncodeHeader
         missionId={mission.id}
         dateLabel={dateLabel}
         typeLabel={missionTypeLabel(mission.type)}
         onBack={handleBack}
         helpTopicId="mission-encoding"
-        savedAt={lastSavedAt}
+        savedAt={unsent > 0 ? null : lastSavedAt}
         title={isPrestation ? "Prestation multi-salles" : undefined}
       />
 

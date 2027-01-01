@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Box, Stack } from "@mui/material";
+import { NETWORK_FAILURE_MESSAGE, encodingWriteKey, isNetworkFailure } from "../../encoding/pendingWrites";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 
@@ -37,6 +38,7 @@ type Props = {
 type HoursDraft = { start: number; end: number; nextDay: boolean; endUnknown: boolean };
 
 function extractErrorMessage(err: any): string {
+  if (isNetworkFailure(err)) return NETWORK_FAILURE_MESSAGE;
   return (
     err?.response?.data?.error?.message ??
     err?.response?.data?.message ??
@@ -155,6 +157,7 @@ export default function EditServiceHoursDialog({ open, onClose, mission, onSaved
   const executionKey = React.useMemo(() => ["mission-execution", mission.id] as const, [mission.id]);
 
   const mutation = useMutation({
+    mutationKey: encodingWriteKey(mission.id),
     mutationFn: (body: { actualStartAt: string; actualEndAt?: string; hoursSource: string }) =>
       updateMissionExecution(mission.id, body),
     onMutate: async (body) => {

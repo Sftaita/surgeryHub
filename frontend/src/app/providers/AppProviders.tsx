@@ -2,6 +2,7 @@ import { PropsWithChildren } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { CssBaseline, ThemeProvider, createTheme } from "@mui/material";
 import { queryClient } from "./queryClient";
+import { PendingWritesNotice } from "../features/encoding/components/PendingWritesNotice";
 import { AppErrorBoundary } from "../errors/AppErrorBoundary";
 import { AuthProvider } from "../auth/AuthContext";
 import { PushProvider } from "../features/push/PushProvider";
@@ -92,6 +93,7 @@ export function AppProviders({ children }: PropsWithChildren) {
               <AuthProvider>
                 <PushProvider>
                   <PwaInstallProvider>{children}</PwaInstallProvider>
+                  <PendingWritesNotice />
                 </PushProvider>
               </AuthProvider>
             </ToastProvider>

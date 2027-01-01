@@ -2,11 +2,18 @@ import * as React from "react";
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
 import { useBlocker } from "react-router-dom";
 
-/** Guard of the screen with unsaved changes, for actions outside it (signing out). */
-let active: ((proceed: () => void) => void) | null = null;
+type LeaveGuard = (proceed: () => void) => void;
 
-/** Runs `proceed` at once, or after the current screen has confirmed the loss of its unsaved changes. */
-export function leaveSafely(proceed: () => void) { if (active) active(proceed); else proceed(); }
+/** Whoever holds unsaved changes, for actions outside it (signing out). */
+const guards: LeaveGuard[] = [];
+
+export function registerLeaveGuard(guard: LeaveGuard): () => void {
+  guards.push(guard);
+  return () => { const i = guards.indexOf(guard); if (i >= 0) guards.splice(i, 1); };
+}
+
+/** Runs `proceed` at once, or after each guard has confirmed the loss of its unsaved changes. */
+export function leaveSafely(proceed: () => void) { guards.reduce<() => void>((next, guard) => () => guard(next), proceed)(); }
 
 /**
  * Unsaved changes are never dropped without saying so: closing or reloading the page asks the
@@ -23,8 +30,8 @@ export function useUnsavedChangesGuard(count: number) {
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
     const ask = (proceed: () => void) => setPending(() => proceed);
     window.addEventListener("beforeunload", warn);
-    active = ask;
-    return () => { window.removeEventListener("beforeunload", warn); if (active === ask) active = null; };
+    const release = registerLeaveGuard(ask);
+    return () => { window.removeEventListener("beforeunload", warn); release(); };
   }, [dirty]);
 
   const blocked = blocker.state === "blocked";

@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Box } from "@mui/material";
+import { usePendingWrites } from "../../encoding/pendingWrites";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { SheetModal } from "../../../ui/sheet/SheetModal";
@@ -49,7 +50,10 @@ export default function PrestationSubmitDialog({ open, onClose, anchorMissionId,
   const justificationRequired = prestation.noMaterialJustificationRequired;
   const { interventionCount, materialLineCount } = prestation.encoding;
 
+  const unsent = usePendingWrites().length;
+
   const mutation = useMutation({
+    networkMode: "always", // jamais différée : hors connexion, elle échoue tout de suite
     mutationFn: () => submitPrestation(anchorMissionId, {
       fingerprint: prestation.fingerprint,
       ...(comment.trim() !== "" ? { noMaterialComment: comment.trim() } : {}),
@@ -116,11 +120,17 @@ export default function PrestationSubmitDialog({ open, onClose, anchorMissionId,
         </Box>
       )}
 
+      {unsent > 0 && (
+        <Box role="alert" sx={{ mt: "14px", fontSize: 13, fontWeight: 600, color: "#8A5300", lineHeight: 1.5 }}>
+          {unsent > 1 ? `${unsent} saisies ne sont` : "1 saisie n'est"} pas encore enregistrée{unsent > 1 ? "s" : ""} : la validation sera possible ensuite.
+        </Box>
+      )}
+
       <Box
         component="button"
         type="button"
         onClick={() => mutation.mutate()}
-        disabled={mutation.isPending || (justificationRequired && comment.trim() === "")}
+        disabled={mutation.isPending || unsent > 0 || (justificationRequired && comment.trim() === "")}
         sx={{
           mt: "16px", width: "100%", height: 52, border: "none", borderRadius: "12px",
           background: GREEN_700, color: "#fff", fontFamily: "inherit", fontSize: 15, fontWeight: 700, cursor: "pointer",

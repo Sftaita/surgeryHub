@@ -227,6 +227,9 @@ final class BusinessDateTimeColumnConventionTest extends TestCase
         'App\Entity\PushSubscription::firstUnacknowledgedAt' => 'derived server-side from push_delivery.accepted_at (PushDeliveryTracker::refreshReliability)',
         'App\Entity\PushSubscription::suspectedAt' => 'server-generated (PushDeliveryTracker::refreshReliability), never client input',
         'App\Entity\PushSubscription::renewalRequestedAt' => 'server-generated (new \DateTimeImmutable() in PushSubscriptionSyncService), never client input',
+        // D-199 — compteurs de connexion : écrits et relus en UTC par AuthThrottleStore, jamais saisis.
+        'App\Entity\AuthThrottle::lastAttemptAt' => 'server-generated in UTC (AuthThrottleStore), never client input',
+        'App\Entity\AuthThrottle::blockedUntil' => 'server-generated in UTC (AuthThrottleStore), never client input',
     ];
 
     /** Exempt by name, not by allowlist entry — the project-wide TimestampableTrait convention. */
