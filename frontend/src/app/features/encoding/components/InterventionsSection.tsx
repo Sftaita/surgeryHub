@@ -1,4 +1,5 @@
 import * as React from "react";
+import { NETWORK_FAILURE_MESSAGE, encodingWriteKey, isNetworkFailure } from "../pendingWrites";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Box } from "@mui/material";
 
@@ -122,6 +123,7 @@ const SHADOW_SM = "0 1px 2px rgba(22,32,43,.05), 0 2px 6px rgba(22,32,43,.06)";
 const SHADOW_MD = "0 2px 6px rgba(22,32,43,.06), 0 8px 20px rgba(22,32,43,.08)";
 
 function extractErrorMessage(err: any): string {
+  if (isNetworkFailure(err)) return NETWORK_FAILURE_MESSAGE;
   return (
     err?.response?.data?.error?.message ??
     err?.response?.data?.message ??
@@ -368,6 +370,7 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
   // ── Mutations: Interventions (réelles) ────────────────────────────
 
   const createInterventionMutation = useMutation({
+    mutationKey: encodingWriteKey(missionId),
     mutationFn: (body: CreateInterventionBody) => createMissionIntervention(missionId, body),
     onMutate: async (body) => {
       await queryClient.cancelQueries({ queryKey: encodingKey });
@@ -415,6 +418,7 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
   });
 
   const patchInterventionMutation = useMutation({
+    mutationKey: encodingWriteKey(missionId),
     scope: writeScope,
     mutationFn: (args: { interventionId: number; body: PatchInterventionBody }) =>
       patchMissionIntervention(missionOfEntry("INTERVENTION", args.interventionId), args.interventionId, args.body, interventionVersion(args.interventionId)),
@@ -431,6 +435,7 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
   });
 
   const deleteInterventionMutation = useMutation({
+    mutationKey: encodingWriteKey(missionId),
     scope: writeScope,
     mutationFn: (interventionId: number) => deleteMissionIntervention(missionOfEntry("INTERVENTION", interventionId), interventionId, interventionVersion(interventionId)),
     onSuccess: () => { toast.success("Intervention supprimée"); setDeleteInterventionTarget(null); invalidate(); onSaved?.(); },
@@ -443,6 +448,7 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
   // ── Mutations: demandes provisoires (drafts) ──────────────────────
 
   const createDraftMutation = useMutation({
+    mutationKey: encodingWriteKey(missionId),
     mutationFn: (body: CreateInterventionTypeRequestBody) => createMissionInterventionTypeRequest(missionId, body),
     onMutate: async (body) => {
       await queryClient.cancelQueries({ queryKey: encodingKey });
@@ -506,6 +512,7 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
   // ── Mutations: Material lines (optimistic, cible intervention OU draft) ─────
 
   const createLineMutation = useMutation({
+    mutationKey: encodingWriteKey(missionId),
     mutationFn: (body: CreateMaterialLineBody) => createMissionMaterialLine(missionOfAttachment(body), body),
     onMutate: async (body) => {
       await queryClient.cancelQueries({ queryKey: encodingKey });
@@ -562,6 +569,7 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
   });
 
   const patchLineMutation = useMutation({
+    mutationKey: encodingWriteKey(missionId),
     scope: writeScope,
     mutationFn: (args: { lineId: number; body: PatchMaterialLineBody }) =>
       patchMissionMaterialLine(missionOfLine(args.lineId), args.lineId, args.body, lineVersion(args.lineId)),
@@ -601,6 +609,7 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
 
   // La ligne quitte le cache dès onMutate (optimiste) : sa version voyage avec la demande.
   const deleteLineMutation = useMutation({
+    mutationKey: encodingWriteKey(missionId),
     scope: writeScope,
     mutationFn: ({ lineId, expectedVersion }: { lineId: number; expectedVersion: number | null }) =>
       deleteMissionMaterialLine(missionOfLine(lineId), lineId, expectedVersion),
@@ -636,6 +645,7 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
   });
 
   const createRequestMutation = useMutation({
+    mutationKey: encodingWriteKey(missionId),
     mutationFn: (body: CreateMaterialItemRequestBody) => createMissionMaterialItemRequest(missionOfAttachment(body), body),
     onMutate: async (body) => {
       await queryClient.cancelQueries({ queryKey: encodingKey });

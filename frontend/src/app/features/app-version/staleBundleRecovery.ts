@@ -15,7 +15,10 @@ export function handleStaleBundle(
   storage: Pick<Storage, "getItem" | "setItem"> = window.sessionStorage,
   reload: () => void = () => window.location.reload(),
   now: number = Date.now(),
+  online: boolean = navigator.onLine !== false,
 ): boolean {
+  // BL-142 — sans réseau, ce n'est pas une ancienne version : recharger fermerait l'application et perdrait les saisies en attente.
+  if (!online) return false;
   let last = NaN;
   try {
     last = Number(storage.getItem(KEY));

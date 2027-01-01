@@ -4692,3 +4692,11 @@ Mission B (07:45–18:00) ─┴─ PrestationGrouping ──┤
 `LoginThrottleSubscriber` (événements du firewall `login`) → `AuthThrottle` (règles, jeton d'appareil, journal) →
 `AuthThrottleStore` (table `auth_throttle`, SQL atomique). Seuils et attentes : `ThrottleRule`. Les contrôleurs
 refresh, Google et invitations n'appellent que `rejectedToken()`.
+
+## Saisies d'encodage non confirmées (BL-142, phase A)
+
+Les écritures d'encodage et d'heures portent la clé `encodingWriteKey` (`features/encoding/pendingWrites.ts`).
+`PendingWritesNotice`, présent sur tous les écrans, affiche celles que le serveur n'a pas confirmées et demande
+confirmation avant une fermeture ou une déconnexion. Elles attendent en mémoire : fermer l'application les perd
+(phase B : file durable, non développée). Une soumission n'est jamais différée et attend la fin des envois. Toute
+fin de session vide le cache : aucune saisie ne part sous le compte suivant.
