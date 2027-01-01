@@ -117,7 +117,7 @@ export class App {
     const watch: Watch = { errors: [], bad: [], calls: new Map() };
     page.on("pageerror", (e) => watch.errors.push(e.message));
     page.on("response", (r) => { if (r.status() >= 400 && r.url().includes("/api/")) watch.bad.push(`${r.status()} ${r.request().method()} ${r.url().replace(this.url, "")}`); });
-    page.on("response", (r) => { const m = r.request().method(), u = new URL(r.url()).pathname; if (r.ok() && /^(POST|PUT|PATCH|DELETE)$/.test(m) && u.startsWith("/api/") && !LECTURES.test(u)) this.ecrit = { at: Date.now(), what: `${m} ${u.replace(/\d+/g, "{id}")}` }; });
+    page.on("response", (r) => { const m = r.request().method(), u = new URL(r.url()).pathname; if (r.ok() && /^(POST|PUT|PATCH|DELETE)$/.test(m) && u.startsWith("/api/") && !LECTURES.test(u)) this.ecrit = { at: r.request().timing().startTime, what: `${m} ${u.replace(/\d+/g, "{id}")}` }; });
     page.on("request", (r) => { if (r.url().includes("/api/")) { const k = `${r.method()} ${r.url().replace(this.url, "")}`; watch.calls.set(k, (watch.calls.get(k) ?? 0) + 1); } });
     this.pages.push({ user, page, watch });
     return page;
