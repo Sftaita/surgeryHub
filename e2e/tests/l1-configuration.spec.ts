@@ -44,7 +44,7 @@ scenario({ id: "L-35", role: M, expected: "Le refus d'une date de fin avant la d
 });
 scenario({ id: "L-05", role: M, expected: "Le poste d'Anne passe à l'après-midi avec Iris : l'aperçu de mars suit." }, "Modifier un poste", async (app) => {
   const p = await app.as("Manon"); await menu(p, "Anne", "Modifier"); const d = dialog(p); await d.getByRole("button", { name: /^Après-midi/ }).click(); await choose(d, /^Instrumentiste/, /Iris/); await d.getByRole("button", { name: "Enregistrer" }).click(); await toast(p, "Poste mis à jour"); const e = await editor(app); await expect(e.row(MON)).toContainText("13:00–18:00"); await expect(e.row(MON)).toContainText("Iris");
-  expect(await app.sql("SELECT instrumentist_id i, period p FROM surgeon_schedule_post WHERE id=?", [seed.posts.anne])).toEqual([{ i: seed.users.Iris, p: "PM" }]);
+  expect(await app.sql("SELECT instrumentist_id i, period p FROM surgeon_schedule_post WHERE id=?", [seed.posts.anne])).toEqual([{ i: seed.users.Iris, p: "APRES_MIDI" }]);
 });
 scenario({ id: "L-06", role: M, expected: "Un poste désactivé n'est plus généré ; il reste retrouvable dans l'écran Postes et peut être réactivé." }, "Désactiver puis réactiver un poste", async (app) => {
   const p = await app.as("Manon"); await menu(p, "Anne", "Désactiver"); await toast(p, "Poste désactivé"); expect(await count(app, `SELECT active FROM surgeon_schedule_post WHERE id=${seed.posts.anne}`)).toBe(0); const e = await editor(app); await expect(e.rows.filter({ hasText: "Ines" })).toHaveCount(0);
