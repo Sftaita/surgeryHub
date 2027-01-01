@@ -6,6 +6,7 @@ use App\Entity\User;
 use App\Security\Throttle\AuthThrottle;
 use App\Security\Throttle\LoginThrottleSubscriber;
 use Doctrine\ORM\EntityManagerInterface;
+use Monolog\Handler\TestHandler;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
@@ -237,6 +238,47 @@ final class AuthThrottleTest extends WebTestCase
         self::assertSame(429, $this->login($email, self::PASSWORD, '192.0.2.5')->getStatusCode());
         self::assertTrue(static::getContainer()->get(AuthThrottle::class)->unlock(strtoupper($email)));
         self::assertSame(200, $this->login($email, self::PASSWORD, '192.0.2.5')->getStatusCode());
+    }
+
+    public function test_blocked_attempts_are_logged_without_any_secret_then_capped_and_an_alert_is_raised(): void
+    {
+        $log = new TestHandler();
+        static::getContainer()->get('monolog.logger.auth')->pushHandler($log);
+        $opens = function (int $n): void {
+            $email = "cible$n@surgicalhub.test";
+            for ($i = 1; $i <= 6; ++$i) {
+                $this->login($email, 'MotDePasseTape', "198.51.100.$n");
+            }
+        };
+        $waits = fn (int $n) => $this->em->getConnection()->executeStatement("UPDATE auth_throttle SET attempts = ? WHERE bucket LIKE 'waits:%'", [$n]);
+        $events = static fn () => array_map(static fn ($r) => $r->context['event'], $log->getRecords());
+
+        $opens(1);
+        self::assertSame(['auth.throttled'], $events(), 'une ligne par attente ouverte, aucune par tentative refusée');
+        self::assertSame('198.51.100.1', $log->getRecords()[0]->context['address']);
+
+        $waits(19);
+        $opens(2);
+        self::assertSame(['auth.throttled', 'auth.throttled', 'auth.attack_suspected'], $events());
+        self::assertSame(400, $log->getRecords()[2]->level->value, 'niveau erreur : transmis à la surveillance');
+
+        $waits(99);
+        $opens(3);
+        $opens(4);
+        $opens(5);
+        self::assertCount(4, $events(), 'plus aucun détail après 100 attentes dans l\'heure');
+        $waits(199);
+        $opens(6);
+        self::assertSame('auth.attack_suspected', $events()[4], 'l\'ampleur reste signalée');
+
+        $written = json_encode(array_map(static fn ($r) => $r->toArray(), $log->getRecords()));
+        foreach (['MotDePasseTape', 'cible', 'surgicalhub.test'] as $secret) {
+            self::assertStringNotContainsString($secret, $written);
+        }
+
+        $this->time->sleep(3600);
+        $opens(7);
+        self::assertSame('auth.throttled', $events()[5], 'le compte repart à l\'heure suivante');
     }
 
     // ── Outils ────────────────────────────────────────────────────────────
