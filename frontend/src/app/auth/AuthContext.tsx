@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { apiClient } from "../api/apiClient";
 import { AUTH_STORAGE_KEY, clearAuth, readAuth, writeAuth } from "./authStorage";
 import { loginRequest, logoutRequest } from "./authApi";
+import { forgetSessionData, reportExpiredSession } from "../features/encoding/pendingWrites";
 import { SESSION_EXPIRED_EVENT } from "./sessionExpiredEvent";
 import { detachCurrentPushSubscription } from "../features/push/pushSubscriptionClient";
 
@@ -149,11 +150,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    */
   useEffect(() => {
     function handleSessionExpired() {
+      reportExpiredSession();
       setState((prev) => (prev.status === "anonymous" ? prev : { status: "anonymous" }));
     }
     window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
   }, []);
+
+  // Every way out of a session (logout, expiry, other tab): nothing of it is left for the next person.
+  // Only when a session ends: a visitor's public pages (invitation) keep their own data.
+  const hadSession = useRef(false);
+  useEffect(() => {
+    if (state.status === "authenticated") hadSession.current = true;
+    else if (state.status === "anonymous" && hadSession.current) {
+      hadSession.current = false;
+      forgetSessionData();
+    }
+  }, [state.status]);
 
   /**
    * LOGIN

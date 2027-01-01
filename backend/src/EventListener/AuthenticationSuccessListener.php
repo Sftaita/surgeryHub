@@ -4,6 +4,7 @@ namespace App\EventListener;
 
 use App\Entity\User;
 use App\Security\Session\DeviceSessionService;
+use App\Security\Throttle\AuthThrottle;
 use Lexik\Bundle\JWTAuthenticationBundle\Event\AuthenticationSuccessEvent;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -20,6 +21,7 @@ final class AuthenticationSuccessListener
         private DeviceSessionService $sessions,
         private RequestStack $requestStack,
         private LoggerInterface $logger,
+        private AuthThrottle $throttle,
     ) {}
 
     public function onAuthenticationSuccess(AuthenticationSuccessEvent $event): void
@@ -54,6 +56,8 @@ final class AuthenticationSuccessListener
         // session l'invalide immédiatement (SessionAccessTokenListener).
         $data['token'] = $this->sessions->accessToken($user, $refreshToken);
         $data['refresh_token'] = $refreshToken->getRefreshToken();
+        // D-199 — ce que l'appareil présentera à sa prochaine connexion pour ne pas subir les attentes des autres.
+        $data['device_token'] = $this->throttle->issueDeviceToken($user->getUserIdentifier());
         $event->setData($data);
 
         // Gesdinet\JWTRefreshTokenBundle\EventListener\AttachRefreshTokenOnSuccessListener

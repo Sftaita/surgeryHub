@@ -60,6 +60,8 @@ use Symfony\Component\Clock\Clock;
  */
 class MissionPostDeployService
 {
+    private const ALREADY_TAKEN = "Cette mission vient d'être prise par une autre personne.";
+
     /** D-151 — `origin` of a RELEASED lifecycle message caused by the surgeon's refusal. */
     public const ORIGIN_SURGEON_REFUSAL = 'SURGEON_REFUSAL';
 
@@ -702,6 +704,11 @@ class MissionPostDeployService
      */
     public function claim(Mission $mission, User $actor): void
     {
+        // BL-134 — fast answer with the real reason; re-read under the lock below.
+        if ($mission->getInstrumentist() !== null) {
+            throw new ConflictHttpException(self::ALREADY_TAKEN);
+        }
+
         // Pre-lock eligibility gate — fast, friendly failure (with the blocking absence) before
         // acquiring any lock. NOT authoritative (D-196): claim's transaction re-reads every
         // rule under InstrumentistScheduleLock below.
@@ -731,12 +738,12 @@ class MissionPostDeployService
                 // RoomTakeoverConcurrencyTest::test_two_instrumentists_racing_to_claim_the_new_mission_only_one_wins.
                 $this->em->refresh($mission);
 
-                if ($mission->getStatus() !== MissionStatus::OPEN) {
-                    throw new ConflictHttpException('Mission not claimable');
+                if ($mission->getInstrumentist() !== null) {
+                    throw new ConflictHttpException(self::ALREADY_TAKEN);
                 }
 
-                if ($mission->getInstrumentist() !== null) {
-                    throw new ConflictHttpException('Mission already claimed');
+                if ($mission->getStatus() !== MissionStatus::OPEN) {
+                    throw new ConflictHttpException("Cette mission n'est plus proposée.");
                 }
 
                 // D-177 — exclusivity re-read from the database under the lock (the voter read
@@ -744,7 +751,7 @@ class MissionPostDeployService
                 // mission for its recipient alone, whatever the pool rules would allow.
                 $reservedFor = $this->activePriorityTargets($mission);
                 if ($reservedFor !== [] && !in_array($actor->getId(), $reservedFor, true)) {
-                    throw new ConflictHttpException('Mission reserved for the priority of another instrumentist');
+                    throw new ConflictHttpException('Cette mission est réservée en priorité à une autre personne.');
                 }
 
                 // D-152 — locking read of the (surgeon, instrumentist) incompatibility range:
@@ -802,7 +809,7 @@ class MissionPostDeployService
                 $this->em->flush();  // R-05: flush before dispatch
             });
         } catch (UniqueConstraintViolationException) {
-            throw new ConflictHttpException('Mission already claimed');
+            throw new ConflictHttpException(self::ALREADY_TAKEN);
         }
 
         // H4 (D-130) — she took it herself (pool, or accepting a nominative request): the

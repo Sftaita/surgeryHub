@@ -308,7 +308,7 @@ final class RoomTakeoverPriorityConcurrencyTest extends KernelTestCase
             $this->postDeployFor($em)->claim($em->find(Mission::class, $missionId), $em->find(User::class, $paul->getId()));
             self::fail('Reserved for the priority recipient.');
         } catch (\Symfony\Component\HttpKernel\Exception\ConflictHttpException $e) {
-            self::assertStringContainsString('priority', $e->getMessage());
+            self::assertStringContainsString('réservée en priorité', $e->getMessage());
         }
         self::assertSame(MissionStatus::OPEN->value, $this->em->getConnection()->fetchOne('SELECT status FROM mission WHERE id = ?', [$missionId]));
     }

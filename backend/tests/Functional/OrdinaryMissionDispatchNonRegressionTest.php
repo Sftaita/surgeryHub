@@ -145,7 +145,7 @@ final class OrdinaryMissionDispatchNonRegressionTest extends WebTestCase
 
         self::assertSame(204, $this->publishPool($s, $m)->getStatusCode());
         self::assertSame(200, $this->claim($m, $s['yToken'])->getStatusCode());
-        self::assertSame(403, $this->claim($m, $s['xToken'])->getStatusCode(), 'one assignment only');
+        self::assertSame(409, $this->claim($m, $s['xToken'])->getStatusCode(), 'one assignment only');
         self::assertSame(200, $this->request('POST', "/api/missions/{$m->getId()}/release", $s['managerToken'])->getStatusCode());
         self::assertSame(200, $this->claim($m, $s['xToken'])->getStatusCode());
         self::assertSame(1, $this->countPublications($m));

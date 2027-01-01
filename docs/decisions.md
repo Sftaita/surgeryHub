@@ -18261,9 +18261,8 @@ mission publiée, exception, absence, désactivation / réactivation, autres mod
 
 ## D-194 — Postes libres récurrents sans chirurgien (Batch 02) ; décisions du 2026-12-24
 
-**Statut** : Batch 02 en PR #134 (branche `feat/d194-postes-libres`) ; Batch 03 en PR #135 (branche
-`feat/d194-batch03-reservation`, section « Batch 03 » ci-dessous) ; release de repli prête (branche
-`rollback/d194-compat`). **Rien n'est fusionné ni déployé**. Conception : `docs/planning-v2-free-posts-spec.md` (PR #104), actualisée §17 (2026-12-23)
+**Statut** : Batches 02 (PR #134) et 03 (PR #135, section « Batch 03 » ci-dessous) **déployés le 2026-12-28**
+(`v2026.12.28-prod`, `962d4f54`), avec BL-138 (PR #136). Batches 02b, 04 et 05 non développés. Conception : `docs/planning-v2-free-posts-spec.md` (PR #104), actualisée §17 (2026-12-23)
 et §18 (2026-12-24). Audit de reprise : `docs/audits/2026-12-23-reprise-d194-postes-libres.md`.
 
 ### Contexte
@@ -18634,3 +18633,69 @@ change. Aucun `SurgeonSchedulePost` n'est créé ni modifié.
 **Repli.** L'ancien code ignore les deux colonnes : aucune mission n'est perdue. Il ne connaît en revanche ni
 les marques ni les retraits. Avant un repli, publier ou supprimer les brouillons déjà modifiés, sinon il peut
 y afficher des doublons.
+
+## D-199 — Limitation des tentatives de connexion (BL-005, 2027-01-01)
+
+**Contexte.** L'API publique acceptait un nombre illimité de mots de passe : aucune limite dans l'application,
+dans nginx ni dans Traefik. L'application voyait en outre l'adresse de Traefik à la place de celle du client.
+
+**Décision.** Chaque essai est compté **avant** la vérification du mot de passe, puis rendu s'il réussit. Au-delà
+d'un seuil, l'API répond `429` avec le temps d'attente : 30 s, puis 1, 2, 5 et 15 minutes au maximum.
+
+| Compteur | Seuil | Remise à zéro | Vise |
+|---|---|---|---|
+| compte + adresse | 5 échecs | 1 h sans essai, ou réussite | essais répétés |
+| compte, toutes adresses | 20 échecs | 6 h sans essai | attaque distribuée |
+| adresse, tous comptes | 40 échecs | 1 h sans essai | un mot de passe essayé sur beaucoup de comptes |
+| appareil connu du compte | 5 échecs | 1 h sans essai, ou réussite | remplace les trois précédents |
+| adresse, jetons invalides | 60 | 1 h sans essai | invitations, refresh, Google |
+
+- **Aucun blocage définitif.** L'attente est plafonnée, et un essai refusé ne la prolonge pas.
+- **Un tiers ne peut pas bloquer une personne sur son appareil.** Après une connexion, l'appareil reçoit un jeton
+  signé, propre au compte (180 jours). Il a son propre compteur et ignore ceux des autres. Ce jeton ne donne
+  aucun accès et reste après une déconnexion.
+- **Rien n'est révélé.** Compte existant, inconnu ou pas encore activé : mêmes réponses, mêmes seuils, et le même
+  coût de calcul (un hachage est effectué même sans compte). Un compte suspendu garde son message, qui exige déjà
+  le bon mot de passe.
+- **Jetons.** Une invitation, un refresh ou un jeton Google **valides** ne sont jamais refusés, car un hôpital
+  entier peut partager une adresse. Un refresh invalide reste un `401`.
+- **Stockage.** Table `auth_throttle`, écrite en SQL avec verrou de ligne : des essais simultanés ne passent pas
+  ensemble. Elle ne contient que des empreintes HMAC, supprimées après 24 h. Le cache de production est un
+  dossier de fichiers, sans opération atomique.
+- **Adresse du client.** `trusted_proxies: private_ranges`, et seul `X-Forwarded-For` est cru. Traefik remplace
+  toute valeur envoyée par le client (vérifié en production le 2027-01-01 : adresse falsifiée ignorée). Une
+  adresse IPv6 compte pour son réseau `/64`.
+- **Journal.** Un avertissement `auth.throttled` à chaque attente : règle, nombre d'essais, durée, adresse,
+  empreinte du compte. Jamais l'e-mail ni le mot de passe.
+
+**Limites acceptées.** Pendant une attaque distribuée, la personne visée attend jusqu'à 15 minutes sur un appareil
+**neuf** ; `app:auth:unlock <e-mail>` lève cette attente. Une adresse qui dépasse 40 échecs ralentit aussi les
+appareils inconnus du même réseau.
+
+**Repli.** L'ancien code ignore la table et le champ `deviceTokens`.
+
+---
+
+## D-200 — Mot de passe oublié et changement de mot de passe (BL-115, 2027-01-01)
+
+**Contexte.** « Mot de passe oublié ? » répondait « Fonctionnalité bientôt disponible. ». Aucun écran ne permettait de
+changer son mot de passe.
+
+**Décision.**
+
+- **Lien par e-mail**, valable une heure et une seule fois. Sa signature couvre l'empreinte du mot de passe actuel et
+  l'adresse : tout changement de l'un ou de l'autre annule tous les liens. Rien n'est stocké, donc aucune migration.
+- **Rien n'est révélé.** `POST /api/auth/password/forgot` répond toujours `202` avec le même texte. La recherche du
+  compte se fait dans le worker, pour que le temps de réponse ne dise rien non plus.
+- **Aucun e-mail** à un compte inconnu, suspendu ou pas encore activé. Ce dernier garde son invitation.
+- **Le jeton est placé après `#`** dans l'adresse : il n'arrive dans aucun journal de serveur. Le corps de l'e-mail
+  n'est pas gardé dans le journal des envois.
+- **Depuis le profil**, le mot de passe actuel est exigé.
+- **Tout changement ferme toutes les sessions** du compte et prévient la personne par e-mail. Depuis le profil,
+  l'appareil employé reçoit une nouvelle session.
+- **Limites** (D-199) : 3 liens par compte avant attente, sans que la réponse change ; 20 demandes par adresse ;
+  5 essais du mot de passe actuel. Un lien utilisé lève les attentes de la personne.
+- **Règle du mot de passe** inchangée : 8 caractères minimum, comme à l'invitation.
+
+**Repli.** Aucune migration et aucune nouvelle valeur d'énumération : les envois sont notés `PASSWORD_RESET` et
+`PASSWORD_CHANGED` en texte libre. L'ancien code ignore ces routes.

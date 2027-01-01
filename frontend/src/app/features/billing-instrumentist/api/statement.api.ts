@@ -29,6 +29,17 @@ export interface InstrumentistStatement {
   overpaidAmount: string;
   paymentStatus: PaymentStatus;
   corrections?: CorrectionSummary[];
+  /** Sort du dernier e-mail (BL-130). null : aucun e-mail envoyé (« Émettre sans email »). */
+  emailDelivery?: StatementEmailDelivery | null;
+}
+
+export interface StatementEmailDelivery {
+  status: string;
+  recipient: string | null;
+  queuedAt: string | null;
+  sentAt: string | null;
+  failedAt: string | null;
+  failureReason: string | null;
 }
 
 export interface StatementLine {
@@ -116,6 +127,14 @@ export async function sendStatement(
   body: { emailTo: string }
 ): Promise<InstrumentistStatement> {
   const res = await apiClient.post(`/api/instrumentist-statements/${id}/send`, body);
+  return res.data;
+}
+
+export async function resendStatement(
+  id: number,
+  body: { emailTo: string }
+): Promise<InstrumentistStatement> {
+  const res = await apiClient.post(`/api/instrumentist-statements/${id}/resend`, body);
   return res.data;
 }
 

@@ -463,7 +463,7 @@ final class MissionLifecycleControllerTest extends WebTestCase
      * refusé" and navigate away) — not part of BUG B, asserted here only so the
      * anti-double-claim invariant itself has a real HTTP-level test.
      */
-    public function test_claim_by_second_instrumentist_after_first_claim_returns_403(): void
+    public function test_claim_by_second_instrumentist_after_first_claim_returns_409(): void
     {
         $client  = $this->boot();
         $surgeon = $this->createUser('ROLE_SURGEON');
@@ -479,7 +479,7 @@ final class MissionLifecycleControllerTest extends WebTestCase
         $second = $this->postJson($client, $tokenB, '/api/missions/' . $mission->getId() . '/claim');
 
         self::assertSame(Response::HTTP_OK, $first->getStatusCode(), (string) $first->getContent());
-        self::assertSame(Response::HTTP_FORBIDDEN, $second->getStatusCode());
+        self::assertSame(Response::HTTP_CONFLICT, $second->getStatusCode());
 
         $this->em->clear();
         $reloaded = $this->em->find(Mission::class, $mission->getId());
@@ -604,7 +604,7 @@ final class MissionLifecycleControllerTest extends WebTestCase
         $tokenB = $this->login($client, $instrB);
         $response = $this->postJson($client, $tokenB, '/api/missions/' . $mission->getId() . '/claim');
 
-        self::assertSame(Response::HTTP_FORBIDDEN, $response->getStatusCode());
+        self::assertSame(Response::HTTP_CONFLICT, $response->getStatusCode());
 
         $this->em->clear();
         $reloaded = $this->em->find(Mission::class, $mission->getId());

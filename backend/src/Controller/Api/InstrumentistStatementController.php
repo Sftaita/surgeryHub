@@ -2,7 +2,6 @@
 
 namespace App\Controller\Api;
 
-use App\Service\BillingDocumentMailer;
 use App\Dto\CorrectionLineInput;
 use App\Entity\InstrumentistStatement;
 use App\Entity\Payment;
@@ -14,6 +13,7 @@ use App\Enum\PaymentMethod;
 use App\Security\Voter\BillingVoter;
 use App\Service\DocumentPaymentService;
 use App\Service\FinancialCorrectionService;
+use App\Service\InstrumentistStatementDelivery;
 use App\Service\InstrumentistStatementService;
 use App\Service\PdfService;
 use Doctrine\ORM\EntityManagerInterface;
@@ -28,7 +28,7 @@ use Symfony\Component\Security\Http\Attribute\CurrentUser;
 class InstrumentistStatementController extends AbstractController
 {
     public function __construct(
-        private readonly BillingDocumentMailer $billingMailer,
+        private readonly InstrumentistStatementDelivery $delivery,
         private readonly InstrumentistStatementService $statementService,
         private readonly DocumentPaymentService $paymentService,
         private readonly FinancialCorrectionService $correctionService,
@@ -186,16 +186,7 @@ class InstrumentistStatementController extends AbstractController
             return $this->json(['error' => ['status' => 422, 'code' => 'VALIDATION_FAILED', 'message' => 'emailTo requis.']], 422);
         }
 
-        try {
-            $statement = $this->statementService->markSent($statement, $actor);
-        } catch (\DomainException $e) {
-            return $this->json(['error' => ['status' => 409, 'code' => 'CONFLICT', 'message' => $e->getMessage()]], 409);
-        }
-
-        // H5b (D-132) — frozen PDF + INSTRUMENTIST_STATEMENT_SENT + traced delivery (BillingDocumentMailer).
-        $this->billingMailer->sendStatementEmail($statement, $emailTo, $actor);
-
-        return $this->json($this->serializeStatementDetail($statement));
+        return $this->deliver(fn () => $this->delivery->send($statement, $emailTo, $actor), $statement, $emailTo);
     }
 
     /** H5b (D-132) — send an issued statement again: same frozen PDF, INSTRUMENTIST_STATEMENT_RESENT, new traced delivery. */
@@ -208,9 +199,6 @@ class InstrumentistStatementController extends AbstractController
         if (!$statement) {
             return $this->json(['error' => ['status' => 404, 'code' => 'NOT_FOUND', 'message' => 'Décompte introuvable.']], 404);
         }
-        if (!in_array($statement->getStatus(), [\App\Enum\InvoiceStatus::SENT, \App\Enum\InvoiceStatus::PAID], true)) {
-            return $this->json(['error' => ['status' => 409, 'code' => 'CONFLICT', 'message' => 'Seul un décompte déjà envoyé peut être renvoyé.']], 409);
-        }
 
         $data = json_decode($request->getContent(), true) ?? [];
         $emailTo = $data['emailTo'] ?? $statement->getInstrumentistEmailSnapshot();
@@ -218,7 +206,20 @@ class InstrumentistStatementController extends AbstractController
             return $this->json(['error' => ['status' => 422, 'code' => 'VALIDATION_FAILED', 'message' => 'emailTo requis.']], 422);
         }
 
-        $this->billingMailer->sendStatementEmail($statement, $emailTo, $actor, resend: true);
+        return $this->deliver(fn () => $this->delivery->resend($statement, $emailTo, $actor), $statement, $emailTo);
+    }
+
+    /** @param callable(): void $send */
+    private function deliver(callable $send, InstrumentistStatement $statement, mixed $emailTo): JsonResponse
+    {
+        if (!is_string($emailTo) || filter_var($emailTo, FILTER_VALIDATE_EMAIL) === false) {
+            return $this->json(['error' => ['status' => 422, 'code' => 'VALIDATION_FAILED', 'message' => 'Adresse e-mail invalide.']], 422);
+        }
+        try {
+            $send();
+        } catch (\DomainException $e) {
+            return $this->json(['error' => ['status' => 409, 'code' => 'CONFLICT', 'message' => $e->getMessage()]], 409);
+        }
 
         return $this->json($this->serializeStatementDetail($statement));
     }
@@ -495,6 +496,16 @@ class InstrumentistStatementController extends AbstractController
             'reasonCode' => $l->getReasonCode()?->value,
             'originalDocumentLineId' => $l->getOriginalDocumentLine()?->getId(),
         ], $s->getLines()->toArray());
+        // BL-130 — fate of the last email: SENT on the statement means issued, not received.
+        $mail = $this->delivery->lastDelivery($s);
+        $base['emailDelivery'] = $mail === null ? null : [
+            'status' => $mail->getStatus()->value,
+            'recipient' => $mail->getRecipientAddress(),
+            'queuedAt' => $mail->getQueuedAt()?->format(\DateTimeInterface::ATOM),
+            'sentAt' => $mail->getSentAt()?->format(\DateTimeInterface::ATOM),
+            'failedAt' => $mail->getFailedAt()?->format(\DateTimeInterface::ATOM),
+            'failureReason' => $mail->getFailureMessage(),
+        ];
         $base['payments'] = array_map($this->serializePayment(...), $this->paymentService->getPaymentsFor($s));
         if ($s->getDocumentType() === FinancialDocumentType::STANDARD) {
             $base['corrections'] = array_map(fn (InstrumentistStatement $c) => [

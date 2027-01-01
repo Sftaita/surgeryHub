@@ -14,6 +14,7 @@ use App\Notification\DocumentStore;
 use App\Notification\EmailContent;
 use App\Notification\TransactionalEmailSender;
 use Doctrine\ORM\EntityManagerInterface;
+use Twig\Environment;
 
 /**
  * Category B (D-131) — the financial documents sent by email: firm invoice and instrumentist
@@ -43,6 +44,7 @@ class BillingDocumentMailer
         private readonly DocumentStore $documents,
         private readonly PdfService $pdfService,
         private readonly ActivityJournal $journal,
+        private readonly Environment $twig,
     ) {
     }
 
@@ -74,6 +76,12 @@ class BillingDocumentMailer
         $document = $this->frozenDocument('INSTRUMENTIST_STATEMENT', sprintf('instrumentist_statement:%d', $statement->getId()),
             sprintf('decompte-%02d-%d.pdf', $statement->getPeriodMonth(), $statement->getPeriodYear()),
             fn () => $this->pdfService->generateFromTemplate('pdf/instrumentist_statement.html.twig', ['statement' => $statement]));
+        // Plain values, never the entity: the message is serialized for the worker. Rendered once here
+        // (BL-130): a template error refuses the send at once, instead of failing later in the worker
+        // after the manager was told the statement had been sent.
+        $template = 'emails/instrumentist_statement_sent.html.twig';
+        $context  = ['name' => $name, 'period' => $period, 'totalAmount' => $statement->getTotalAmount(), 'currency' => $statement->getCurrency(), 'lineCount' => $statement->getLines()->count()];
+        $this->twig->render($template, $context);
         // The instrumentist's own address: the delivery belongs to her; another address is external.
         $isOwnAddress = $person !== null && strcasecmp((string) $person->getEmail(), $emailTo) === 0;
 
@@ -84,8 +92,8 @@ class BillingDocumentMailer
             ['statementId' => $statement->getId(), 'documentNumber' => $statement->getNumber(), 'userId' => $person?->getId(), 'userName' => $name,
                 'recipientKind' => $isOwnAddress ? 'INSTRUMENTIST' : 'EXPLICIT_ADDRESS'],
             self::TYPE_STATEMENT, $emailTo, $isOwnAddress ? $name : sprintf('Décompte de %s — adresse explicite', $name), $isOwnAddress ? $person : null, [],
-            new EmailContent(sprintf('Décompte %s — %s', $period, $statement->getInstrumentistNameSnapshot() ?? ''), 'emails/instrumentist_statement_sent.html.twig', ['statement' => $statement], attachments: [$document]),
-            $document, $actor,
+            new EmailContent(sprintf('Décompte %s — %s', $period, $statement->getInstrumentistNameSnapshot() ?? ''), $template, $context, attachments: [$document]),
+            $document, $actor, ['statementId' => (int) $statement->getId()],
         );
     }
 
@@ -103,6 +111,7 @@ class BillingDocumentMailer
     /**
      * @param array<string, mixed> $context
      * @param list<string>          $cc
+     * @param array<string, int>    $subject
      */
     private function send(
         ActivityEventType $type,
@@ -119,8 +128,9 @@ class BillingDocumentMailer
         EmailContent $email,
         DocumentReference $document,
         User $actor,
+        array $subject = [],
     ): void {
-        $this->em->getConnection()->transactional(function () use ($type, $subjectType, $subjectId, $label, $summary, $context, $notificationType, $to, $recipientLabel, $recipientUser, $cc, $email, $document, $actor): void {
+        $this->em->getConnection()->transactional(function () use ($type, $subjectType, $subjectId, $label, $summary, $context, $notificationType, $to, $recipientLabel, $recipientUser, $cc, $email, $document, $actor, $subject): void {
             $anchor = sprintf('%s:%d', strtolower($subjectType), $subjectId);
             $this->journal->record(new ActivityRecord(
                 eventType: $type,
@@ -137,7 +147,7 @@ class BillingDocumentMailer
                 anchorKey: $anchor,
             ));
 
-            $this->sender->queue($notificationType, $to, $recipientLabel, $email, $recipientUser, $cc, causeAnchors: [$anchor]);
+            $this->sender->queue($notificationType, $to, $recipientLabel, $email, $recipientUser, $cc, causeAnchors: [$anchor], subject: $subject);
         });
     }
 }

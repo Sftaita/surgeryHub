@@ -1,9 +1,15 @@
 import * as React from "react";
 import {
+  Alert,
   Box,
   Button,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   Divider,
   Paper,
   Stack,
@@ -22,7 +28,9 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   getStatement,
+  resendStatement,
   sendStatement,
+  type StatementEmailDelivery,
   markStatementPaid,
   getStatementPdfUrl,
 } from "../../../features/billing-instrumentist/api/statement.api";
@@ -41,6 +49,20 @@ function extractError(err: unknown): string {
   return e?.response?.data?.error?.message ?? e?.message ?? String(err);
 }
 
+const moment = (iso: string | null) => (iso ? new Date(iso).toLocaleString("fr-BE", { dateStyle: "short", timeStyle: "short" }) : "");
+
+/** Le sort réel de l'e-mail : « Envoyé » sur le décompte veut dire émis, pas reçu. */
+function DeliveryNotice({ delivery }: { delivery: StatementEmailDelivery | null }) {
+  if (!delivery) return <Alert severity="info">Aucun e-mail n'a été envoyé pour ce décompte.</Alert>;
+  const to = delivery.recipient ?? "l'instrumentiste";
+  if (delivery.status === "FAILED") {
+    const reason = delivery.failureReason?.split(" — ").slice(1).join(" — ");
+    return <Alert severity="error">L'e-mail à {to} n'est pas parti le {moment(delivery.failedAt)}{reason ? ` : ${reason}` : ""}. Vous pouvez le renvoyer.</Alert>;
+  }
+  if (delivery.status === "SENT") return <Alert severity="success">E-mail envoyé à {to} le {moment(delivery.sentAt)}.</Alert>;
+  return <Alert severity="info">E-mail à {to} en cours d'envoi…</Alert>;
+}
+
 export default function InstrumentistStatementDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -53,22 +75,33 @@ export default function InstrumentistStatementDetailPage() {
     queryKey: ["instrumentist-statement", Number(id)],
     queryFn: () => getStatement(Number(id)),
     enabled: !!id,
+    refetchInterval: (q) => (q.state.data?.emailDelivery?.status === "QUEUED" ? 4000 : false),
   });
+  const [confirmResend, setConfirmResend] = React.useState(false);
+  const savedEmail = stmtQuery.data?.instrumentist.email ?? "";
 
   React.useEffect(() => {
-    if (stmtQuery.data) {
-      setEmailTo(stmtQuery.data.instrumentist.email ?? "");
-    }
-  }, [stmtQuery.data]);
+    setEmailTo(savedEmail);
+  }, [savedEmail]);
 
   const sendMutation = useMutation({
     mutationFn: () => sendStatement(Number(id), { emailTo }),
     onSuccess: () => {
-      toast.success("Décompte envoyé");
+      toast.success("Décompte émis, e-mail en cours d'envoi");
       qc.invalidateQueries({ queryKey: ["instrumentist-statement", Number(id)] });
       qc.invalidateQueries({ queryKey: ["instrumentist-statements"] });
     },
     onError: (err) => toast.error(extractError(err)),
+  });
+
+  const resendMutation = useMutation({
+    mutationFn: () => resendStatement(Number(id), { emailTo }),
+    onSuccess: () => toast.success("E-mail en cours d'envoi"),
+    onError: (err) => toast.error(extractError(err)),
+    onSettled: () => {
+      setConfirmResend(false);
+      qc.invalidateQueries({ queryKey: ["instrumentist-statement", Number(id)] });
+    },
   });
 
   const markPaidMutation = useMutation({
@@ -85,6 +118,8 @@ export default function InstrumentistStatementDetailPage() {
   if (!stmtQuery.data) return <Typography>Décompte introuvable</Typography>;
 
   const stmt = stmtQuery.data;
+  const issued = stmt.status === "SENT" || stmt.status === "PAID";
+  const delivery = stmt.emailDelivery ?? null;
 
   return (
     <Stack spacing={3}>
@@ -192,6 +227,41 @@ export default function InstrumentistStatementDetailPage() {
               </Button>
             )}
           </Stack>
+
+          {issued && (
+            <>
+              <Divider />
+              <Typography variant="subtitle2">E-mail à l'instrumentiste</Typography>
+              <DeliveryNotice delivery={delivery} />
+              <Stack spacing={1.5}>
+                <TextField label="À (email instrumentiste)" value={emailTo} onChange={(e) => setEmailTo(e.target.value)} size="small" sx={{ maxWidth: 400 }} />
+                <Button
+                  variant="outlined"
+                  startIcon={<SendIcon />}
+                  onClick={() => setConfirmResend(true)}
+                  disabled={!emailTo || resendMutation.isPending || delivery?.status === "QUEUED"}
+                  sx={{ alignSelf: "flex-start" }}
+                >
+                  {delivery ? "Renvoyer" : "Envoyer par e-mail"}
+                </Button>
+              </Stack>
+              <Dialog open={confirmResend} onClose={() => setConfirmResend(false)}>
+                <DialogTitle>{delivery ? "Renvoyer le décompte ?" : "Envoyer le décompte ?"}</DialogTitle>
+                <DialogContent>
+                  <DialogContentText>
+                    {delivery?.status === "SENT" ? `Il a déjà été envoyé à ${delivery.recipient} le ${moment(delivery.sentAt)}. ` : ""}
+                    Le décompte partira à {emailTo}{delivery ? ", avec le même PDF" : ""}.
+                  </DialogContentText>
+                </DialogContent>
+                <DialogActions>
+                  <Button onClick={() => setConfirmResend(false)}>Annuler</Button>
+                  <Button variant="contained" disableElevation onClick={() => resendMutation.mutate()} disabled={resendMutation.isPending}>
+                    {delivery ? "Renvoyer" : "Envoyer"}
+                  </Button>
+                </DialogActions>
+              </Dialog>
+            </>
+          )}
 
           {stmt.status === "GENERATED" && (
             <>

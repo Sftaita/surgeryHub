@@ -11,6 +11,7 @@ import { AvatarUploader } from "../../ui/avatar/AvatarUploader";
 import { resolveApiAssetUrl } from "../../api/apiAssetUrl";
 import { PwaInstallMenuItem } from "../../features/pwa-install/PwaInstallMenuItem";
 import { PushPermissionCard } from "../../features/push/PushPermissionCard";
+import { ChangePasswordCard } from "../../features/me/ChangePasswordCard";
 import { MedVueIntegrationCard } from "../../features/medvue-integration/MedVueIntegrationCard";
 import { NotificationPreferencesSection } from "../../features/notifications/NotificationPreferencesSection";
 import { RoomAvailabilityNotificationsCard } from "../../features/notifications/RoomAvailabilityNotificationsCard";
@@ -159,6 +160,8 @@ export default function ProfilePage() {
           )}
         </Stack>
       </Paper>
+
+      <ChangePasswordCard />
 
       <MedVueIntegrationCard userId={user.id} />
 

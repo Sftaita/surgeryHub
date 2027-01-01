@@ -31,7 +31,7 @@ export const expect: typeof baseExpect = new Proxy(baseExpect, { apply(t, self, 
 /** Firefox et WebKit abandonnent une navigation lancée pendant la redirection qui suit la connexion : on la relance. */
 function patient(page: Page) {
   const goto = page.goto.bind(page);
-  page.goto = async (url, options) => { for (let n = 0; ; n++) try { return await goto(url, options); } catch (e) { if (n > 4 || !/interrupted|NS_BINDING_ABORTED|ERR_ABORTED|unknown error/.test(String(e))) throw e; await page.waitForTimeout(300); } };
+  page.goto = async (url, options) => { for (let n = 0; ; n++) try { return await goto(url, options); } catch (e) { if (n > 4 || !/interrupted|NS_BINDING_ABORTED|NS_ERROR_FAILURE|ERR_ABORTED|unknown error/.test(String(e))) throw e; await page.waitForTimeout(300); } };
 }
 
 /** POST qui ne modifient aucune donnée métier. */
@@ -75,16 +75,20 @@ export class App {
   }
   private tokens: Record<string, string> = {};
   /** Traite la file de messages comme le ferait le worker de production, jusqu'à ce qu'elle soit vide. */
-  async worker() {
+  /** `env` : réglages d'un passage seulement, par exemple un serveur d'e-mail injoignable. */
+  async worker(env: Record<string, string> = {}) {
+    // L'écran peut lire la fin d'une action avant que sa requête n'ait déposé son message.
+    await Promise.all(this.pages.map(({ page }) => settled(page)));
     for (let n = 0; n < 6; n++) {
       const [[{ n: waiting }]] = (await this.pool.query("SELECT COUNT(*) n FROM messenger_messages WHERE queue_name<>'failed' AND delivered_at IS NULL AND available_at<=UTC_TIMESTAMP()")) as any;
       if (!waiting) return;
-      await this.console("messenger:consume", "async", `--limit=${waiting}`, "--time-limit=40", "-q");
+      await this.run(env, "messenger:consume", "async", `--limit=${waiting}`, "--time-limit=40", "-q");
     }
   }
-  async console(...args: string[]): Promise<string> {
+  async console(...args: string[]): Promise<string> { return this.run({}, ...args); }
+  private async run(env: Record<string, string>, ...args: string[]): Promise<string> {
     return new Promise((ok) => {
-      const p = spawn("php", [...PHP, "bin/console", ...args], { cwd: path.join(ROOT, "backend"), env: backendEnv(this.i) as NodeJS.ProcessEnv });
+      const p = spawn("php", [...PHP, "bin/console", ...args], { cwd: path.join(ROOT, "backend"), env: { ...backendEnv(this.i), ...env } as NodeJS.ProcessEnv });
       let out = ""; p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (out += d)); p.on("close", () => ok(out.split("\n").filter((l) => !l.startsWith('{"message"')).join("\n")));
     });
   }
@@ -106,6 +110,8 @@ export class App {
   // ── Navigateur ─────────────────────────────────────────────────────────────
   async open(user: string | null, options: Record<string, unknown> = {}): Promise<Page> {
     const context = await this.browser.newContext({ ...(this.info.project.use as object), baseURL: this.url, ...options });
+    // Un panneau encore en mouvement reçoit mal un clic sur une machine lente : les animations durent 1 ms.
+    await context.addInitScript(() => { const s = new CSSStyleSheet(); s.replaceSync("*,*::before,*::after{transition-duration:1ms!important;transition-delay:0s!important;animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important}"); document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; });
     this.contexts.push(context);
     return this.tab(context, user ?? "visiteur");
   }

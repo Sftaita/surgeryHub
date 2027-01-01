@@ -23,6 +23,7 @@ git -C "$R" -c core.autocrlf=false checkout -q -B test-main
 export DEPLOY_MAIN_REF=test-main DEPLOY_DIST="$T/dist" DEPLOY_HOST=local APP_ROOT="$T/server"
 export DOCKER="$R/deploy/tests/docker-stub.sh" STUB_STATE="$T/stub" STUB_LOG="$T/docker.log"
 export BACKUP_MYSQL="$T/backup_mysql.sh"
+export RECETTE=off   # recette exhaustive : testée plus bas
 export WORK_INVENTORY=off   # D-169 : rapport des travaux en attente testé par deploy/work-inventory/tests
 printf '#!/usr/bin/env bash\necho "[mysql] OK — dump simulé"\n' > "$BACKUP_MYSQL"; chmod +x "$BACKUP_MYSQL"
 
@@ -64,6 +65,27 @@ if ! command -v node > /dev/null 2>&1; then
   check "… avec le motif affiché" grep -q 'node absent' "$T/out"
 fi
 check "WORK_INVENTORY=off : contournement explicite et signalé" bash -c "bash '$D' prepare '$A' > '$T/prep.out' 2>&1 && grep -q 'DÉSACTIVÉ (WORK_INVENTORY=off)' '$T/prep.out'"
+
+echo "== Recette exhaustive obligatoire avant prepare"
+BARE="$T/origin.git"; git init -q --bare "$BARE"; git -C "$R" remote set-url origin "$BARE"
+git -C "$R" tag -l 'recette-rapport/*' | xargs -r git -C "$R" tag -d > /dev/null
+verdict() { # <n> <sha testé> <verdict>
+  local c; c=$(GIT_COMMITTER_DATE="2027-01-0$1T10:00:00Z" git -C "$R" commit-tree "$(git -C "$R" hash-object -t tree -w /dev/null)" -m "Recette exhaustive de $2 : $3")
+  git -C "$R" push -q origin "$c:refs/tags/recette-rapport/t$1"
+}
+git -C "$R" -c core.autocrlf=false commit -q --allow-empty -m "test documentation"
+DOC=$(git -C "$R" rev-parse HEAD)
+refused "aucune campagne : prepare refusé" env RECETTE=on bash "$D" prepare "$DOC"
+check "… avec la marche à suivre" grep -q 'aucune recette exhaustive pour ce contenu' "$T/out"
+verdict 1 "$A" success
+check "campagne réussie sur un contenu identique : acceptée" env RECETTE=on bash "$D" prepare "$DOC"
+echo "// autre contenu" >> "$R/frontend/index.html"; git -C "$R" -c core.autocrlf=false commit -qam "test contenu"
+refused "application modifiée depuis la campagne : refusé" env RECETTE=on bash "$D" prepare "$(git -C "$R" rev-parse HEAD)"
+git -C "$R" reset -q --hard "$A"
+verdict 2 "$A" failure
+refused "dernière campagne en échec : refusé malgré un succès plus ancien" env RECETTE=on bash "$D" prepare "$A"
+check "… avec le motif" grep -q 'a échoué' "$T/out"
+check "RECETTE=off : contournement explicite et signalé" bash -c "bash '$D' prepare '$A' > '$T/prep.out' 2>&1 && grep -q 'DÉSACTIVÉ (RECETTE=off)' '$T/prep.out'"
 
 echo "== commit B : configuration Docker modifiée + fichier suivi supprimé"
 echo "# modification B" >> "$R/docker/nginx/prod.conf"
