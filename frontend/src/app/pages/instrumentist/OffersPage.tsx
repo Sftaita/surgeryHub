@@ -123,6 +123,9 @@ function OfferCard({
   // D-125 — a request sent to me personally by the manager (backend allowedActions, never
   // inferred): accept (= the existing claim) or decline.
   const isPersonalRequest = !claimed && (mission.allowedActions ?? []).includes("decline_offer");
+  // BL-136 — le serveur dit si je peux la prendre ; un congé se lève depuis la fenêtre habituelle.
+  const block = claimed ? null : mission.claimBlock;
+  const blocked = !!block && !block.resolvable;
   const start = mission.startAt ? dayjs(mission.startAt) : null;
   const surgeon = surgeonLabel(mission);
   const dur = durationLabel(mission.startAt, mission.endAt);
@@ -180,6 +183,11 @@ function OfferCard({
         </Stack>
       </Stack>
 
+      {block && (
+        <Typography data-testid="offer-claim-block" sx={{ mt: "14px", padding: "11px 13px", borderRadius: "11px", background: "#FEF6E7", color: "#8A5A00", fontSize: 13.5, fontWeight: 600 }}>
+          {block.message}{blocked ? " Vous ne pouvez pas prendre cette mission." : ""}
+        </Typography>
+      )}
       {claimed ? (
         <Stack direction="row" alignItems="center" spacing={1.125} sx={{ mt: "14px", padding: "11px 13px", background: GREEN_50, borderRadius: "11px" }}>
           <CheckIcon />
@@ -193,7 +201,7 @@ function OfferCard({
             Voir
           </Box>
         </Stack>
-      ) : (
+      ) : blocked ? null : (
         <Box
           component="button"
           type="button"

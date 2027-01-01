@@ -66,5 +66,13 @@ final class MissionListDto
          * @var array<string,mixed>|null
          */
         public readonly ?array $cancellation = null,
+        /**
+         * BL-136 — offres seulement (`eligibleToMe`) : pourquoi la personne ne peut pas prendre cette
+         * mission aujourd'hui, null si elle le peut. {code, message, resolvable} ; `resolvable` : elle peut
+         * lever elle-même l'obstacle (son congé). Indicatif : claim() relit tout sous verrou.
+         *
+         * @var array{code: string, message: string, resolvable: bool}|null
+         */
+        public readonly ?array $claimBlock = null,
     ) {}
 }

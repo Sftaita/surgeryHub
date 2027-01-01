@@ -83,6 +83,7 @@ final class MissionMapper
             // D-182 — why 'cancel' is missing from allowedActions: the planning shows the action
             // disabled with this reason, never an operation refused afterwards.
             cancellation: self::isManager($viewer) ? $this->cancellation($m, (int) ($annotation['prestation']['size'] ?? 1)) : null,
+            claimBlock: $annotation['claimBlock'] ?? null,
         );
     }
 

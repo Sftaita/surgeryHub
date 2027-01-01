@@ -9871,6 +9871,11 @@ reste exclusif. Chaque élément porte en plus :
   (chevauchement qui n'est pas une double salle légitime). Calculés par le serveur ; le
   client ne recalcule jamais de conflit.
 
+Avec `eligibleToMe=true`, chaque élément porte aussi `claimBlock` (BL-136) : `null` si la personne peut prendre
+la mission, sinon `{code, message, resolvable}`, calculé avec la règle même de la prise
+(`MissionEligibilityService::evaluate()`). `resolvable: true` : elle peut lever l'obstacle (son congé). L'offre
+reste listée ; `POST /claim` contrôle toujours tout.
+
 Mêmes champs dans `GET /api/instrumentist/missions/sync`. `GET /api/missions/{id}` expose
 `roomLabel`.
 

@@ -299,6 +299,8 @@ export interface Mission {
   /** D-125 — demande nominative, calculée backend (jamais re-déduite) : PENDING = OPEN, non
    *  couverte, en attente de la réponse de cet instrumentiste ; DECLINED = refusée. */
   targetedOffer?: TargetedOffer | null;
+  /** BL-136 — offres : pourquoi je ne peux pas prendre cette mission (calculé par le serveur). `resolvable` : je peux lever l'obstacle (mon congé). */
+  claimBlock?: { code: string; message: string; resolvable: boolean } | null;
   /** D-148 — pourquoi l'encodage ne peut pas être rouvert (clôture, verrou financier), managers seulement. */
   encodingCorrectionBlockedReason?: string | null;
   /** D-153 — conséquence financière d'une correction (calcul actif à recalculer après revalidation), managers seulement. */
