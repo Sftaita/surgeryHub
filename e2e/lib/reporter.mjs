@@ -19,7 +19,7 @@ export default class RecetteReporter {
     const walk = (list) => { for (const s of list) { if (s.category === "test.step") steps.push((s.error ? "✗ " : "") + s.title); else walk(s.steps ?? []); } };
     walk(result.steps);
     const strip = (s) => (s ?? "").replace(/\u001b\[[0-9;]*m/g, "");
-    const status = a.blocked ? "BLOCKED" : result.status === "skipped" ? "NOT RUN" : result.status === "passed" ? (test.expectedStatus === "failed" ? "FAIL" : "PASS") : test.expectedStatus === "failed" && result.status === "failed" ? "FAIL" : "FAIL";
+    const status = a.blocked ? "BLOCKED" : result.status === "skipped" ? "NOT RUN" : result.status === "passed" ? "PASS" : "FAIL";
     const out = {
       ...a, title: test.title.replace(/^\S+ · /, ""), project, steps, status, durationMs: result.duration, retry: result.retry,
       observed: status === "PASS" ? (a.observed ?? "Conforme au résultat attendu.") : strip(result.errors.map((e) => e.message).join("\n")).slice(0, 1500) || a.blocked || a.reason || "",

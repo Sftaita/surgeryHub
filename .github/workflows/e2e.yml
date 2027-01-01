@@ -1,0 +1,156 @@
+# Recette navigateur (Playwright), sur un environnement jetable et des données fictives. Aucun secret, aucun e-mail réel.
+#  - rapide     : sur chaque PR qui touche l'application (e2e/lib/rapide.mjs) ;
+#  - exhaustive : tous les scénarios et tous les navigateurs, avant une mise en production
+#                 (Actions → Recette navigateur → Run workflow, ou un push sur une branche recette/**).
+name: Recette navigateur
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['recette/**']
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Étendue
+        type: choice
+        options: [exhaustive, rapide]
+        default: exhaustive
+      ref:
+        description: Version de l'application à tester (branche, tag ou commit ; vide = la branche choisie)
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      suite: ${{ steps.p.outputs.suite }}
+      lots: ${{ steps.p.outputs.lots }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: p
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          EVENT: ${{ github.event_name }}
+          CHOIX: ${{ inputs.suite }}
+        run: |
+          suite=exhaustive
+          if [ "$EVENT" = pull_request ]; then
+            suite=rapide
+            git diff --name-only "$BASE_SHA" HEAD | grep -qE '^(backend/|frontend/|e2e/|\.github/workflows/e2e\.yml$)' || suite=aucune
+          elif [ "$EVENT" = workflow_dispatch ]; then suite="$CHOIX"; fi
+          [ "$suite" = exhaustive ] && n=14 || n=2
+          echo "suite=$suite" >> "$GITHUB_OUTPUT"
+          echo "lots=$(seq -s, 1 $n | sed 's/.*/[&]/')" >> "$GITHUB_OUTPUT"
+
+  lot:
+    needs: plan
+    if: needs.plan.outputs.suite != 'aucune'
+    name: lot ${{ matrix.lot }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        lot: ${{ fromJSON(needs.plan.outputs.lots) }}
+    services:
+      mysql:
+        image: mysql:8.0
+        env: { MYSQL_ROOT_PASSWORD: root }
+        ports: ['3306:3306']
+        options: --health-cmd="mysqladmin ping -h 127.0.0.1 -proot" --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      E2E_DB_PORT: 3306
+      E2E_DB_PASSWORD: root
+      E2E_STACKS: 2
+      E2E_WORKERS: 2
+      E2E_SUITE: ${{ needs.plan.outputs.suite }}
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ inputs.ref }}' }
+      # La suite vient toujours de la branche du workflow, même pour tester une version plus ancienne.
+      - if: inputs.ref != ''
+        uses: actions/checkout@v4
+        with: { path: suite }
+      - if: inputs.ref != ''
+        run: rm -rf e2e && mv suite/e2e e2e && rm -rf suite
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: intl, pdo_mysql, zip, gd, gmp, pcntl, mbstring, opcache
+          ini-values: date.timezone=UTC, memory_limit=1G, opcache.enable_cli=1
+          coverage: none
+          tools: composer:v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            e2e/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/composer
+          key: composer-${{ runner.os }}-php8.2-${{ hashFiles('backend/composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-php8.2-
+      - name: Dépendances
+        run: |
+          (cd backend && composer install --no-interaction --no-progress --prefer-dist && php bin/console lexik:jwt:generate-keypair --skip-if-exists) &
+          back=$!
+          (cd frontend && npm ci --no-audit --no-fund) && (cd e2e && npm ci --no-audit --no-fund)
+          wait $back
+      - name: Interface (bundle de production)
+        working-directory: e2e
+        run: npm run build:front
+      - name: Navigateurs
+        working-directory: e2e
+        run: npx playwright install --with-deps ${{ needs.plan.outputs.suite == 'rapide' && 'chromium' || 'chromium firefox webkit' }}
+      - name: Piles isolées
+        working-directory: e2e
+        run: |
+          mkdir -p .run && rm -f .run/ready
+          nohup npm run stack > .run/stack.log 2>&1 &
+          timeout 300 bash -c 'until [ -f .run/ready ]; do sleep 1; done' || { cat .run/stack.log; exit 1; }
+      - name: Scénarios (lot ${{ matrix.lot }})
+        working-directory: e2e
+        env: { TZ: Europe/Brussels }
+        run: npx playwright test --shard=${{ matrix.lot }}/${{ strategy.job-total }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultats-${{ matrix.lot }}
+          path: |
+            e2e/results
+            e2e/.run/*.log
+          include-hidden-files: true
+          retention-days: 30
+
+  rapport:
+    name: recette
+    needs: [plan, lot]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - if: needs.plan.outputs.suite == 'aucune'
+        run: echo "L'application n'est pas modifiée, recette non lancée." >> "$GITHUB_STEP_SUMMARY"
+      - if: needs.plan.outputs.suite != 'aucune'
+        uses: actions/checkout@v4
+      - if: needs.plan.outputs.suite != 'aucune'
+        uses: actions/download-artifact@v4
+        with: { pattern: 'resultats-*', path: e2e, merge-multiple: true }
+      - if: needs.plan.outputs.suite != 'aucune'
+        working-directory: e2e
+        run: |
+          node stack/report.mjs | tee rapport.txt
+          { echo '```'; cat rapport.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - if: needs.plan.outputs.suite != 'aucune'
+        uses: actions/upload-artifact@v4
+        with: { name: rapport-de-recette, path: 'e2e/rapport', retention-days: 90 }
+      - name: Verdict
+        run: '[ "${{ needs.plan.result }}" = success ] && { [ "${{ needs.plan.outputs.suite }}" = aucune ] || [ "${{ needs.lot.result }}" = success ]; }'

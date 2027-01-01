@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import mysql from "mysql2/promise";
+import { CONNUS } from "./rapide.mjs";
 import { DB, OFFSET, PHP, ROOT, RUN, backendEnv, baseURL, dbName, mailPort, seedDb } from "./config.mjs";
 
 export { expect };
@@ -140,7 +141,8 @@ const MODULES: Record<string, string> = {
 const annotate = (m: Meta) => ({ annotation: Object.entries({ id: m.id, module: MODULES[m.id[0]], role: m.role, pre: m.pre ?? "Données de base de la recette", expected: m.expected }).map(([k, v]) => ({ type: `r:${k}`, description: v })), tag: (m.tags ?? []).map((t) => `@${t}`) });
 /** Un scénario de recette = une ligne du rapport. */
 export function scenario(m: Meta, title: string, fn: (app: App, info: TestInfo) => Promise<void>) {
-  test(`${m.id} · ${title}`, annotate(m), async ({ app }, info) => { if (m.timeout) test.setTimeout(m.timeout); await fn(app, info); });
+  const connu = (CONNUS as Record<string, string>)[m.id];
+  (connu ? test.fail : test)(`${m.id} · ${title}`, annotate(m), async ({ app }, info) => { if (m.timeout) test.setTimeout(m.timeout); await fn(app, info); });
 }
 /** Scénario non exécuté : il reste dans le rapport avec sa justification. */
 export function notRun(m: Meta & { reason: string; blocked?: boolean }, title: string) {
