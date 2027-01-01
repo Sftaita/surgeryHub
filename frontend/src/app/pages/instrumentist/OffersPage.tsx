@@ -318,8 +318,7 @@ export default function OffersPage() {
       } else if (status === 409) {
         toast.warning(extractErrorMessage(err));
       } else if (status === 403) {
-        toast.error("Accès refusé");
-        navigate("/app/m/missions", { replace: true });
+        toast.warning("Cette offre n'est plus disponible pour vous.");
       } else {
         toast.error(extractErrorMessage(err));
       }
