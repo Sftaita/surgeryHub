@@ -19,6 +19,9 @@ final class AuthThrottle
 {
     private const DEVICE_TTL = 180 * 86400;
     private const DEVICE_TOKENS = 5;
+    /** BL-146 — waits opened in one hour: an alert at each of these ranks, and no more details past LOGGED_WAITS. */
+    private const ALERT_RANKS = [20, 200, 2000, 20000];
+    private const LOGGED_WAITS = 100;
 
     public function __construct(
         private readonly AuthThrottleStore $store,
@@ -161,14 +164,34 @@ final class AuthThrottle
             }
             $counted[] = $bucket;
             if ($result['blocked'] > 0) {
-                $this->logger->warning('Tentatives de connexion suspectes', [
-                    'event' => 'auth.throttled', 'rule' => $rule->value, 'attempts' => $result['attempts'], 'wait' => $result['blocked'],
-                    'account' => $account === null ? null : substr($this->hash('log|' . $account), 0, 12), 'address' => $address,
-                ]);
+                $this->report($rule, $result, $account, $address);
             }
         }
 
         return $counted;
+    }
+
+    /**
+     * BL-146 — bounded whatever the attack: at most LOGGED_WAITS details an hour, then only the alerts. Never an
+     * identifier, a password or a token: the account is an irreversible fingerprint, the address is the client's.
+     *
+     * @param array{attempts: int, blocked: int} $result
+     */
+    private function report(ThrottleRule $rule, array $result, ?string $account, string $address): void
+    {
+        $rank = $this->store->rankOfWait();
+        if ($rank <= self::LOGGED_WAITS) {
+            $this->logger->warning('Tentatives de connexion suspectes', [
+                'event' => 'auth.throttled', 'rule' => $rule->value, 'attempts' => $result['attempts'], 'wait' => $result['blocked'],
+                'account' => $account === null ? null : substr($this->hash('log|' . $account), 0, 12), 'address' => $address,
+            ]);
+        }
+        if (in_array($rank, self::ALERT_RANKS, true)) {
+            // Error level: becomes a Sentry issue, hence a notification to whoever watches the project.
+            $this->logger->error('Tentatives de connexion anormalement nombreuses', [
+                'event' => 'auth.attack_suspected', 'waits_this_hour' => $rank, 'details_stop_at' => self::LOGGED_WAITS,
+            ]);
+        }
     }
 
     private static function normalize(string $identifier): string
