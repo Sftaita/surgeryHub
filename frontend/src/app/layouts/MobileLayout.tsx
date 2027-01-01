@@ -1102,7 +1102,7 @@ export function MobileLayout() {
     if (activeTab === "offers") {
       const sub = offersData === undefined ? "" : offersCount === 0
         ? "Aucune offre en attente"
-        : `${offersCount} ${offersCount > 1 ? "offres correspondent" : "offre correspond"} à vos disponibilités`;
+        : `${offersCount} ${offersCount > 1 ? "offres proposées" : "offre proposée"} sur vos sites`;
       return { title: "Offres", subtitle: sub };
     }
     const name = firstname ? `, ${firstname}` : "";
