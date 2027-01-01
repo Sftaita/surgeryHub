@@ -6227,6 +6227,10 @@ chaque refresh :
 
 L'access token (JWT) a une durée de vie fixe de 1h, indépendante de `rememberMe`.
 
+**Compte suspendu** (`login` et `google`) : `401 { "code": "ACCOUNT_SUSPENDED", "message": "Votre compte est actuellement suspendu…" }`, uniquement quand les
+identifiants sont corrects. Mot de passe faux ou compte inconnu : `401` générique inchangé, identique que le compte soit suspendu ou non.
+La suspension révoque les sessions ouvertes : leur requête suivante répond `401`.
+
 ### `POST /api/auth/google`
 
 Même contrat que `/api/auth/login` : accepte un champ optionnel `rememberMe` (boolean, défaut `false`) en plus de `credential`
@@ -6237,7 +6241,7 @@ Même contrat que `/api/auth/login` : accepte un champ optionnel `rememberMe` (b
   `accounts.google.com`, non expiré, `email_verified` vrai ;
 - seul un compte **existant et actif** (e-mail, sans distinction de casse) est connecté ; aucun compte
   n'est créé (les comptes naissent d'une invitation) ;
-- **401** `{"error":"Invalid Google token"}` pour tout refus (jeton, compte inconnu ou suspendu : même
+- **401** `{"error":"Invalid Google token"}` pour un jeton refusé ou un compte inconnu (même
   réponse) ; **503** si Google est injoignable ; **400** sans `credential`.
 
 ### `POST /api/auth/refresh`

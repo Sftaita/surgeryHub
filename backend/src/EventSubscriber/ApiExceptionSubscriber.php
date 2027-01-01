@@ -404,6 +404,12 @@ final class ApiExceptionSubscriber implements EventSubscriberInterface
         } elseif ($e instanceof HttpExceptionInterface) {
             $status = $e->getStatusCode();
             $message = $e->getMessage() ?: $message;
+            // Framework defaults (voter refusal, unknown id) are shown to the user: say them in French.
+            if ($status === 403 && str_starts_with($message, 'Access Denied')) {
+                $message = "Vous n'avez pas accès à cette page ou à cette action.";
+            } elseif ($status === 404 && str_contains($message, 'object not found by')) {
+                $message = 'Élément introuvable.';
+            }
 
             $code = match ($status) {
                 400 => 'BAD_REQUEST',
