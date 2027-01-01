@@ -439,6 +439,17 @@ describe("OffersPage — claim bloqué par une absence (BUG A, 2026-09-09)", () 
     expect(screen.getByText("Impossible de prendre cette mission")).toBeInTheDocument();
   });
 
+  it("BL-136 — offre impossible à prendre : la raison, sans bouton ; un congé garde le bouton", async () => {
+    fetchOffersMock.mockResolvedValue({ items: [
+      makeMission({ id: 1, claimBlock: { code: "SCHEDULE_CONFLICT", message: "Vous êtes déjà occupé(e) à cet horaire.", resolvable: false } }),
+      makeMission({ id: 2, claimBlock: { code: "ABSENT", message: "Vous êtes en congé ce jour-là.", resolvable: true } }),
+    ], total: 2 });
+    renderPage();
+    expect(await screen.findByText("Vous êtes déjà occupé(e) à cet horaire. Vous ne pouvez pas prendre cette mission.")).toBeInTheDocument();
+    expect(screen.getByText("Vous êtes en congé ce jour-là.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Prendre la mission" })).toHaveLength(1);
+  });
+
   it("un 409 générique (autre raison qu'ABSENT) garde le comportement existant (toast, pas de modal)", async () => {
     fetchOffersMock.mockResolvedValue({ items: [makeMission()] });
     claimMissionMock.mockRejectedValue({

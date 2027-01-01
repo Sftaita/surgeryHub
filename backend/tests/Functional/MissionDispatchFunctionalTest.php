@@ -185,6 +185,32 @@ final class MissionDispatchFunctionalTest extends WebTestCase
         self::assertSame($target->getId(), $mission->getInstrumentist()?->getId());
     }
 
+    /** BL-136 — chaque offre dit si elle peut être prise, avec la règle même de la prise. */
+    #[WithoutErrorHandler]
+    public function test_offers_say_what_prevents_claiming_them(): void
+    {
+        $client = $this->boot();
+        $token  = $this->login($client, $this->makeUser('ROLE_MANAGER'));
+        $site   = $this->makeSite();
+        $me     = $this->makeSiteInstrumentist($site, 'Salve', 'Decorte');
+        $tuesday = $this->firstMonday()->modify('+1 day');
+        $make   = fn (\DateTimeImmutable $day): int => $this->createMission($client, $token, $site, $this->makeUser('ROLE_SURGEON'), $day);
+        [$busy, $conflict, $leave, $free] = [$make($tuesday), $make($tuesday), $make($tuesday->modify('+1 day')), $make($tuesday->modify('+2 days'))];
+        foreach ([$busy, $conflict, $leave, $free] as $id) {
+            self::assertSame(204, $this->api($client, $token, 'POST', "/api/missions/{$id}/publish", ['scope' => 'POOL'])->getStatusCode());
+        }
+        $this->makeAbsence($me, $tuesday->modify('+1 day'));
+        $mine = $this->login($client, $me);
+        self::assertSame(200, $this->api($client, $mine, 'POST', "/api/missions/{$busy}/claim")->getStatusCode());
+
+        $offers = array_column($this->body($this->api($client, $mine, 'GET', '/api/missions?eligibleToMe=true&limit=100'))['items'], 'claimBlock', 'id');
+        self::assertSame(['code' => 'SCHEDULE_CONFLICT', 'message' => 'Vous êtes déjà occupé(e) à cet horaire.', 'resolvable' => false], $offers[$conflict]);
+        self::assertSame(['code' => 'ABSENT', 'message' => 'Vous êtes en congé ce jour-là.', 'resolvable' => true], $offers[$leave]);
+        self::assertArrayHasKey($free, $offers);
+        self::assertNull($offers[$free]);
+        self::assertSame(409, $this->api($client, $mine, 'POST', "/api/missions/{$conflict}/claim")->getStatusCode(), 'The claim keeps its own control');
+    }
+
     #[WithoutErrorHandler]
     public function test_nominative_request_declined_stays_open_uncovered_and_can_be_dispatched_again(): void
     {

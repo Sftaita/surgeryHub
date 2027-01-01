@@ -124,6 +124,32 @@ class MissionEligibilityService
     }
 
     /**
+     * BL-136 — ce qui empêche $candidate de prendre cette offre, tel qu'on le lui dit ; null si rien.
+     *
+     * @return array{code: string, message: string, resolvable: bool}|null
+     */
+    public function claimBlock(Mission $mission, User $candidate): ?array
+    {
+        $reasons = $this->evaluate($mission, $candidate)->reasons;
+        if ($reasons === []) {
+            return null;
+        }
+        // Un congé seul peut être levé par la personne ; avec un autre motif, c'est cet autre motif qui bloque.
+        $others = array_values(array_filter($reasons, static fn (EligibilityReason $r) => $r !== EligibilityReason::ABSENT));
+        $reason = $others[0] ?? EligibilityReason::ABSENT;
+
+        return [
+            'code'       => $reason->value,
+            'message'    => match ($reason) {
+                EligibilityReason::ABSENT            => 'Vous êtes en congé ce jour-là.',
+                EligibilityReason::SCHEDULE_CONFLICT => 'Vous êtes déjà occupé(e) à cet horaire.',
+                default                              => $reason->label() . '.',
+            },
+            'resolvable' => $others === [],
+        ];
+    }
+
+    /**
      * Single source of truth (D-101) for "can this candidate be assigned/reassigned to
      * this mission's current slot?" — used by every MANAGER-driven assign/reassign/
      * schedule-change/addition path and by the draft writers (generator, planning editor,
