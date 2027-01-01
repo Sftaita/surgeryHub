@@ -228,7 +228,7 @@ export default function DashboardPage() {
             />
             <RankingPreview
               title="Top matériels (CA généré)"
-              rows={(topMaterialsQuery.data?.items ?? []).map((m) => ({ label: m.materialNameSnapshot, value: `${Number(m.generatedRevenue).toFixed(2)} ${m.currency}` }))}
+              rows={(topMaterialsQuery.data?.items ?? []).map((m) => ({ label: m.materialNameSnapshot, value: formatSignedMoney(m.generatedRevenue, "amount", m.currency) }))}
               isLoading={topMaterialsQuery.isLoading}
               onSeeAll={() => navigate("/app/m/finance/statistics")}
             />
