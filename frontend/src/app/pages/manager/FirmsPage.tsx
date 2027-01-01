@@ -1,3 +1,4 @@
+import { LoadErrorAlert } from "../../ui/LoadErrorAlert";
 import * as React from "react";
 import {
   Box, Button, Chip, CircularProgress, Dialog, DialogActions,
@@ -141,6 +142,8 @@ export default function FirmsPage() {
       {/* Table */}
       {firmsQuery.isLoading ? (
         <Box sx={{ display: "flex", justifyContent: "center", py: 8 }}><CircularProgress /></Box>
+      ) : firmsQuery.isError ? (
+        <LoadErrorAlert queries={[firmsQuery]} />
       ) : firms.length === 0 ? (
         <EmptyState
           variant="dashed"

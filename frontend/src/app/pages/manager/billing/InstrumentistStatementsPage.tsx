@@ -1,3 +1,4 @@
+import { LoadErrorAlert } from "../../../ui/LoadErrorAlert";
 import * as React from "react";
 import {
   Button,
@@ -109,6 +110,8 @@ export default function InstrumentistStatementsPage() {
       {/* ── List ── */}
       {statementsQuery.isLoading ? (
         <CircularProgress size={24} />
+      ) : statementsQuery.isError ? (
+        <LoadErrorAlert queries={[statementsQuery]} />
       ) : (
         <Paper variant="outlined" sx={{ borderRadius: 2, overflow: "hidden" }}>
           <Box sx={{ overflowX: "auto" }}>

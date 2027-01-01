@@ -1,3 +1,4 @@
+import { formatSignedMoney } from "../../features/financial-statistics/components/FinancialAmount";
 import * as React from "react";
 import { Box, Paper, Stack, Typography } from "@mui/material";
 import { useQuery } from "@tanstack/react-query";
@@ -201,7 +202,7 @@ export default function DashboardPage() {
             {mainCurrency && (
               <StatCard
                 label={`CA généré (${mainCurrency.currency})`}
-                value={`${Number(mainCurrency.generatedTotalValue).toFixed(2)} ${mainCurrency.currency}`}
+                value={formatSignedMoney(mainCurrency.generatedFirmRevenue, "amount", mainCurrency.currency)}
                 color="primary.main"
                 onClick={() => navigate("/app/m/finance/statistics")}
               />
@@ -215,13 +216,13 @@ export default function DashboardPage() {
             <InstrumentistHoursTopCard />
             <RankingPreview
               title="Top firmes (CA généré)"
-              rows={(topFirmsQuery.data?.items ?? []).map((f) => ({ label: f.firmNameSnapshot, value: `${Number(f.generatedRevenue).toFixed(2)} ${f.currency}` }))}
+              rows={(topFirmsQuery.data?.items ?? []).map((f) => ({ label: f.firmNameSnapshot, value: formatSignedMoney(f.generatedRevenue, "amount", f.currency) }))}
               isLoading={topFirmsQuery.isLoading}
               onSeeAll={() => navigate("/app/m/finance/statistics")}
             />
             <RankingPreview
               title="Top chirurgiens (CA firme)"
-              rows={(topSurgeonsQuery.data?.items ?? []).map((s) => ({ label: s.surgeonNameSnapshot, value: `${Number(s.generatedFirmRevenue).toFixed(2)} ${s.currency}` }))}
+              rows={(topSurgeonsQuery.data?.items ?? []).map((s) => ({ label: s.surgeonNameSnapshot, value: formatSignedMoney(s.generatedFirmRevenue, "amount", s.currency) }))}
               isLoading={topSurgeonsQuery.isLoading}
               onSeeAll={() => navigate("/app/m/finance/statistics")}
             />

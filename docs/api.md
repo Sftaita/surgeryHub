@@ -36,7 +36,7 @@ Liste toutes les firmes, triées par nom.
 
 **Notes :**
 - Utilisé pour peupler le select dans les formulaires matériel et le sélecteur de firme de Catalogue > Prestations.
-- `POST`/`PATCH`/`DELETE /api/firms(/{id})` existent également (`FirmController`), `MANAGE`-gated — non documentés en détail ici (hors périmètre de ce lot).
+- `POST`/`PATCH`/`DELETE /api/firms(/{id})` existent également (`FirmController`), `MANAGE`-gated — non documentés en détail ici (hors périmètre de ce lot). `DELETE` répond `409` (message en français) si la firme est utilisée : la désactiver.
 
 ### `POST /api/firms/{id}/logo` (Catalogue > Prestations, refonte UX)
 

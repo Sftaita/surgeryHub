@@ -1097,7 +1097,7 @@ export function MobileLayout() {
       return { title: "Absences", subtitle: "Gérez vos indisponibilités" };
     }
     if (activeTab === "offers") {
-      const sub = offersCount === 0
+      const sub = offersData === undefined ? "" : offersCount === 0
         ? "Aucune offre en attente"
         : `${offersCount} ${offersCount > 1 ? "offres correspondent" : "offre correspond"} à vos disponibilités`;
       return { title: "Offres", subtitle: sub };
@@ -1107,7 +1107,7 @@ export function MobileLayout() {
       title: `\u{1F44B} Bonjour${name} !`,
       subtitle: `${dateLabel} · ${todayCount} mission${todayCount > 1 ? "s" : ""} aujourd'hui`,
     };
-  }, [isSurgeon, activeTab, firstname, offersCount, todayCount, pathname, roleLabel]);
+  }, [isSurgeon, activeTab, firstname, offersData, offersCount, todayCount, pathname, roleLabel]);
 
   if (mobileScope === null) {
     return (

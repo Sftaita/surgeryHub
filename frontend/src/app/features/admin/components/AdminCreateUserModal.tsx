@@ -93,13 +93,16 @@ export function AdminCreateUserModal({ open, onClose }: Props) {
     onClose();
   }
 
+  // The field prefills the country code: alone, it means « no phone ».
+  const phone = /^\+\d{1,3}$/.test(form.phone ?? "") ? "" : form.phone;
+
   function validate(): boolean {
     const e: FormErrors = {};
     if (!form.email.trim()) e.email = "Email requis";
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) e.email = "Email invalide";
     if (!form.firstname?.trim()) e.firstname = "Prénom requis";
     if (!form.lastname?.trim()) e.lastname = "Nom requis";
-    if (form.phone && !/^\+\d{7,15}$/.test(form.phone)) e.phone = "Numéro invalide";
+    if (phone && !/^\+\d{7,15}$/.test(phone)) e.phone = "Numéro invalide";
     if (ROLES_REQUIRING_SITE.includes(form.role) && form.siteIds.length === 0) {
       e.siteIds = "Au moins un site requis";
     }
@@ -110,7 +113,7 @@ export function AdminCreateUserModal({ open, onClose }: Props) {
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!validate()) return;
-    mutation.mutate(form);
+    mutation.mutate({ ...form, phone });
   }
 
   function toggleSite(id: number) {

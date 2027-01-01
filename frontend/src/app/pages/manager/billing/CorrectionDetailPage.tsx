@@ -1,3 +1,4 @@
+import { CORRECTION_STATUS_LABELS } from "../../../features/billing-shared/components/DocumentFinancePanel";
 import {
   Box,
   Button,
@@ -85,7 +86,7 @@ export default function CorrectionDetailPage({ resource }: Props) {
           {isCredit ? "Note de crédit" : "Note de débit"} {c.number ?? `#${c.id}`}
         </Typography>
         <Chip label={isCredit ? "Crédit" : "Débit"} color={isCredit ? "error" : "info"} variant="outlined" />
-        <Chip label={c.status} color={c.status === "SENT" || c.status === "PAID" ? "success" : "default"} />
+        <Chip label={CORRECTION_STATUS_LABELS[c.status] ?? c.status} color={c.status === "SENT" || c.status === "PAID" ? "success" : "default"} />
       </Stack>
 
       <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>

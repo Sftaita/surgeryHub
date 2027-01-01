@@ -17,8 +17,8 @@ function getNiceErrorMessage(err: any): string {
   if (status === 401) return "Email ou mot de passe incorrect.";
   if (status === 429) return "Trop de tentatives. Réessaie dans quelques instants.";
   if (status >= 500) return "Erreur serveur. Réessaie plus tard.";
-  if (typeof err?.message === "string") return err.message;
-  return "Erreur réseau. Vérifie ta connexion.";
+  if (!err?.response) return "Serveur injoignable. Vérifie ta connexion internet.";
+  return "Connexion impossible. Réessaie.";
 }
 
 // ── Design tokens (design_handoff_surgeryhub_instrumentiste/tokens/colors.css) ─

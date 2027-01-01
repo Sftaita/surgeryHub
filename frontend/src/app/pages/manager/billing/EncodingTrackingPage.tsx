@@ -170,7 +170,7 @@ export default function EncodingTrackingPage() {
           </Stack>
 
           <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
-            <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ minHeight: 0 }}>
+            <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" allowScrollButtonsMobile sx={{ minHeight: 0, maxWidth: "100%" }}>
               {TABS.map((t) => <Tab key={t} value={t} label={TAB_LABELS[t]} sx={{ minHeight: 0 }} />)}
             </Tabs>
             <Box sx={{ flex: 1 }} />

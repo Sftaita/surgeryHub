@@ -64,7 +64,8 @@ function normalizePhoneValue(value: string): string {
     return "";
   }
 
-  return trimmed.replace(/[^\d+]/g, "");
+  const phone = trimmed.replace(/[^\d+]/g, "");
+  return /^\+\d{1,3}$/.test(phone) ? "" : phone; // the country code alone means « no phone »
 }
 
 export function CreateInstrumentistDialog({ open, onClose }: Props) {

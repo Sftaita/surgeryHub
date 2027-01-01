@@ -1,3 +1,4 @@
+import { LoadErrorAlert } from "../../ui/LoadErrorAlert";
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from "@mui/material";
@@ -268,10 +269,11 @@ export default function OffersPage() {
   const [declineTarget, setDeclineTarget] = React.useState<Mission | null>(null);
   const [declining, setDeclining] = React.useState(false);
 
-  const { data, isLoading, isFetching } = useQuery({
+  const offersQuery = useQuery({
     queryKey: ["missions", "offers"],
     queryFn: () => fetchInstrumentistOffersWithFallback(1, 100),
   });
+  const { data, isLoading, isFetching } = offersQuery;
 
   // Lot 6 (audit PWA/mobile/admin 2026-07-29) — "la consultation de l'écran Offres
   // remet le badge à zéro après chargement réussi" : une seule fois par montage de
@@ -409,7 +411,8 @@ export default function OffersPage() {
         })}
       </Stack>
 
-      {missions.length === 0 ? (
+      <LoadErrorAlert queries={[offersQuery]} />
+      {missions.length === 0 ? offersQuery.isError ? null : (
         <Box sx={{ background: "#fff", border: `1px solid ${BORDER_SUBTLE}`, borderRadius: "18px", p: 4, textAlign: "center" }}>
           <Typography variant="body1" color="text.secondary" fontWeight={600}>
             Aucune offre disponible
