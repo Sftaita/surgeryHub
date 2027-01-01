@@ -39,6 +39,8 @@ describe("Préaffectations de l'instrumentiste", () => {
     expect(api.answerPreassignments).toHaveBeenCalledTimes(1);
     expect(api.answerPreassignments).toHaveBeenCalledWith([1, 3], true);
     expect(await screen.findByText(/17 février.*Cette date ne vous est plus proposée/)).toBeInTheDocument();
+    // The dates left are checked again: they can still be answered.
+    expect(await screen.findByRole("button", { name: "Tout refuser" })).toBeEnabled();
   });
 
   it("une carte par proposition, refusée en entier", async () => {
@@ -51,12 +53,13 @@ describe("Préaffectations de l'instrumentiste", () => {
   });
 
   it("date acceptée : en attente d'un chirurgien, désistement après confirmation seulement s'il est permis", async () => {
-    vi.mocked(api.withdrawPreassignment).mockResolvedValue();
+    vi.mocked(api.withdrawPreassignment).mockImplementation(() => new Promise((r) => setTimeout(r, 80)));
     show([make({ status: "ACCEPTED", allowedActions: { answer: false, withdraw: true } }), make({ id: 2, date: "2027-01-06", status: "ACCEPTED", allowedActions: { answer: false, withdraw: false } })]);
     expect(await screen.findAllByText(/En attente d'un chirurgien/)).toHaveLength(2);
     await userEvent.click(screen.getByRole("button", { name: "Me désister" }));
     expect(api.withdrawPreassignment).not.toHaveBeenCalled();
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Me désister" }));
+    await userEvent.dblClick(within(screen.getByRole("dialog")).getByRole("button", { name: "Me désister" }));
+    expect(api.withdrawPreassignment).toHaveBeenCalledTimes(1);
     expect(api.withdrawPreassignment).toHaveBeenCalledWith(1);
   });
 

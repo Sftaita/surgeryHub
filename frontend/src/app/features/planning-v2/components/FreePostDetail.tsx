@@ -5,7 +5,7 @@ import {
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import type { FreeSchedulePostV2, FreePostOccurrenceV2, FreePostWithdrawnReason } from "../api/planningV2.types";
+import type { PreassignmentV2, FreeSchedulePostV2, FreePostOccurrenceV2, FreePostWithdrawnReason } from "../api/planningV2.types";
 import { formatLongDate, formatLongDateWithDay, summarizeRecurrence } from "../api/planningV2.types";
 import {
   deactivateFreePost, extractErrorV2, getFreePostOccurrences, reactivateFreePost, releasePreassignment,
@@ -80,11 +80,12 @@ export function FreePostDetail({ post, onEdit }: { post: FreeSchedulePostV2; onE
     onError: (err) => toast.error(extractErrorV2(err)),
   });
 
+  const releasingNow = React.useRef(false); // a double click: one request
   const releaseMutation = useMutation({
     mutationFn: (preassignmentId: number) => releasePreassignment(preassignmentId),
     onSuccess: () => toast.success("Instrumentiste libérée. La date reste proposée aux chirurgiens."),
     onError: (err) => toast.error(extractErrorV2(err)),
-    onSettled: () => { setReleasing(null); refresh(); },
+    onSettled: () => { releasingNow.current = false; setReleasing(null); refresh(); },
   });
 
   const active = post.status === "ACTIVE";
@@ -171,12 +172,8 @@ export function FreePostDetail({ post, onEdit }: { post: FreeSchedulePostV2; onE
                 </Typography>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <OccurrenceStatus occurrence={o} />
-                  {o.preassignment && o.status === "AVAILABLE" && (
-                    <Typography sx={{ fontSize: 12, color: planningV2Colors.textSecondary }}>
-                      {o.preassignment.instrumentist.name} · {o.preassignment.status === "PENDING"
-                        ? `réponse attendue avant le ${formatDeadline(o.preassignment.respondBy)}`
-                        : `préaffectée, libérée le ${formatLongDate(o.preassignment.releaseOn)} sans réservation`}
-                    </Typography>
+                  {o.preassignment && o.status === "AVAILABLE" && preassignmentText(o.preassignment) && (
+                    <Typography sx={{ fontSize: 12, color: planningV2Colors.textSecondary }}>{preassignmentText(o.preassignment)}</Typography>
                   )}
                 </Box>
                 {o.allowedActions.releaseInstrumentist && (
@@ -252,7 +249,11 @@ export function FreePostDetail({ post, onEdit }: { post: FreeSchedulePostV2; onE
         <DialogActions>
           <Button onClick={() => setReleasing(null)} sx={{ textTransform: "none" }}>Annuler</Button>
           <Button variant="contained" color="warning" disableElevation disabled={releaseMutation.isPending}
-            onClick={() => releasing?.preassignment && releaseMutation.mutate(releasing.preassignment.id)} sx={{ textTransform: "none" }}>
+            onClick={() => {
+              if (!releasing?.preassignment || releasingNow.current) return;
+              releasingNow.current = true;
+              releaseMutation.mutate(releasing.preassignment.id);
+            }} sx={{ textTransform: "none" }}>
             Confirmer
           </Button>
         </DialogActions>
@@ -266,6 +267,13 @@ export function FreePostDetail({ post, onEdit }: { post: FreeSchedulePostV2; onE
       />
     </>
   );
+}
+
+/** The last preassignment of a date, as the manager reads it; nothing once it has simply ended. */
+export function preassignmentText(p: PreassignmentV2): string | null {
+  if (p.status === "PENDING") return `${p.instrumentist.name} · réponse attendue avant le ${formatDeadline(p.respondBy)}`;
+  if (p.status === "ACCEPTED") return `${p.instrumentist.name} · préaffectation acceptée, libération le ${formatLongDate(p.releaseOn)} sans réservation`;
+  return p.status === "REFUSED" ? `${p.instrumentist.name} a refusé cette date` : null;
 }
 
 export function OccurrenceStatus({ occurrence: o }: { occurrence: FreePostOccurrenceV2 }) {

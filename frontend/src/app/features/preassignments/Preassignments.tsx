@@ -72,7 +72,7 @@ function OfferCard({ dates, onRejected }: { dates: MyPreassignment[]; onRejected
       if (answer.rejected.length > 0) onRejected(answer);
     },
     onError: (err) => toast.error(extractErrorV2(err)),
-    onSettled: async () => { await refresh(); sending.current = false; },
+    onSettled: async () => { await refresh(); setUnchecked(new Set()); sending.current = false; },
   });
   const send = (accept: boolean) => {
     if (sending.current || selected.length === 0) return;
@@ -140,11 +140,12 @@ export function WithdrawButton({ item }: { item: MyPreassignment }) {
   const toast = useToast();
   const refresh = useRefresh();
   const [open, setOpen] = React.useState(false);
+  const sending = React.useRef(false); // a double click: one request
   const mutation = useMutation({
     mutationFn: () => withdrawPreassignment(item.id),
     onSuccess: () => toast.success("Désistement enregistré. Le manager est prévenu."),
     onError: (err) => toast.error(extractErrorV2(err)),
-    onSettled: async () => { await refresh(); setOpen(false); },
+    onSettled: async () => { await refresh(); setOpen(false); sending.current = false; },
   });
   if (!item.allowedActions.withdraw) return null;
   return (
@@ -164,7 +165,7 @@ export function WithdrawButton({ item }: { item: MyPreassignment }) {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setOpen(false)} disabled={mutation.isPending} sx={{ textTransform: "none" }}>Annuler</Button>
-          <Button variant="contained" color="error" disableElevation disabled={mutation.isPending} onClick={() => mutation.mutate()} sx={{ textTransform: "none" }}>Me désister</Button>
+          <Button variant="contained" color="error" disableElevation disabled={mutation.isPending} onClick={() => { if (!sending.current) { sending.current = true; mutation.mutate(); } }} sx={{ textTransform: "none" }}>Me désister</Button>
         </DialogActions>
       </Dialog>
     </>

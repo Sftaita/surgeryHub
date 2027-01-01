@@ -1,4 +1,4 @@
-import { choose, expect, notRun, scenario, seed, step, type App } from "../lib/recette";
+import { choose, expect, scenario, seed, step, type App } from "../lib/recette";
 import { editor, line, missions } from "../lib/construction";
 import { ALERTS, ROOMS, dialog, mailsTo, generated, managerRooms, notifs, ok, published, room, roomRow, rooms, slotAt, slots, toast } from "../lib/fgl";
 import type { Page } from "@playwright/test";
@@ -43,7 +43,6 @@ scenario({ id: "G-04", role: M, expected: "Une date de fin avant le début est r
   app.allowed.push(/4\d\d POST .*free-posts/); const p = await app.as("Manon"); const d = await form(p, { day: "Mer", from: W3, to: W1 }); await expect(d.getByText("La date de fin doit être postérieure ou égale à la date de début.")).toBeVisible(); await expect(d.getByRole("button", { name: "Créer le poste libre" })).toBeDisabled();
   await d.getByLabel("Date de fin").fill("2027-03-24"); await expect(d.getByRole("listitem")).toHaveCount(2); await d.getByRole("button", { name: "Créer le poste libre" }).dblclick(); await toast(p, /Poste libre créé · 2/); await p.waitForTimeout(1000); expect(Number(await app.one("SELECT COUNT(*) FROM free_schedule_post"))).toBe(1); expect(await slots(app)).toHaveLength(2);
 });
-notRun({ id: "G-05", role: M, expected: "Un poste libre peut porter une instrumentiste prévue d'avance.", reason: "Fonction non livrée : le formulaire n'a pas de champ instrumentiste. Reportée aux lots 04 et 05 (docs/planning-v2-free-posts-spec.md §14, ADR D-194 « Hors Batch 03 », BL-074)." }, "Poste libre avec instrumentiste préaffectée");
 
 // ── Visibilité ───────────────────────────────────────────────────────────────
 scenario({ id: "G-06", role: S, expected: "Salle d'Alpha visible pour Anne et Bruno ; invisible pour Carla (Beta) et Denis (Gamma), y compris par le lien direct et par une réservation forcée, qui est refusée." }, "Visibilité selon les affiliations", async (app) => {
