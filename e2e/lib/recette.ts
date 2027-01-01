@@ -1,4 +1,4 @@
-import { test as base, expect, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { test as base, expect as baseExpect, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -6,7 +6,6 @@ import mysql from "mysql2/promise";
 import { CONNUS } from "./rapide.mjs";
 import { DB, OFFSET, PHP, ROOT, RUN, backendEnv, baseURL, dbName, mailPort, seedDb } from "./config.mjs";
 
-export { expect };
 export const PASSWORD = "Recette123!";
 export type Seed = { users: Record<string, number>; sites: Record<string, number>; posts: Record<string, number>; group: number; firm: number };
 export const seed: Seed = fs.existsSync(path.join(RUN, "seed.json")) ? JSON.parse(fs.readFileSync(path.join(RUN, "seed.json"), "utf8")) : ({ users: {}, sites: {}, posts: {} } as never);
@@ -14,6 +13,20 @@ const HOME: Record<string, RegExp> = { ADMIN: /\/app\//, MANAGER: /\/app\/m\//, 
 
 type Mail = { ID: string; To: { Address: string }[]; Subject: string; Attachments: number };
 type Watch = { errors: string[]; bad: string[]; calls: Map<string, number> };
+
+/** Requêtes API en cours, par page : une absence à l'écran ne se juge qu'une fois les réponses arrivées. */
+const pending = new WeakMap<Page, { n: number; last: number }>();
+async function settled(page: Page) {
+  const p = pending.get(page); if (!p) return;
+  for (const end = Date.now() + 8000; Date.now() < end && !page.isClosed(); await new Promise((r) => setTimeout(r, 50))) if (p.n <= 0 && Date.now() - p.last > 400) return;
+}
+/** `expect` de Playwright, sauf pour les absences (toHaveCount(0), toBeHidden, not.toBeVisible) : elles attendent la fin des requêtes, sinon une page encore vide les validerait. */
+const patientMatchers = (m: any, page: Page, not = false): any => new Proxy(m, { get(t, k) {
+  if (k === "not") return patientMatchers(t.not, page, true);
+  const f = t[k]; if (typeof f !== "function") return f;
+  return async (...a: unknown[]) => { if ((k === "toHaveCount" && a[0] === 0 && !not) || (k === "toBeHidden" && !not) || (k === "toBeVisible" && (not || (a[0] as any)?.visible === false))) await settled(page); return f.apply(t, a); };
+} });
+export const expect: typeof baseExpect = new Proxy(baseExpect, { apply(t, self, a) { const m = Reflect.apply(t as any, self, a), x = a[0] as any; return x && typeof x.page === "function" && typeof x.locator === "function" ? patientMatchers(m, x.page()) : m; } });
 
 /** Firefox et WebKit abandonnent une navigation lancée pendant la redirection qui suit la connexion : on la relance. */
 function patient(page: Page) {
@@ -89,7 +102,11 @@ export class App {
     return this.tab(context, user ?? "visiteur");
   }
   async tab(context: BrowserContext, user: string): Promise<Page> {
-    const page = await context.newPage(); patient(page); const watch: Watch = { errors: [], bad: [], calls: new Map() };
+    const page = await context.newPage(); patient(page); const live = { n: 0, last: Date.now() }; pending.set(page, live); const open = new Set<unknown>();
+    page.on("framenavigated", (f) => { if (f === page.mainFrame()) live.last = Date.now(); });
+    page.on("request", (q) => { if (q.url().includes("/api/")) { open.add(q); live.n = open.size; } });
+    for (const e of ["requestfinished", "requestfailed"] as const) page.on(e as "requestfinished", (q) => { if (open.delete(q)) { live.n = open.size; live.last = Date.now(); } });
+    const watch: Watch = { errors: [], bad: [], calls: new Map() };
     page.on("pageerror", (e) => watch.errors.push(e.message));
     page.on("response", (r) => { if (r.status() >= 400 && r.url().includes("/api/")) watch.bad.push(`${r.status()} ${r.request().method()} ${r.url().replace(this.url, "")}`); });
     page.on("request", (r) => { if (r.url().includes("/api/")) { const k = `${r.method()} ${r.url().replace(this.url, "")}`; watch.calls.set(k, (watch.calls.get(k) ?? 0) + 1); } });

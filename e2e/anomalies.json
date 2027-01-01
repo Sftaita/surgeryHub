@@ -432,6 +432,18 @@
    "observe": "L'offre est proposée, puis refusée au clic.",
    "cause": "La liste ne signale pas l'incompatibilité.",
    "correctif": "Non corrigé : décision attendue, suivie au backlog."
+  },
+  {
+   "id": "AN-33",
+   "gravite": "Mineure",
+   "scenarios": [
+    "L-19"
+   ],
+   "titre": "Affiliation annoncée retirée alors qu'elle existe encore",
+   "etapes": "Fiche d'une personne → Ajouter un site, puis Retirer aussitôt, pendant « En cours de synchronisation ».",
+   "observe": "« Affiliation retirée. » s'affiche, mais rien n'est envoyé au serveur : l'affiliation reste. Le refus du dernier site s'affichait en anglais.",
+   "cause": "L'écran traitait la ligne pas encore enregistrée comme déjà supprimée. Le premier passage de L-19 l'avait laissé passer : il jugeait l'absence d'offres sur une page encore en chargement. Toutes les vérifications d'absence attendent désormais les réponses du serveur.",
+   "correctif": "« Retirer » inactif tant que l'ajout n'est pas enregistré ; refus du dernier site en français."
   }
  ]
 }
