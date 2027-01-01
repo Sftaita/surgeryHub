@@ -6,3 +6,7 @@ sentry:
         traces_sample_rate: 0.1
         # D-140 — jamais le code d'association MedVue ni le secret machine dans un rapport.
         before_send: 'App\Monitoring\SentryIntegrationSecretScrubber'
+        # BL-146 — les mesures de performance emportent la même requête que les erreurs.
+        before_send_transaction: 'App\Monitoring\SentryIntegrationSecretScrubber'
+        # Aucun corps de requête, sur aucune route : une nouvelle route à mot de passe ne peut pas l'oublier.
+        max_request_body_size: none
