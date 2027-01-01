@@ -171,7 +171,7 @@ class SurgeonServiceManager
         }
 
         if (count($surgeon->getSiteMemberships()) <= 1) {
-            throw new ConflictHttpException('Cannot remove the last site of a surgeon — at least one site is required.');
+            throw new ConflictHttpException('Impossible de retirer le dernier site : une personne doit garder au moins un site.');
         }
 
         $site = $membership->getSite();

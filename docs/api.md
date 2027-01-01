@@ -1818,7 +1818,7 @@ Supprimer une affiliation site d'un instrumentiste.
 ```
 
 **Erreurs possibles :** `404` — messages : `Instrumentist not found` / `Site membership not found` ;
-`409` — `Cannot remove the last site of an instrumentist — at least one site is required.`
+`409` — `Impossible de retirer le dernier site : une personne doit garder au moins un site.`
 
 ---
 
