@@ -1,0 +1,16 @@
+{
+  "name": "surgicalhub-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Recette navigateur de SurgicalHub (Playwright), sur un environnement isolé et des données fictives.",
+  "scripts": {
+    "build:front": "node stack/build-front.mjs",
+    "stack": "node stack/start.mjs",
+    "test": "playwright test",
+    "report": "node stack/report.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.0",
+    "mysql2": "^3.11.0"
+  }
+}
