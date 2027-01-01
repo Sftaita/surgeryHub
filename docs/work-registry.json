@@ -1777,7 +1777,7 @@
           "type": "validation",
           "status": "en-attente",
           "validation": "utilisateur",
-          "description": "Batch 02b (conversion), 04 et 05 (préaffectation) : une PR par batch. Extension de D-2 aux reprises D-124 analysée (ADR D-194), non implémentée : à arbitrer."
+          "description": "Batch 02b (conversion d'un poste nominatif) développé et testé, en PR, non déployé. Batches 04 et 05 (préaffectation) : une PR par batch, arbitrages D-3, D-5, D-11 et D-13 du 2027-01-01 (spec §18.4), trois points à confirmer (§18.5). Extension de D-2 aux reprises D-124 analysée (ADR D-194), non implémentée : à arbitrer."
         },
         {
           "type": "activation-configuration",

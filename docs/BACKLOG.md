@@ -211,11 +211,15 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
     fichier d'état et syslog, sans e-mail (décision du 2026-12-29). Premier passage réel le
     2026-12-29 à 00:20 Bruxelles (23:20 UTC le 28) : `OK — exit=0`.
   - Aucun poste libre n'existe encore : le premier est créé par un manager quand il le décide.
-  - Batches 02b, 04 et 05 : pas encore de code.
+  - Batch 02b (conversion d'un poste nominatif) : développé et testé, en PR, non déployé (ADR D-194, « Batch 02b »).
+  - Arbitrages D-3, D-5, D-11 et D-13 rendus le 2027-01-01 (spec §18.4) ; trois points restent à confirmer
+    avant le Batch 04 (spec §18.5).
+  - Batches 04 et 05 : pas encore de code.
 - **Prochaine action.**
   1. Validation fonctionnelle de la mise en production par l'utilisateur, avec son compte manager réel.
   2. Affiliation à Edith Cavell des chirurgiens qui y opèrent, par les managers (aucune affiliation automatique).
-  3. Puis, sur accord, les Batches 02b, 04 et 05.
+  3. Fusion et mise en production du Batch 02b, sur accord.
+  4. Batches 04 et 05, une fois les trois points du §18.5 confirmés.
 
   Chaque batch fait l'objet d'une PR distincte. Aucune fusion, migration de production, activation de cron ni
   déploiement sans accord explicite.
@@ -517,6 +521,8 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
 | BL-140 | Exploitation | Le cron du serveur (Ubuntu `cron 3.0pl1`) ignore `CRON_TZ` : `check_uncovered_escalations.sh`, prévu à 07:00 Europe/Brussels (D-110), part à 07:00 UTC (08:00 à Bruxelles en hiver, 09:00 en été). Constaté au déploiement de D-194 (2026-12-28) ; le cron D-194 en tient compte (garde horaire) | TODO | fichier journal modifié à 07:00:11 UTC le 2026-12-28 ; `dpkg -l cron` | Décider de l'heure voulue, puis appliquer la même garde horaire ou une heure UTC explicite ; aucun changement sans accord |
 | BL-142 | Encodage | Recette D-198 (M-13, N-15) : réseau coupé pendant l'encodage, aucun message ; un geste en attente est perdu si la page est fermée ou rechargée avant le retour du réseau. Page restée ouverte : il part seul, une fois (N-14) | TODO | `docs/audits/2027-01-01-recette-d198-complements.md` §4 | Décider : prévenir (option 1), puis conserver sur l'appareil (option 2) |
 | BL-143 | Facturation | Recette D-198 (M-17, AN-23) : montants encore affichés « 50.00 € » dans le détail des factures, décomptes, notes et tarifs ; valeurs justes, seule la présentation diffère | IN_PROGRESS | `frontend/src/app/features/financial-statistics/components/FinancialAmount.tsx` | Employer le même format partout — PR #149 prête, en attente d'accord |
+| BL-144 | API | Lot 02b (D-194) : une date impossible (« 2027-02-30 ») est décalée au lieu d'être refusée. Corrigé pour les postes libres ; reste dans les postes des chirurgiens, leurs exceptions, l'exécution des missions, les tarifs et les journaux. Les écrans, qui passent par un sélecteur de date, n'en produisent pas | TODO | `parseDate()` de `SurgeonSchedulePostController`, `PlanningOccurrenceExceptionController`, `MissionExecutionController`, `InstrumentistRateController`, `AdminAuditController` | Refuser toute date qui ne se relit pas à l'identique |
+| BL-145 | Planning V2 | Lot 02b (D-194) : sur les écrans du planning, un refus 422 affichait « Validation failed » au lieu de l'explication du serveur ; antérieur à D-194 | IN_PROGRESS | `extractErrorV2` ; `extractErrorV2.test.ts` ; scénario G-28 | Corrigé dans la PR du lot 02b |
 
 ---
 
