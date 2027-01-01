@@ -10264,6 +10264,21 @@ Le poste libre expose `convertedFrom {postId, surgeonName}`. Une date conservée
 `occupiedBy {mission}` (`mission` nulle pour une salle déjà libérée par une absence) ; la remettre à disposition donne
 `409 FREE_POST_ROOM_OCCUPIED`.
 
+**Préaffecter une instrumentiste (Batch 04) :**
+
+| Route | Effet |
+|---|---|
+| `GET /api/planning/free-posts/{id}/preassignment-candidates` | `{dates [{occurrenceId, date, selectable, reason}], candidates [{id, name, eligibleCount, total, dates}]}`. Manager. |
+| `POST /api/planning/free-posts/{id}/preassignment-offers` | `{instrumentistId, occurrenceIds}`. Renvoie `201 {offered, skipped [{occurrenceId, date, message}]}` : une date devenue impossible n'empêche pas les autres. Manager. |
+| `POST /api/planning/free-post-preassignments/{id}/release` | Retire la proposition ou libère l'instrumentiste ; la date reste proposée. Manager. |
+| `GET /api/me/free-post-preassignments` | `{items}` : propositions, dates acceptées et missions issues d'une préaffectation, avec `respondBy`, `releaseOn`, `withdrawUntil`, `allowedActions {answer, withdraw}`. |
+| `POST /api/me/free-post-preassignments/accept`, `/refuse` | `{ids}`. Renvoie `{done, rejected [{id, date, message}]}`. Renvoyer la même réponse est sans effet. |
+| `POST /api/me/free-post-preassignments/{id}/withdraw` | Désistement jusqu'à J-14, réservé ou non ; `409` ensuite. Ne touche jamais la réservation du chirurgien. |
+
+Le poste expose et accepte `releaseLeadDays` (0 à 60, 14 par défaut). Une occurrence expose `preassignment {id, status,
+instrumentist, respondBy, releaseOn, missionId}` et `allowedActions.releaseInstrumentist`. Le réglage
+`announceFreePosts` (§ réglages de communication par site) annonce les nouveaux postes aux chirurgiens.
+
 Pour les routes d'occurrence :
 - une date passée donne `409 FREE_POST_OCCURRENCE_PAST` ;
 - une ligne qui n'est pas une date de poste libre, par exemple une salle libérée par absence, donne `404`.

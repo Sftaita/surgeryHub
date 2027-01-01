@@ -18576,6 +18576,48 @@ site, même période, même rotation, même date de fin.
 
 Arbitrages D-3, D-5, D-11 et D-13 du 2027-01-01 : spec §18.4 et §18.5.
 
+#### Batches 04 et 05 — préaffectation conditionnelle, libération automatique, annonce (2027-01-01, en PR)
+
+**Modèle.** `free_post_preassignment` : une ligne par date proposée (`PENDING → ACCEPTED | REFUSED | ENDED`, puis
+`CONVERTED` à la réservation). Une seule ligne vivante par date, garantie par un index unique. Ce n'est jamais une
+mission : ni heures, ni encodage, ni statistiques. `FreePostPreassignmentService` en est l'unique écrivain.
+
+**Règles.**
+
+| Moment | Effet |
+|---|---|
+| Proposition | 7 jours pour répondre, sans dépasser la date de libération. Elle n'occupe la personne qu'une fois acceptée. |
+| Acceptation | Contrôles D-196 (affiliation, absence, incompatibilité, conflit). Elle devient un engagement lu par tous les contrôles de disponibilité. |
+| Réservation d'une date acceptée | La mission est attribuée directement (source `OFFER_ACCEPTED`, donc refus du chirurgien possible selon D-151). Si la personne n'est plus éligible, la mission part au pool. |
+| Réservation avant la réponse | Mission au pool, proposition close, personne informée. |
+| Date de libération (J-14 par défaut, 0 à 60 jours par poste) | Sans réservation : libération, information, date toujours réservable. |
+| Désistement jusqu'à J-14 | Avec ou sans réservation. La réservation et la mission sont conservées ; la mission repart au pool, sans resolliciter la personne. |
+| Après J-14 | Le manager libère. |
+
+**Choix techniques.**
+- Le J-14 du désistement est fixe ; il ne suit pas le délai de libération du poste.
+- Les échéances se lisent sur les dates, pas sur le passage de la tâche nocturne : une ligne échue ne compte plus,
+  même si la tâche n'a pas tourné. `app:free-posts:materialize` enregistre les fins et prévient ; aucune nouvelle tâche planifiée.
+- Ordre des verrous : date, mission, instrumentiste, ligne. Réservation, réponse, désistement et libération simultanés
+  sont sérialisés ; la seconde opération relit l'état.
+- Une absence, un retrait d'affiliation ou une suspension met fin aux préaffectations concernées.
+- Notifications après validation de la transaction, une par opération et non par date, réglables dans les préférences.
+- Annonce d'un nouveau poste aux chirurgiens du site (`FREE_POST_PUBLISHED`) : une fois par poste, réglage
+  `announceFreePosts` par site, actif par défaut.
+
+**Retour arrière (D-187).** Migration additive `Version20270102120000`. Nouvelles valeurs d'énumération en base :
+`FREE_POST_PREASSIGNMENT` (audit), `PREASSIGNMENT_OFFERED / UPDATED / MANAGER` et `FREE_POST_PUBLISHED`
+(notifications). La version déployée avant ce lot ne sait pas les lire : **mettre d'abord en service une release de repli
+qui les connaît**, comme le 2026-12-28.
+
+**Défauts trouvés par la recette et corrigés dans le lot.**
+
+| Défaut | Cause | Scénario |
+|---|---|---|
+| Après une réponse partielle, les dates restantes ne pouvaient plus recevoir de réponse | cases décochées conservées | O-01 |
+| Une date refusée s'affichait « préaffectée » au manager | tout statut autre que « en attente » traité comme accepté | O-01 |
+| Double clic sur « Me désister » : erreur affichée à tort | deux requêtes envoyées | O-04 |
+
 ## D-198 — Éditeur de construction du planning : modification complète et postes ponctuels (BL-141, 2026-12-30)
 
 **Contexte.** Dans « Construire », le manager ne pouvait changer que l'instrumentiste d'une ligne. Pour

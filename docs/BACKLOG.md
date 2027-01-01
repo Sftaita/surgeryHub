@@ -186,14 +186,15 @@ Candidats P0 examinés le 2026-12-12 et écartés, avec leurs preuves :
     2026-12-29 à 00:20 Bruxelles (23:20 UTC le 28) : `OK — exit=0`.
   - Aucun poste libre n'existe encore : le premier est créé par un manager quand il le décide.
   - Batch 02b (conversion d'un poste nominatif) : développé et testé, en PR, non déployé (ADR D-194, « Batch 02b »).
-  - Arbitrages D-3, D-5, D-11 et D-13 rendus le 2027-01-01 (spec §18.4) ; trois points restent à confirmer
-    avant le Batch 04 (spec §18.5).
-  - Batches 04 et 05 : pas encore de code.
+  - Arbitrages D-3, D-5, D-11 et D-13 rendus le 2027-01-01, trois points complémentaires compris (spec §18.4, §18.5).
+  - Batches 04 et 05 (préaffectation, libération automatique, désistement, annonce) : développés et testés, en PR, non
+    déployés (ADR D-194, « Batches 04 et 05 »).
 - **Prochaine action.**
   1. Validation fonctionnelle de la mise en production par l'utilisateur, avec son compte manager réel.
   2. Affiliation à Edith Cavell des chirurgiens qui y opèrent, par les managers (aucune affiliation automatique).
   3. Fusion et mise en production du Batch 02b, sur accord.
-  4. Batches 04 et 05, une fois les trois points du §18.5 confirmés.
+  4. Fusion et mise en production des Batches 04 et 05, sur accord, après une release de repli D-187.
+  5. À trancher : indiquer ou non « Instrumentiste pressenti » aux chirurgiens (D-14).
 
   Chaque batch fait l'objet d'une PR distincte. Aucune fusion, migration de production, activation de cron ni
   déploiement sans accord explicite.
