@@ -18674,3 +18674,29 @@ d'un seuil, l'API répond `429` avec le temps d'attente : 30 s, puis 1, 2, 5 et 
 appareils inconnus du même réseau.
 
 **Repli.** L'ancien code ignore la table et le champ `deviceTokens`.
+
+---
+
+## D-200 — Mot de passe oublié et changement de mot de passe (BL-115, 2027-01-01)
+
+**Contexte.** « Mot de passe oublié ? » répondait « Fonctionnalité bientôt disponible. ». Aucun écran ne permettait de
+changer son mot de passe.
+
+**Décision.**
+
+- **Lien par e-mail**, valable une heure et une seule fois. Sa signature couvre l'empreinte du mot de passe actuel et
+  l'adresse : tout changement de l'un ou de l'autre annule tous les liens. Rien n'est stocké, donc aucune migration.
+- **Rien n'est révélé.** `POST /api/auth/password/forgot` répond toujours `202` avec le même texte. La recherche du
+  compte se fait dans le worker, pour que le temps de réponse ne dise rien non plus.
+- **Aucun e-mail** à un compte inconnu, suspendu ou pas encore activé. Ce dernier garde son invitation.
+- **Le jeton est placé après `#`** dans l'adresse : il n'arrive dans aucun journal de serveur. Le corps de l'e-mail
+  n'est pas gardé dans le journal des envois.
+- **Depuis le profil**, le mot de passe actuel est exigé.
+- **Tout changement ferme toutes les sessions** du compte et prévient la personne par e-mail. Depuis le profil,
+  l'appareil employé reçoit une nouvelle session.
+- **Limites** (D-199) : 3 liens par compte avant attente, sans que la réponse change ; 20 demandes par adresse ;
+  5 essais du mot de passe actuel. Un lien utilisé lève les attentes de la personne.
+- **Règle du mot de passe** inchangée : 8 caractères minimum, comme à l'invitation.
+
+**Repli.** Aucune migration et aucune nouvelle valeur d'énumération : les envois sont notés `PASSWORD_RESET` et
+`PASSWORD_CHANGED` en texte libre. L'ancien code ignore ces routes.

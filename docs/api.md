@@ -6243,6 +6243,22 @@ L'access token (JWT) a une durée de vie fixe de 1h, indépendante de `rememberM
 identifiants sont corrects. Mot de passe faux ou compte inconnu : `401` générique inchangé, identique que le compte soit suspendu ou non.
 La suspension révoque les sessions ouvertes : leur requête suivante répond `401`.
 
+### `POST /api/auth/password/forgot` (D-200)
+
+`{ "email": "user@example.com" }` → toujours `202 { "message": "Si un compte actif correspond…" }`. `422` si l'adresse
+est mal écrite, `429` si une même adresse IP demande trop de liens.
+
+### `POST /api/auth/password/reset` (D-200)
+
+`{ "token": "<après # dans le lien>", "password": "…" }` → `200`. `422` si le mot de passe a moins de 8 caractères ou si le
+lien n'est plus valable (expiré, déjà utilisé, compte suspendu). Ferme toutes les sessions du compte.
+
+### `POST /api/me/password` (D-200)
+
+**AuthZ :** personne connectée. `{ "currentPassword": "…", "password": "…", "rememberMe": true }` →
+`200 { "token": "…", "refresh_token": "…" }` : nouvelle session de cet appareil, toutes les autres sont fermées. `422` si
+le mot de passe actuel est faux, `429` après 5 erreurs.
+
 ### `POST /api/auth/google`
 
 Même contrat que `/api/auth/login` : accepte un champ optionnel `rememberMe` (boolean, défaut `false`) en plus de `credential`

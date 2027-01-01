@@ -604,7 +604,7 @@ explicite ni ADR.
 | BL-112 | Planning V2 | Suivi quotidien des missions non couvertes, regroupé par chirurgien à J-7, et nouvelle notification du pool à T+24 h | `planning-v2-roadmap.md` | Valider ou abandonner |
 | BL-113 | Planning V2 | Annuler / rétablir dans l'éditeur de preview | roadmap 14.5 (« nice-to-have ») | Valider ou abandonner |
 | BL-114 | Sécurité | Jetons en cookie `HttpOnly` au lieu de `localStorage` | `decisions.md` ≈ l.14340 (D-157) ; `frontend/src/auth/authStore.ts:9,15` | Planifier ou non |
-| BL-115 | Authentification | Parcours « mot de passe oublié » et « changer de mot de passe » (absents aujourd'hui) | `decisions.md` ≈ l.11599, 14346 | Décision produit |
+| BL-115 | Authentification | Parcours « mot de passe oublié » et « changer de mot de passe » — préparé, D-200, branche `feat/bl-115-mot-de-passe` | `decisions.md` ≈ l.11599, 14346 | Accord de l'utilisateur sur D-200, après D-199 |
 | BL-116 | Qualité | Analyse statique en CI : PHPStan, ESLint, `doctrine:schema:validate`, `composer audit`, tous absents aujourd'hui | Audit 2026-12-12 | Valider le niveau d'exigence |
 | BL-117 | Sécurité | En-têtes de sécurité (HSTS, CSP, X-Frame-Options) : portés par le middleware Traefik `secure-headers@file`, hors dépôt | `docker/nginx/prod.conf` (aucun en-tête) | Versionner ou documenter la configuration Traefik |
 | BL-118 | PWA | Mode hors ligne : le service worker ne met en cache que les icônes et le manifeste | `frontend/public/sw.js:137` ; spec « Planning Instrumentiste v1.0 » §8 | Décision produit |
@@ -631,6 +631,7 @@ l'est. Tout élément ouvert du registre doit avoir au moins un lien.
 | `BL-138-AFFILIATION-CHIRURGIEN` | BL-138 | livraison |
 | `D-198` | BL-141 | suite |
 | `D-199` | BL-005 | suite |
+| `D-200` | BL-115 | suite |
 | `D-193` | BL-062 | livraison |
 | `D-195` | BL-093 | livraison |
 | `D-197` | BL-123 | livraison |

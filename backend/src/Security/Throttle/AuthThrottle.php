@@ -63,6 +63,46 @@ final class AuthThrottle
         $this->count([[ThrottleRule::TOKEN, $address]], null, $address);
     }
 
+    /**
+     * BL-115 — counts a request for a password link. False: this account already got enough of them;
+     * the caller answers exactly as usual, so nothing is revealed.
+     *
+     * @throws TooManyAttemptsException for the address only
+     */
+    public function passwordLink(Request $request, string $identifier): bool
+    {
+        $account = self::normalize($identifier);
+        $address = $this->address($request);
+        $this->count([[ThrottleRule::RESET_ADDRESS, $address]], null, $address);
+        try {
+            $this->count([[ThrottleRule::RESET_ACCOUNT, $account]], $account, $address);
+        } catch (TooManyAttemptsException) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * BL-115 — counts a check of the current password by a signed-in person (an unlocked device left behind).
+     *
+     * @return list<string> @throws TooManyAttemptsException
+     */
+    public function currentPassword(Request $request, string $identifier): array
+    {
+        $account = self::normalize($identifier);
+
+        return $this->count([[ThrottleRule::DEVICE, $account . '|current-password']], $account, $this->address($request));
+    }
+
+    /** BL-115 — the person has just proven who they are by e-mail: their waits are lifted. */
+    public function recovered(Request $request, string $identifier): void
+    {
+        $account = self::normalize($identifier);
+        $this->store->forget($this->bucket(ThrottleRule::ACCOUNT, $account));
+        $this->store->forget($this->bucket(ThrottleRule::PAIR, $account . '|' . $this->address($request)));
+    }
+
     /** @param list<string> $buckets */
     public function succeed(array $buckets): void
     {

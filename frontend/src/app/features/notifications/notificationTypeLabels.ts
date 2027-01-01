@@ -49,6 +49,8 @@ export const NOTIFICATION_TYPE_LABELS: Record<string, string> = {
   ABSENCE_ENCODED_RECAP: "Récapitulatif des congés encodés",
   ACCOUNT_INVITATION: "Invitation au compte",
   ACCOUNT_EMAIL_CHANGED: "Changement d'adresse email",
+  PASSWORD_RESET: "Lien de mot de passe oublié",
+  PASSWORD_CHANGED: "Mot de passe modifié",
   // H5b (D-132) — anciennes notifications in-app directes, désormais via le dispatcher
   // (donc réglables dans les préférences).
   MISSION_DECLARED: "Mission déclarée par une instrumentiste",

@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useEffect, useId, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import { Box, useMediaQuery } from "@mui/material";
 import { useAuth } from "../auth/AuthContext";
 import { consumeSessionExpired } from "../auth/authStorage";
@@ -432,8 +432,8 @@ export default function LoginPage() {
         </Box>
         <Box sx={{ flex: 1 }} />
         <Box
-          component="a"
-          onClick={notAvailableYet}
+          component={RouterLink}
+          to="/forgot-password"
           sx={{ fontSize: 14, fontWeight: 600, color: GREEN_700, cursor: "pointer", textDecoration: "none" }}
         >
           Mot de passe oublié&nbsp;?

@@ -73,6 +73,8 @@ class NotificationActivityRecorder
         'ABSENCE_ENCODED_RECAP'            => 'Récapitulatif des congés encodés',
         'ACCOUNT_INVITATION'               => 'Invitation au compte',
         'ACCOUNT_EMAIL_CHANGED'            => 'Changement d\'adresse email',
+        'PASSWORD_RESET'                   => 'Lien de mot de passe oublié',
+        'PASSWORD_CHANGED'                 => 'Mot de passe modifié',
         // H5b — former direct in-app / push, now through the dispatcher.
         'MISSION_DECLARED'                 => 'Mission déclarée à valider',
         'MISSION_DECLARED_APPROVED'        => 'Mission déclarée validée',
