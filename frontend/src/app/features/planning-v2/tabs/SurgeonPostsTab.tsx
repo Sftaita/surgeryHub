@@ -29,6 +29,7 @@ import { ExceptionsSheet } from "../components/ExceptionsSheet";
 import { isEndingSoon } from "../api/endingSoon";
 import { PersonAvatar, EmptyAvatar } from "../../../ui/avatar/PersonAvatar";
 import { FreePostFormDialog } from "../components/FreePostFormDialog";
+import { ConvertToFreePostDialog } from "../components/ConvertToFreePostDialog";
 import { FreePostDetail, FREE_POSTS_QUERY_KEY } from "../components/FreePostDetail";
 import { planningV2Colors, planningV2Radii, planningV2Shadows } from "../theme/tokens";
 
@@ -54,6 +55,7 @@ export function SurgeonPostsTab() {
   const [editingPost, setEditingPost] = React.useState<SurgeonSchedulePostV2 | null>(null);
   const [preselectedSurgeonId, setPreselectedSurgeonId] = React.useState<number | null>(null);
   const [showInactive, setShowInactive] = React.useState(false);
+  const [convertingPost, setConvertingPost] = React.useState<SurgeonSchedulePostV2 | null>(null);
   const [exceptionsPost, setExceptionsPost] = React.useState<SurgeonSchedulePostV2 | null>(null);
 
   // D-194 — « Postes libres »: recurring slots without surgeon, listed one by one.
@@ -292,6 +294,7 @@ export function SurgeonPostsTab() {
                       onEdit={(p) => { setEditingPost(p); setPreselectedSurgeonId(null); setFormOpen(true); }}
                       onToggleActive={(p) => toggleActiveMutation.mutate(p)}
                       onManageExceptions={(p) => setExceptionsPost(p)}
+                      onConvert={(p) => setConvertingPost(p)}
                     />
                   ))}
                 </Stack>
@@ -338,6 +341,7 @@ export function SurgeonPostsTab() {
                       onEdit={(p) => { setEditingPost(p); setPreselectedSurgeonId(null); setFormOpen(true); }}
                       onToggleActive={(p) => toggleActiveMutation.mutate(p)}
                       onManageExceptions={(p) => setExceptionsPost(p)}
+                      onConvert={(p) => setConvertingPost(p)}
                     />
                   ))}
                   <Box
@@ -375,6 +379,7 @@ export function SurgeonPostsTab() {
                       onEdit={(p) => { setEditingPost(p); setPreselectedSurgeonId(null); setFormOpen(true); }}
                       onToggleActive={(p) => toggleActiveMutation.mutate(p)}
                       onManageExceptions={(p) => setExceptionsPost(p)}
+                      onConvert={(p) => setConvertingPost(p)}
                     />
                   ))}
                 </Box>
@@ -417,6 +422,16 @@ export function SurgeonPostsTab() {
         submitting={createFreeMutation.isPending || updateFreeMutation.isPending}
         sites={sitesQuery.data ?? []}
         editingPost={editingFreePost}
+      />
+
+      <ConvertToFreePostDialog
+        post={convertingPost}
+        onClose={() => setConvertingPost(null)}
+        onConverted={(free) => {
+          toast.success(`Poste libre créé à partir du ${formatLongDate(free.startDate)} · ${free.counters.available} date(s) proposée(s)`);
+          setConvertingPost(null);
+          invalidatePosts(); invalidateFreePosts(); setSection("free"); setSelectedFreePostId(free.id);
+        }}
       />
 
       <ExceptionsSheet
@@ -476,11 +491,11 @@ function EmptyPostsState({ onAdd }: { onAdd: () => void }) {
 }
 
 function PostRow({
-  post, divider, onEdit, onToggleActive, onManageExceptions,
+  post, divider, onEdit, onToggleActive, onManageExceptions, onConvert,
 }: {
   post: SurgeonSchedulePostV2; divider: boolean;
   onEdit: (p: SurgeonSchedulePostV2) => void; onToggleActive: (p: SurgeonSchedulePostV2) => void;
-  onManageExceptions: (p: SurgeonSchedulePostV2) => void;
+  onManageExceptions: (p: SurgeonSchedulePostV2) => void; onConvert: (p: SurgeonSchedulePostV2) => void;
 }) {
   const [menuAnchor, setMenuAnchor] = React.useState<HTMLElement | null>(null);
   const PERIOD_LABELS: Record<string, string> = { MATIN: "Matin", APRES_MIDI: "Après-midi", JOURNEE: "Journée" };
@@ -513,24 +528,26 @@ function PostRow({
       <Button size="small" onClick={() => onManageExceptions(post)} sx={{ textTransform: "none", fontSize: 12, fontWeight: 700, color: planningV2Colors.textSecondary }}>
         Exceptions
       </Button>
-      <IconButton size="small" onClick={(e) => setMenuAnchor(e.currentTarget)}><MoreHorizIcon fontSize="small" /></IconButton>
+      <IconButton size="small" aria-label="Actions du poste" onClick={(e) => setMenuAnchor(e.currentTarget)}><MoreHorizIcon fontSize="small" /></IconButton>
       {menuAnchor && (
-        <RowMenu anchor={menuAnchor} onClose={() => setMenuAnchor(null)} post={post} onEdit={onEdit} onToggleActive={onToggleActive} />
+        <RowMenu anchor={menuAnchor} onClose={() => setMenuAnchor(null)} post={post} onEdit={onEdit} onToggleActive={onToggleActive} onConvert={onConvert} />
       )}
     </Stack>
   );
 }
 
 function RowMenu({
-  anchor, onClose, post, onEdit, onToggleActive,
+  anchor, onClose, post, onEdit, onToggleActive, onConvert,
 }: {
   anchor: HTMLElement; onClose: () => void; post: SurgeonSchedulePostV2;
   onEdit: (p: SurgeonSchedulePostV2) => void; onToggleActive: (p: SurgeonSchedulePostV2) => void;
+  onConvert: (p: SurgeonSchedulePostV2) => void;
 }) {
   return (
     <Menu anchorEl={anchor} open onClose={onClose}>
       <MenuItem onClick={() => { onClose(); onEdit(post); }}>Modifier</MenuItem>
       <MenuItem onClick={() => { onClose(); onToggleActive(post); }}>{post.active ? "Désactiver" : "Réactiver"}</MenuItem>
+      {post.active && post.type === "BLOCK" && <MenuItem onClick={() => { onClose(); onConvert(post); }}>Convertir en poste libre…</MenuItem>}
     </Menu>
   );
 }

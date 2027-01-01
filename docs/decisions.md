@@ -18547,6 +18547,35 @@ Recommandation : ne rien changer avant un retour d'usage des postes libres en pr
 - Préaffectation (Batches 04 et 05).
 - Activation du cron `app:free-posts:materialize` (autorisation distincte, D-9).
 
+#### Batch 02b — conversion d'un poste nominatif en poste libre (2027-01-01, en PR)
+
+À partir d'une date choisie, le poste nominatif s'arrête la veille et un poste libre prend la suite : même
+site, même période, même rotation, même date de fin.
+
+1. **Rien de publié ne change.** Les missions publiées restent telles quelles. Leur date est inscrite
+   `WITHDRAWN` sur le poste libre dès la conversion, même au-delà des 13 semaines : la matérialisation
+   quotidienne ne propose donc jamais une salle occupée. Une mission ajoutée à la main pour le même chirurgien,
+   le même site et la même période compte aussi.
+2. **Les dates annulées par une exception et les salles déjà libérées par une absence** ne sont pas proposées
+   non plus. Les autres exceptions (déplacement, horaires, instrumentiste) sont listées au manager, jamais
+   reprises d'office.
+3. **Refus si un planning en construction couvre une date convertie** (`FREE_POST_CONVERSION_DRAFT`) : il
+   contiendrait encore le poste du chirurgien. Une génération lancée depuis un aperçu antérieur à la conversion est
+   refusée par le contrôle existant. Il reste une fenêtre de quelques millisecondes entre ce contrôle et
+   l'écriture, commune à toute modification de poste.
+4. **L'aperçu porte une empreinte.** La situation est relue sous le verrou du poste ; si elle a changé, la
+   conversion est refusée (`FREE_POST_CONVERSION_CHANGED`) et l'aperçu actualisé. Un double clic ne convertit
+   qu'une fois.
+5. **Remettre une date conservée** est refusé tant que la mission ou la salle libérée l'occupe
+   (`FREE_POST_ROOM_OCCUPIED`), et permis une fois la mission annulée par la voie existante.
+6. **Aucune notification**, et **aucune nouvelle valeur d'énumération** : le motif de retrait réutilisé est
+   `MANAGER_EXCEPTION`. L'occupation est calculée à la lecture. La migration `Version20270102100000` ajoute une colonne
+   nullable : le code antérieur l'ignore et le retour arrière reste possible sans release de repli (D-187).
+7. **Limites** : bloc uniquement ; un poste encore au rythme des semaines ISO paires ou impaires doit d'abord recevoir une
+   date de référence. L'instrumentiste du poste n'est pas reprise : la préaffectation relève du Batch 04.
+
+Arbitrages D-3, D-5, D-11 et D-13 du 2027-01-01 : spec §18.4 et §18.5.
+
 ## D-198 — Éditeur de construction du planning : modification complète et postes ponctuels (BL-141, 2026-12-30)
 
 **Contexte.** Dans « Construire », le manager ne pouvait changer que l'instrumentiste d'une ligne. Pour

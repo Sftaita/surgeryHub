@@ -1720,6 +1720,39 @@ par date, publication immédiate (D-4), demande d'annulation validée par un man
 repli D-187 est prête et a été testée en recette. La recette navigateur a relevé les anomalies A-01 à A-05,
 toutes corrigées et retestées. Détail : ADR D-194, section « Batch 03 » ; contrat : `docs/api.md` §53.
 
+### 18.4 Arbitrages du 2027-01-01 (Batches 04 et 05)
+
+Ces décisions priment sur le §15.2.
+
+| Réf. | Décision de l'utilisateur |
+|---|---|
+| D-3a | Réponse attendue sous 7 jours au plus. La borne proche de la date reste à confirmer (§18.5) : « J-8 » n'était qu'une recommandation du §15.2, jamais validée. |
+| D-3b | Sans réservation à **J-14**, l'instrumentiste est libérée automatiquement, informée, et redevient disponible. Le poste libre reste visible et réservable ; une réservation ultérieure suit la recherche habituelle. J-14 est la valeur par défaut, **réglable par poste**. Une date déjà réservée ne libère personne. |
+| D-3c | L'instrumentiste se désiste seule jusqu'à J-14 ; ensuite, si elle est toujours engagée, par le manager. |
+| D-5 | Aucune marge de déplacement ajoutée ; les contrôles de conflit et multi-sites existants restent. |
+| D-11 | Le chirurgien peut refuser l'instrumentiste préaffectée, selon les règles et délais du refus actuel (D-151). |
+| D-13 | Annonce des postes libres aux chirurgiens : réglage par site, activé par défaut. |
+
+Libérer une instrumentiste n'est jamais retirer ni désactiver le poste : ce sont deux actions distinctes.
+
+### 18.5 Cohérence des règles temporelles
+
+| Cas | Comportement |
+|---|---|
+| Réservation pendant le délai de réponse | La mission part au pool aussitôt ; la proposition est close et la personne informée (D-6). |
+| Réservation au moment de la libération automatique | La date est verrouillée : la première opération l'emporte, l'autre constate le nouvel état. |
+| Délai de libération modifié par le manager | La date de libération est fixée à l'acceptation. Un délai plus long libère plus tôt les engagements en cours ; un délai plus court, qui les prolongerait, ne vaut que pour les propositions suivantes. |
+| Réservation annulée après confirmation de l'instrumentiste | La préaffectation n'est pas rétablie ; le manager peut en proposer une nouvelle. |
+| **À confirmer** — borne de réponse | Recommandé : 7 jours, sans dépasser la date de libération du poste. Une acceptation reçue après serait aussitôt annulée. |
+| **À confirmer** — date plus proche que le délai du poste | Recommandé : elle reste réservable mais ne peut pas être préaffectée, sauf si le manager réduit le délai de ce poste. |
+| **À confirmer** — désistement après réservation, avant J-14 | Recommandé : permis ; la mission retourne au pool, le chirurgien et les managers sont informés. Aucun désistement autonome n'existe aujourd'hui pour une mission. |
+
+### 18.6 Batch 02b — conversion d'un poste nominatif
+
+Développé, en PR, non déployé. Détail : ADR D-194, section « Batch 02b » ; contrat : `docs/api.md` §52.
+
+---
+
 ## Annexe A — Incohérences préexistantes relevées pendant l'audit
 
 Constatées, **non corrigées** (hors périmètre de cette phase) ; chacune demande une décision.

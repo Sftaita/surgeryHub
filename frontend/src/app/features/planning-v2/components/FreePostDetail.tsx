@@ -90,6 +90,7 @@ export function FreePostDetail({ post, onEdit }: { post: FreeSchedulePostV2; onE
             </Stack>
             <Typography sx={{ fontSize: 13, color: planningV2Colors.textMuted, mt: 0.4 }}>
               Poste libre · {post.site.name} · {PERIOD_LABELS[post.period]} {post.startTime}–{post.endTime}
+              {post.convertedFrom && ` · à la suite du poste de ${post.convertedFrom.surgeonName ?? "son titulaire"}`}
             </Typography>
           </Box>
         </Stack>
@@ -217,6 +218,10 @@ export function OccurrenceStatus({ occurrence: o }: { occurrence: FreePostOccurr
         Réservée{o.reservedBy ? ` · ${o.reservedBy.name}` : ""}
       </Typography>
     );
+  }
+  if (o.status === "WITHDRAWN" && o.occupiedBy) {
+    const m = o.occupiedBy.mission;
+    return <Typography sx={{ fontSize: 12.5, color: planningV2Colors.textSecondary }}>{m ? `Non proposée · mission conservée${m.surgeon ? ` de ${m.surgeon}` : ""}` : "Non proposée · salle déjà libérée par une absence"}</Typography>;
   }
   if (o.status === "WITHDRAWN") {
     return <Typography sx={{ fontSize: 12.5, color: planningV2Colors.textSecondary }} noWrap>{o.withdrawnReason ? WITHDRAWN_LABELS[o.withdrawnReason] ?? "Retirée" : "Retirée"}</Typography>;
