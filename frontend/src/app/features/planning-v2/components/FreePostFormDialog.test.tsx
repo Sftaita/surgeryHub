@@ -77,7 +77,7 @@ describe("FreePostFormDialog — D-194", () => {
 
     await user.click(screen.getByRole("button", { name: "Créer le poste libre" }));
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
-      title: "Lundi – Delta", siteId: 1, startTime: "08:00", endTime: "18:00",
+      title: "Lundi – Delta", siteId: 1, startTime: "08:00", endTime: "18:00", releaseLeadDays: 14,
       recurrence: expect.objectContaining({ frequency: "WEEKLY", interval: 1, weekdays: [1], weekPattern: "EVERY_WEEK" }),
     }));
     expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("surgeonId");

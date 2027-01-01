@@ -1,3 +1,4 @@
+import { MissionWithdrawal } from "../../features/preassignments/Preassignments";
 import * as React from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -294,6 +295,9 @@ export function MissionDetailContent({ missionId, embedded = false, onCloseEmbed
 
       {/* D-151 — chirurgien de la mission : affectation en cours, délai et refus éventuel. */}
       {!isInstrumentistView && mission.currentAssignment && <SurgeonAssignmentCard mission={mission} />}
+
+      {/* D-194 — mission issue d'une préaffectation : désistement possible jusqu'à J-14 (serveur). */}
+      {isInstrumentistView && !isEndedAssignment && mission.status === "ASSIGNED" && <MissionWithdrawal missionId={mission.id} />}
 
       {!isEndedAssignment && (
       <>

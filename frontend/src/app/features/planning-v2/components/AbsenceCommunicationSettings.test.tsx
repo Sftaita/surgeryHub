@@ -33,6 +33,7 @@ function makeSetting(overrides: Partial<AbsenceCommunicationSiteSettingV2> = {})
   return {
     site: { id: 1, name: "CHIREC - Hôpital Delta" },
     notifyColleaguesEnabled: false,
+    announceFreePosts: true,
     notifyBlockManagementEnabled: false,
     blockManagementContactEmail: null,
     blockManagementContactCc: [],

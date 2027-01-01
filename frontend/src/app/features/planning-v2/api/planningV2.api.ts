@@ -46,6 +46,9 @@ import type {
   FreePostOccurrenceV2,
   FreePostConversionPreviewV2,
   FreePostStatus,
+  PreassignmentCandidateV2,
+  PreassignmentDateV2,
+  PreassignmentOfferResultV2,
 } from "./planningV2.types";
 
 /** Same pattern as every other page-local helper in this codebase (no shared util exists). */
@@ -741,6 +744,18 @@ export async function reactivateFreePost(id: number): Promise<FreeSchedulePostV2
 export async function getFreePostOccurrences(id: number, params?: { from?: string; to?: string }): Promise<{ items: FreePostOccurrenceV2[] }> {
   const res = await apiClient.get(`/api/planning/free-posts/${id}/occurrences`, { params });
   return res.data;
+}
+
+export async function getPreassignmentCandidates(postId: number): Promise<{ dates: PreassignmentDateV2[]; candidates: PreassignmentCandidateV2[] }> {
+  return (await apiClient.get(`/api/planning/free-posts/${postId}/preassignment-candidates`)).data;
+}
+
+export async function offerPreassignment(postId: number, data: { instrumentistId: number; occurrenceIds: number[] }): Promise<PreassignmentOfferResultV2> {
+  return (await apiClient.post(`/api/planning/free-posts/${postId}/preassignment-offers`, data)).data;
+}
+
+export async function releasePreassignment(id: number): Promise<void> {
+  await apiClient.post(`/api/planning/free-post-preassignments/${id}/release`);
 }
 
 export async function withdrawFreePostOccurrence(slotId: number): Promise<FreePostOccurrenceV2> {

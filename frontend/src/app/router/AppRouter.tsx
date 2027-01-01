@@ -21,6 +21,7 @@ import LandingPage from "../pages/LandingPage";
 
 // Instrumentiste
 const TodayPage           = React.lazy(() => import("../pages/instrumentist/TodayPage"));
+const PreassignmentsPage  = React.lazy(() => import("../pages/instrumentist/PreassignmentsPage"));
 const OffersPage          = React.lazy(() => import("../pages/instrumentist/OffersPage"));
 const MyMissionsPage      = React.lazy(() => import("../pages/instrumentist/MyMissionsPage"));
 const MyHoursPage         = React.lazy(() => import("../features/my-hours/MyHoursPage")); // D-179
@@ -162,6 +163,7 @@ export function AppRouter() {
                 <Route path="i" element={<Navigate to="/app/i/today" replace />} />
                 <Route path="i/today" element={<TodayPage />} />
                 <Route path="i/offers" element={<OffersPage />} />
+                <Route path="i/preassignments" element={<PreassignmentsPage />} />
                 <Route path="i/my-missions" element={<MyMissionsPage />} />
                 <Route path="i/hours" element={<MyHoursPage />} />
                 <Route path="i/planning" element={<PlanningPage />} />

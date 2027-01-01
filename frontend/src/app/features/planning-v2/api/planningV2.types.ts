@@ -233,6 +233,8 @@ export interface ShiftPeriodConfigV2 {
 export interface AbsenceCommunicationSiteSettingV2 {
   site: SiteRefV2;
   notifyColleaguesEnabled: boolean;
+  /** D-194 (lot 05) — announce the new free posts of this site to its surgeons. */
+  announceFreePosts: boolean;
   /** Lot B */
   notifyBlockManagementEnabled: boolean;
   /**
@@ -248,6 +250,7 @@ export interface AbsenceCommunicationSiteSettingV2 {
 
 export interface AbsenceCommunicationSiteSettingUpdateV2 {
   notifyColleaguesEnabled?: boolean;
+  announceFreePosts?: boolean;
   notifyBlockManagementEnabled?: boolean;
   blockManagementDelayDays?: number | null;
 }
@@ -888,6 +891,8 @@ export interface FreeSchedulePostV2 {
   status: FreePostStatus;
   recurrence: RecurrenceRuleV2;
   counters: { available: number; reserved: number; withdrawn: number; nextAvailable: string | null };
+  /** Lot 04 — days before the date when a preassigned instrumentist is released if nobody reserved (default 14). */
+  releaseLeadDays?: number;
   /** Fin de l'horizon glissant (13 semaines) des dates matérialisées. */
   horizonEnd: string;
   createdAt: string;
@@ -906,6 +911,27 @@ export interface FreePostInput {
   startDate: string;
   endDate?: string | null;
   recurrence: SurgeonPostInput["recurrence"];
+  releaseLeadDays?: number;
+}
+
+/** Lot 04 — the live preassignment of a date. */
+export interface PreassignmentV2 {
+  id: number;
+  occurrenceId: number;
+  status: "PENDING" | "ACCEPTED" | "REFUSED" | "ENDED" | "CONVERTED";
+  instrumentist: { id: number; name: string };
+  respondBy: string;
+  releaseOn: string;
+  missionId: number | null;
+}
+
+export interface PreassignmentDateV2 { occurrenceId: number; date: string; selectable: boolean; reason: string | null }
+
+export interface PreassignmentCandidateV2 { id: number; name: string; eligibleCount: number; total: number; dates: PreassignmentDateV2[] }
+
+export interface PreassignmentOfferResultV2 {
+  offered: PreassignmentV2[];
+  skipped: Array<{ occurrenceId: number; date: string | null; message: string }>;
 }
 
 /** D-194 — conséquences d'une modification sur les dates déjà matérialisées (calculées par le serveur). */
@@ -973,5 +999,7 @@ export interface FreePostOccurrenceV2 {
   mission: { id: number; status: string } | null;
   /** Lot 02b — room still used by what was published before the conversion (mission null: released by an absence). */
   occupiedBy?: { mission: KeptMissionV2 | null } | null;
-  allowedActions: { withdraw: boolean; restore: boolean; reschedule: boolean };
+  /** Lot 04 */
+  preassignment?: PreassignmentV2 | null;
+  allowedActions: { withdraw: boolean; restore: boolean; reschedule: boolean; releaseInstrumentist?: boolean };
 }

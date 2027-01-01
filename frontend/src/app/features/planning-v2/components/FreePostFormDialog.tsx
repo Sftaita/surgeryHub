@@ -70,6 +70,7 @@ export function FreePostFormDialog({ open, onClose, onSubmit, submitting, sites,
   const [weekdays, setWeekdays] = React.useState<number[]>([1]);
   const [monthWeeks, setMonthWeeks] = React.useState<number[]>([1]);
   const [referenceDate, setReferenceDate] = React.useState("");
+  const [leadDays, setLeadDays] = React.useState("14");
 
   React.useEffect(() => {
     if (!open) return;
@@ -87,6 +88,7 @@ export function FreePostFormDialog({ open, onClose, onSubmit, submitting, sites,
       setWeekdays(editingPost.recurrence.weekdays.length ? editingPost.recurrence.weekdays : [1]);
       setMonthWeeks(editingPost.recurrence.monthWeeks.length ? editingPost.recurrence.monthWeeks : [1]);
       setReferenceDate(referenceDateForEdit(editingPost.recurrence));
+      setLeadDays(String(editingPost.releaseLeadDays ?? 14));
     } else {
       setTitle("");
       setTitleTouched(false);
@@ -101,6 +103,7 @@ export function FreePostFormDialog({ open, onClose, onSubmit, submitting, sites,
       setWeekdays([1]);
       setMonthWeeks([1]);
       setReferenceDate("");
+      setLeadDays("14");
     }
   }, [open, editingPost]);
 
@@ -157,7 +160,7 @@ export function FreePostFormDialog({ open, onClose, onSubmit, submitting, sites,
   }, [preview, titleTouched, hoursTouched]);
 
   const canSubmit = title.trim() !== "" && siteId !== null && recurrenceComplete && availablePeriods.length > 0
-    && !previewQuery.isError && startTime !== "" && endTime !== "";
+    && !previewQuery.isError && startTime !== "" && endTime !== "" && leadDays !== "";
 
   // Recette D-194 (A-01) — a double click fired two creations before `submitting` re-rendered the
   // button disabled: one submission per opening, released when the request ends.
@@ -177,6 +180,7 @@ export function FreePostFormDialog({ open, onClose, onSubmit, submitting, sites,
       startDate,
       endDate: endDate || null,
       recurrence,
+      releaseLeadDays: Number(leadDays),
     });
   }
 
@@ -299,6 +303,14 @@ export function FreePostFormDialog({ open, onClose, onSubmit, submitting, sites,
             <TextField size="small" type="date" fullWidth value={endDate} inputProps={{ "aria-label": "Date de fin" }} onChange={(e) => setEndDate(e.target.value)} />
           </Box>
         </Stack>
+
+        <Box>
+          <FieldLabel>Libération de l'instrumentiste sans réservation</FieldLabel>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <TextField size="small" type="number" value={leadDays} sx={{ width: 90 }} inputProps={{ "aria-label": "Jours avant la date", min: 0, max: 60 }} onChange={(e) => setLeadDays(e.target.value)} />
+            <Typography sx={{ fontSize: 13 }}>jours avant la date. Le créneau reste proposé aux chirurgiens.</Typography>
+          </Stack>
+        </Box>
 
         <FreePostPreview
           complete={recurrenceComplete && siteId !== null}

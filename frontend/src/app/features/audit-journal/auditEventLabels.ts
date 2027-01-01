@@ -51,6 +51,7 @@ export const AUDIT_EVENT_LABELS: Record<string, string> = {
   ROOM_SLOT_WITHDRAWN: "Date de poste libre retirée",
   ROOM_SLOT_RESTORED: "Date de poste libre rétablie",
   ROOM_SLOT_RESCHEDULED: "Horaire ponctuel d'un poste libre",
+  FREE_POST_PREASSIGNMENT: "Préaffectation sur un poste libre",
   ROOM_SLOT_CANCELLATION_REQUESTED: "Annulation de réservation demandée",
   ROOM_SLOT_CANCELLATION_REFUSED: "Annulation de réservation refusée",
   ROOM_SLOT_RESERVATION_CANCELLED: "Réservation de salle annulée",

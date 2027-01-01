@@ -1,5 +1,6 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
+import { AcceptedPreassignmentRow, useMyPreassignments } from "../../features/preassignments/Preassignments";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Alert,
@@ -175,6 +176,11 @@ export default function PlanningPage() {
   });
 
   const missions = missionsQuery.data?.items ?? [];
+  // D-194 — conditional commitments: shown beside the missions, never counted as missions.
+  const preassigned = (useMyPreassignments().data ?? []).filter((p) => {
+    const noon = new Date(`${p.date}T12:00:00`).getTime();
+    return p.status === "ACCEPTED" && noon >= new Date(range.from).getTime() && noon < new Date(range.to).getTime();
+  });
 
   // D-156 — « Conflit potentiel » = vrai conflit calculé par le serveur
   // (scheduleConflictMissionIds) : deux salles simultanées du même chirurgien sur le même
@@ -373,6 +379,13 @@ export default function PlanningPage() {
               })
             )}
           </Stack>
+
+          {preassigned.length > 0 && (
+            <Stack spacing={1.375}>
+              <Box sx={{ fontSize: 12, fontWeight: 800, letterSpacing: "0.07em", color: "#566270" }}>PRÉAFFECTATIONS</Box>
+              {preassigned.map((p) => <AcceptedPreassignmentRow key={p.id} item={p} />)}
+            </Stack>
+          )}
         </>
       )}
 
