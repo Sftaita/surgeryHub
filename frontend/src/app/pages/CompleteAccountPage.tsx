@@ -1,3 +1,4 @@
+import { PublicPageShell as PageShell } from "../ui/PublicPageShell";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -18,7 +19,6 @@ import {
 } from "../features/invitation/api/invitation.api";
 import { AvatarUploader } from "../ui/avatar/AvatarUploader";
 import { markAccountJustActivated } from "../features/me/justActivatedAccountFlag";
-import { dvh } from "../ui/dvh";
 
 function validateForm(fields: {
   firstname: string;
@@ -405,34 +405,5 @@ export default function CompleteAccountPage() {
         </Stack>
       </Box>
     </PageShell>
-  );
-}
-
-function PageShell({ children }: { children: React.ReactNode }) {
-  return (
-    <Box
-      sx={{
-        ...dvh("minHeight", "100vh"),
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        p: 2,
-        bgcolor: "grey.50",
-      }}
-    >
-      <Box
-        sx={{
-          width: "100%",
-          maxWidth: 540,
-          bgcolor: "background.paper",
-          border: "1px solid",
-          borderColor: "divider",
-          borderRadius: 3,
-          p: { xs: 2.5, sm: 4 },
-        }}
-      >
-        <Stack spacing={2.5}>{children}</Stack>
-      </Box>
-    </Box>
   );
 }

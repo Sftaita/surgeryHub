@@ -48,7 +48,7 @@ security:
         # à chaque expiration), et un logout ne révoquait rien. AuthSessionController lit le
         # seul refresh token du corps (DeviceSessionService).
         auth_session:
-            pattern: ^/api/auth/(refresh|logout)$
+            pattern: ^/api/auth/(refresh|logout|password/(forgot|reset))$
             security: false
 
         # D-175 — routes du service worker (accusés de réception, pushsubscriptionchange) : appelées
@@ -80,6 +80,7 @@ security:
         - { path: ^/api/auth/login, roles: PUBLIC_ACCESS }
         - { path: ^/api/auth/refresh, roles: PUBLIC_ACCESS }
         - { path: ^/api/auth/logout, roles: PUBLIC_ACCESS }
+        - { path: ^/api/auth/password/(forgot|reset)$, roles: PUBLIC_ACCESS }
         - { path: ^/api/auth/google, roles: PUBLIC_ACCESS }
         - { path: ^/api/invitations, roles: PUBLIC_ACCESS }
         - { path: ^/api/push/(receipts|device/renew)$, roles: PUBLIC_ACCESS }

@@ -18,6 +18,10 @@ enum ThrottleRule: string
     case DEVICE = 'device';
     /** One address presenting invalid invitation, refresh or Google tokens (only the invalid ones count). */
     case TOKEN = 'token';
+    /** BL-115 — password links asked for one account (nobody's mailbox is flooded). */
+    case RESET_ACCOUNT = 'reset-account';
+    /** BL-115 — password links asked by one address. */
+    case RESET_ADDRESS = 'reset-address';
 
     /** Failures allowed before the first wait. */
     public function free(): int
@@ -27,6 +31,8 @@ enum ThrottleRule: string
             self::ACCOUNT => 20,
             self::ADDRESS => 40,
             self::TOKEN => 60,
+            self::RESET_ACCOUNT => 3,
+            self::RESET_ADDRESS => 20,
         };
     }
 
@@ -34,7 +40,7 @@ enum ThrottleRule: string
     public function window(): int
     {
         return match ($this) {
-            self::PAIR, self::DEVICE, self::ADDRESS, self::TOKEN => 3600,
+            self::PAIR, self::DEVICE, self::ADDRESS, self::TOKEN, self::RESET_ACCOUNT, self::RESET_ADDRESS => 3600,
             self::ACCOUNT => 6 * 3600,
         };
     }
