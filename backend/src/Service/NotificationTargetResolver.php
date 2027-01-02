@@ -6,6 +6,7 @@ use App\Entity\Mission;
 use App\Entity\User;
 use App\Enum\CatalogueRequestKind;
 use App\Enum\NotificationType;
+use App\Notification\PreassignmentNotifier;
 use App\Notification\ReleasedRoomAvailabilityNotifier;
 
 /**
@@ -88,6 +89,17 @@ final class NotificationTargetResolver
         // créneau annoncé (le serveur y revérifie qu'il est toujours disponible).
         if ($type === NotificationType::ROOM_SLOT_AVAILABLE && $isSurgeon) {
             return ReleasedRoomAvailabilityNotifier::roomsPath($roomSlotId);
+        }
+
+        // D-194 (lots 04 et 05) — pre-assignments and new free posts.
+        if (in_array($type, [NotificationType::PREASSIGNMENT_OFFERED, NotificationType::PREASSIGNMENT_UPDATED], true) && $isInstrumentist) {
+            return PreassignmentNotifier::INSTRUMENTIST_PATH;
+        }
+        if ($type === NotificationType::PREASSIGNMENT_MANAGER && $isManager) {
+            return PreassignmentNotifier::MANAGER_PATH;
+        }
+        if ($type === NotificationType::FREE_POST_PUBLISHED && $isSurgeon) {
+            return PreassignmentNotifier::SURGEON_PATH;
         }
 
         // D-194 (D-2) — a cancellation request is decided from « Salles disponibles » (managers);

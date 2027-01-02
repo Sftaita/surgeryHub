@@ -8,9 +8,14 @@ use App\Entity\User;
 use App\Enum\FreePostStatus;
 use App\Enum\RecurrenceFrequency;
 use App\Enum\RecurrenceWeekPattern;
+use App\Enum\ReleasedRoomSlotStatus;
 use App\Enum\ShiftPeriod;
 use App\Repository\FreeSchedulePostRepository;
 use App\Security\Voter\PlanningVoter;
+use App\Entity\SurgeonSchedulePost;
+use App\Message\FreePostPublishedMessage;
+use App\Service\FreePostConversionService;
+use App\Service\FreePostPreassignmentService;
 use App\Service\FreeSchedulePostService;
 use App\Service\RecurrenceWeekPatternClassifier;
 use Doctrine\ORM\EntityManagerInterface;
@@ -18,6 +23,7 @@ use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\CurrentUser;
 
@@ -33,6 +39,9 @@ class FreeSchedulePostController extends AbstractController
         private readonly EntityManagerInterface $em,
         private readonly FreeSchedulePostRepository $posts,
         private readonly FreeSchedulePostService $service,
+        private readonly FreePostConversionService $conversion,
+        private readonly FreePostPreassignmentService $preassignments,
+        private readonly MessageBusInterface $bus,
     ) {}
 
     #[Route('/api/planning/free-posts', name: 'api_planning_free_posts_list', methods: ['GET'])]
@@ -59,6 +68,7 @@ class FreeSchedulePostController extends AbstractController
         $this->denyAccessUnlessGranted(PlanningVoter::PLANNING_MANAGE);
 
         $post = $this->service->create($this->parseInput($request, requireAll: true), $currentUser);
+        $this->announce($post);
 
         return $this->json($this->serialize($post), 201);
     }
@@ -102,7 +112,7 @@ class FreeSchedulePostController extends AbstractController
     }
 
     #[Route('/api/planning/free-posts/{id}', name: 'api_planning_free_post_update', methods: ['PATCH'], requirements: ['id' => '\d+'])]
-    public function update(int $id, Request $request): JsonResponse
+    public function update(int $id, Request $request, #[CurrentUser] User $currentUser): JsonResponse
     {
         $this->denyAccessUnlessGranted(PlanningVoter::PLANNING_MANAGE);
 
@@ -110,18 +120,18 @@ class FreeSchedulePostController extends AbstractController
         if (array_key_exists('status', $data) || array_key_exists('active', $data)) {
             throw new BadRequestHttpException('Le statut d\'un poste libre change par /deactivate ou /reactivate, jamais par PATCH.');
         }
-        $result = $this->service->update($this->findPost($id), $this->parseInput($request, requireAll: false));
+        $result = $this->service->update($this->findPost($id), $this->parseInput($request, requireAll: false), $currentUser);
 
         return $this->json($this->serialize($result['post']) + ['impact' => $result['impact']]);
     }
 
     #[Route('/api/planning/free-posts/{id}/deactivate', name: 'api_planning_free_post_deactivate', methods: ['POST'], requirements: ['id' => '\d+'])]
-    public function deactivate(int $id): JsonResponse
+    public function deactivate(int $id, #[CurrentUser] User $currentUser): JsonResponse
     {
         $this->denyAccessUnlessGranted(PlanningVoter::PLANNING_MANAGE);
 
         $post = $this->findPost($id);
-        $impact = $this->service->deactivate($post);
+        $impact = $this->service->deactivate($post, $currentUser);
 
         return $this->json($this->serialize($post) + ['impact' => $impact]);
     }
@@ -133,6 +143,7 @@ class FreeSchedulePostController extends AbstractController
 
         $post = $this->findPost($id);
         $impact = $this->service->reactivate($post);
+        $this->announce($post);
 
         return $this->json($this->serialize($post) + ['impact' => $impact]);
     }
@@ -150,8 +161,13 @@ class FreeSchedulePostController extends AbstractController
             throw new BadRequestHttpException('Période invalide (au plus 400 jours).');
         }
 
+        $occupied = $this->service->occupiedDates($post);
+
+        $slots = $this->service->occurrences($post, $from, $to);
+        $preassigned = $this->preassignments->bySlot($slots);
+
         return $this->json([
-            'items'      => array_map(fn (ReleasedOperatingRoomSlot $s) => $this->serializeOccurrence($s), $this->service->occurrences($post, $from, $to)),
+            'items'      => array_map(fn (ReleasedOperatingRoomSlot $s) => $this->serializeOccurrence($s, $occupied, $preassigned), $slots),
             'horizonEnd' => FreeSchedulePostService::horizonEnd()->format('Y-m-d'),
         ]);
     }
@@ -188,11 +204,49 @@ class FreeSchedulePostController extends AbstractController
         return $this->json($this->serializeOccurrence($slot));
     }
 
+    /** Lot 02b — what converting a nominative post into a free post from `effectiveDate` would do (writes nothing). */
+    #[Route('/api/planning/surgeon-posts/{id}/convert-to-free-post/preview', name: 'api_planning_surgeon_post_conversion_preview', methods: ['GET'], requirements: ['id' => '\d+'])]
+    public function conversionPreview(int $id, Request $request): JsonResponse
+    {
+        $this->denyAccessUnlessGranted(PlanningVoter::PLANNING_MANAGE);
+
+        return $this->json($this->conversion->preview($this->findSurgeonPost($id), $this->parseDate($request->query->getString('effectiveDate'), 'effectiveDate')));
+    }
+
+    #[Route('/api/planning/surgeon-posts/{id}/convert-to-free-post', name: 'api_planning_surgeon_post_convert', methods: ['POST'], requirements: ['id' => '\d+'])]
+    public function convert(int $id, Request $request, #[CurrentUser] User $currentUser): JsonResponse
+    {
+        $this->denyAccessUnlessGranted(PlanningVoter::PLANNING_MANAGE);
+
+        $data = $this->decode($request);
+        $post = $this->conversion->convert(
+            $this->findSurgeonPost($id),
+            $this->parseDate($data['effectiveDate'] ?? null, 'effectiveDate'),
+            is_string($data['fingerprint'] ?? null) ? $data['fingerprint'] : throw new BadRequestHttpException('fingerprint est requis : relisez l\'aperçu.'),
+            is_string($data['title'] ?? null) ? $data['title'] : null,
+            $currentUser,
+        );
+        // A conversion tells nobody (ADR D-194, batch 02b): the dates simply become available.
+
+        return $this->json($this->serialize($post), 201);
+    }
+
+    /** D-13 — tells the surgeons of the site, once saved (asynchronous, per site setting). */
+    private function announce(FreeSchedulePost $post): void
+    {
+        $this->bus->dispatch(new FreePostPublishedMessage((int) $post->getId(), bin2hex(random_bytes(16))));
+    }
+
     // ── Private ───────────────────────────────────────────────────────────────
 
     private function findPost(int $id): FreeSchedulePost
     {
         return $this->posts->find($id) ?? throw $this->createNotFoundException('Poste libre introuvable.');
+    }
+
+    private function findSurgeonPost(int $id): SurgeonSchedulePost
+    {
+        return $this->em->find(SurgeonSchedulePost::class, $id) ?? throw $this->createNotFoundException('Poste introuvable.');
     }
 
     private function findOccurrence(int $slotId): ReleasedOperatingRoomSlot
@@ -246,6 +300,9 @@ class FreeSchedulePostController extends AbstractController
         if (array_key_exists('endDate', $data)) {
             $input['endDate'] = $data['endDate'] !== null && $data['endDate'] !== '' ? $this->parseDate($data['endDate'], 'endDate') : null;
         }
+        if (array_key_exists('releaseLeadDays', $data)) {
+            $input['releaseLeadDays'] = $data['releaseLeadDays'];
+        }
         if ($requireAll || isset($data['recurrence'])) {
             $input['recurrence'] = $this->parseRecurrence(is_array($data['recurrence'] ?? null) ? $data['recurrence'] : []);
         }
@@ -285,7 +342,7 @@ class FreeSchedulePostController extends AbstractController
 
     private function parseDate(mixed $value, string $field): \DateTimeImmutable
     {
-        if (!is_string($value) || ($date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value)) === false) {
+        if (!is_string($value) || ($date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value)) === false || $date->format('Y-m-d') !== $value) {
             throw new BadRequestHttpException(sprintf('%s doit être une date valide (YYYY-MM-DD).', $field));
         }
 
@@ -322,6 +379,7 @@ class FreeSchedulePostController extends AbstractController
             'startDate' => $post->getStartDate()->format('Y-m-d'),
             'endDate'   => $post->getEndDate()?->format('Y-m-d'),
             'status'    => $post->getStatus()->value,
+            'releaseLeadDays' => $post->getReleaseLeadDays(),
             'recurrence' => [
                 'frequency'            => $rule->getFrequency()->value,
                 'interval'             => $rule->getInterval(),
@@ -338,13 +396,25 @@ class FreeSchedulePostController extends AbstractController
             'horizonEnd' => FreeSchedulePostService::horizonEnd()->format('Y-m-d'),
             'createdAt'  => $post->getCreatedAt()->format(\DateTimeInterface::ATOM),
             'createdBy'  => $creator !== null ? ['id' => $creator->getId(), 'name' => trim(($creator->getFirstname() ?? '') . ' ' . ($creator->getLastname() ?? '')) ?: $creator->getEmail()] : null,
+            'convertedFrom'  => $post->getConvertedFromPost() !== null ? ['postId' => $post->getConvertedFromPost()->getId(), 'surgeonName' => $post->getConvertedFromPost()->getSurgeon()?->getDrName()] : null,
             'allowedActions' => $this->service->allowedActions($post),
         ];
     }
 
-    /** @return array<string, mixed> */
-    private function serializeOccurrence(ReleasedOperatingRoomSlot $slot): array
+    /**
+     * @param array<string, ?\App\Entity\Mission>|null $occupied dates of a converted post still used (lot 02b)
+     * @param array<int, \App\Entity\FreePostPreassignment>|null $preassigned by date id (lot 04)
+     * @return array<string, mixed>
+     */
+    private function serializeOccurrence(ReleasedOperatingRoomSlot $slot, ?array $occupied = null, ?array $preassigned = null): array
     {
+        $preassignment = ($preassigned ?? $this->preassignments->bySlot([$slot]))[(int) $slot->getId()] ?? null;
+        $occupied ??= $slot->getFreePost() !== null ? $this->service->occupiedDates($slot->getFreePost()) : [];
+        $date = $slot->getOccurrenceDate()->format('Y-m-d');
+        $kept = $slot->getStatus() === ReleasedRoomSlotStatus::WITHDRAWN && array_key_exists($date, $occupied);
+        $actions = $this->service->occurrenceAllowedActions($slot);
+        $actions['restore'] = $actions['restore'] && !$kept;
+
         $claimedBy = $slot->getClaimedBy();
         $mission = $slot->getTakeoverMission();
 
@@ -359,7 +429,11 @@ class FreeSchedulePostController extends AbstractController
             'reservedBy'      => $claimedBy !== null ? ['id' => $claimedBy->getId(), 'name' => $claimedBy->getDrName()] : null,
             'reservedAt'      => $slot->getClaimedAt()?->format(\DateTimeInterface::ATOM),
             'mission'         => $mission !== null ? ['id' => $mission->getId(), 'status' => $mission->getStatus()->value] : null,
-            'allowedActions'  => $this->service->occurrenceAllowedActions($slot),
+            // Lot 02b — the room is still used by what was published before the conversion: never offered again.
+            'occupiedBy'      => $kept ? ['mission' => $occupied[$date] !== null ? FreePostConversionService::mission($occupied[$date]) : null] : null,
+            // Lot 04 — the latest line of this date, whatever its state; only a live one can be released.
+            'preassignment'   => $preassignment !== null ? FreePostPreassignmentController::summary($preassignment) : null,
+            'allowedActions'  => $actions + ['releaseInstrumentist' => $preassignment?->getStatus()->isLive() ?? false],
         ];
     }
 }

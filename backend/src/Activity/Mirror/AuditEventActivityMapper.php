@@ -141,6 +141,7 @@ final class AuditEventActivityMapper
         'ROOM_SLOT_CANCELLATION_REQUESTED' => 'Annulation de salle demandée',
         'ROOM_SLOT_CANCELLATION_REFUSED' => 'Annulation de salle refusée',
         'ROOM_SLOT_RESERVATION_CANCELLED' => 'Réservation de salle annulée',
+        'FREE_POST_PREASSIGNMENT' => "Préaffectation d'une instrumentiste",
     ];
 
     private const USER_LABELS = [
@@ -287,6 +288,7 @@ final class AuditEventActivityMapper
             AuditEventType::ROOM_SLOT_RESERVATION_CANCELLED => sprintf('%s a annulé la réservation de %s pour « %s » du %s — salle %s',
                 $who, $p['previousTakenByName'] ?? 'le chirurgien', $p['freePostTitle'] ?? '—', self::dmy($p['occurrenceDate'] ?? null),
                 ($p['reopenRoom'] ?? false) === true ? 'remise à disposition' : 'retirée') . $site,
+            AuditEventType::FREE_POST_PREASSIGNMENT => self::preassignmentSummary($p) . $site,
             // D-194 — exceptions ponctuelles d'un poste libre (aucune mission).
             AuditEventType::ROOM_SLOT_WITHDRAWN => sprintf('%s a retiré la date du %s du poste libre « %s »', $who, self::dmy($p['occurrenceDate'] ?? null), $p['freePostTitle'] ?? '—') . $site,
             AuditEventType::ROOM_SLOT_RESTORED => sprintf('%s a rendu la date du %s du poste libre « %s »', $who, self::dmy($p['occurrenceDate'] ?? null), $p['freePostTitle'] ?? '—') . $site,
@@ -486,5 +488,33 @@ final class AuditEventActivityMapper
     private static function intOrNull(mixed $v): ?int
     {
         return is_int($v) ? $v : (is_string($v) && ctype_digit($v) ? (int) $v : null);
+    }
+
+    /** @param array<string, mixed> $p */
+    private static function preassignmentSummary(array $p): string
+    {
+        $who = $p['instrumentistName'] ?? "L'instrumentiste";
+        $by = $p['actorName'] ?? null;
+        $what = match (true) {
+            ($p['withdrew'] ?? false) === true => "s'est désistée, la réservation est conservée",
+            $p['status'] === 'PENDING' => 'préaffectation proposée' . ($by !== null ? ' par ' . $by : ''),
+            $p['status'] === 'ACCEPTED' => 'a accepté la préaffectation',
+            $p['status'] === 'REFUSED' => 'a refusé la préaffectation',
+            $p['status'] === 'CONVERTED' => 'affectée à la mission réservée',
+            default => 'préaffectation terminée — ' . match ($p['endReason'] ?? null) {
+                'RESPONSE_DEADLINE' => 'sans réponse dans le délai',
+                'RELEASE_DEADLINE' => 'libérée automatiquement, faute de réservation',
+                'RESERVED_BEFORE_ANSWER' => 'date réservée avant la réponse',
+                'INELIGIBLE_AT_RESERVATION' => 'non maintenue à la réservation',
+                'MANAGER_RELEASED' => 'libérée par ' . ($by ?? 'un manager'),
+                'INSTRUMENTIST_WITHDREW' => 'désistement',
+                'ABSENCE' => 'absence enregistrée',
+                'MEMBERSHIP_REMOVED' => 'affiliation au site retirée',
+                'ACCOUNT_SUSPENDED' => 'compte suspendu',
+                default => 'date retirée ou horaires modifiés',
+            },
+        };
+
+        return sprintf('%s : %s — « %s », %s', $who, $what, $p['freePostTitle'] ?? '—', self::dmy($p['occurrenceDate'] ?? null));
     }
 }

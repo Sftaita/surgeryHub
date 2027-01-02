@@ -5,14 +5,16 @@ import {
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import type { FreeSchedulePostV2, FreePostOccurrenceV2, FreePostWithdrawnReason } from "../api/planningV2.types";
+import type { PreassignmentV2, FreeSchedulePostV2, FreePostOccurrenceV2, FreePostWithdrawnReason } from "../api/planningV2.types";
 import { formatLongDate, formatLongDateWithDay, summarizeRecurrence } from "../api/planningV2.types";
 import {
-  deactivateFreePost, extractErrorV2, getFreePostOccurrences, reactivateFreePost,
+  deactivateFreePost, extractErrorV2, getFreePostOccurrences, reactivateFreePost, releasePreassignment,
   rescheduleFreePostOccurrence, restoreFreePostOccurrence, withdrawFreePostOccurrence,
 } from "../api/planningV2.api";
 import { useToast } from "../../../ui/toast/useToast";
 import { EmptyAvatar } from "../../../ui/avatar/PersonAvatar";
+import { formatDeadline } from "../../room-takeover/roomTakeoverFormat";
+import { PreassignmentOfferDialog } from "./PreassignmentOfferDialog";
 import { planningV2Colors, planningV2Radii, planningV2Shadows } from "../theme/tokens";
 
 const PERIOD_LABELS: Record<string, string> = { MATIN: "Matin", APRES_MIDI: "Après-midi", JOURNEE: "Journée" };
@@ -35,6 +37,8 @@ export function FreePostDetail({ post, onEdit }: { post: FreeSchedulePostV2; onE
   const qc = useQueryClient();
   const [confirmToggle, setConfirmToggle] = React.useState(false);
   const [confirmWithdraw, setConfirmWithdraw] = React.useState<FreePostOccurrenceV2 | null>(null);
+  const [offering, setOffering] = React.useState(false);
+  const [releasing, setReleasing] = React.useState<FreePostOccurrenceV2 | null>(null);
   const [rescheduling, setRescheduling] = React.useState<FreePostOccurrenceV2 | null>(null);
 
   const occurrencesQuery = useQuery({
@@ -76,6 +80,14 @@ export function FreePostDetail({ post, onEdit }: { post: FreeSchedulePostV2; onE
     onError: (err) => toast.error(extractErrorV2(err)),
   });
 
+  const releasingNow = React.useRef(false); // a double click: one request
+  const releaseMutation = useMutation({
+    mutationFn: (preassignmentId: number) => releasePreassignment(preassignmentId),
+    onSuccess: () => toast.success("Instrumentiste libérée. La date reste proposée aux chirurgiens."),
+    onError: (err) => toast.error(extractErrorV2(err)),
+    onSettled: () => { releasingNow.current = false; setReleasing(null); refresh(); },
+  });
+
   const active = post.status === "ACTIVE";
 
   return (
@@ -90,10 +102,16 @@ export function FreePostDetail({ post, onEdit }: { post: FreeSchedulePostV2; onE
             </Stack>
             <Typography sx={{ fontSize: 13, color: planningV2Colors.textMuted, mt: 0.4 }}>
               Poste libre · {post.site.name} · {PERIOD_LABELS[post.period]} {post.startTime}–{post.endTime}
+              {post.convertedFrom && ` · à la suite du poste de ${post.convertedFrom.surgeonName ?? "son titulaire"}`}
             </Typography>
           </Box>
         </Stack>
         <Stack direction="row" spacing={1}>
+          {active && (
+            <Button size="small" variant="outlined" onClick={() => setOffering(true)} sx={{ textTransform: "none", fontWeight: 600 }}>
+              Proposer à une instrumentiste
+            </Button>
+          )}
           {post.allowedActions.edit && (
             <Button size="small" startIcon={<EditOutlinedIcon />} onClick={() => onEdit(post)} sx={{ textTransform: "none", fontWeight: 600 }}>
               Modifier
@@ -113,6 +131,11 @@ export function FreePostDetail({ post, onEdit }: { post: FreeSchedulePostV2; onE
           <Typography sx={{ fontSize: 12.5, color: planningV2Colors.textMuted, mt: 0.5 }}>
             Du {formatLongDate(post.startDate)}{post.endDate ? ` au ${formatLongDate(post.endDate)}` : " · sans date de fin"}
           </Typography>
+          {post.releaseLeadDays !== undefined && (
+            <Typography sx={{ fontSize: 12.5, color: planningV2Colors.textMuted, mt: 0.5 }}>
+              Instrumentiste préaffectée libérée {post.releaseLeadDays === 0 ? "le jour même" : `${post.releaseLeadDays} jour${post.releaseLeadDays > 1 ? "s" : ""} avant`} si personne n'a réservé
+            </Typography>
+          )}
           <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>
             <Chip size="small" label={`${post.counters.available} disponible${post.counters.available > 1 ? "s" : ""}`} sx={{ bgcolor: planningV2Colors.infoBg, color: planningV2Colors.infoFg, fontWeight: 600 }} />
             <Chip size="small" label={`${post.counters.reserved} réservée${post.counters.reserved > 1 ? "s" : ""}`} sx={{ fontWeight: 600 }} />
@@ -149,7 +172,15 @@ export function FreePostDetail({ post, onEdit }: { post: FreeSchedulePostV2; onE
                 </Typography>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <OccurrenceStatus occurrence={o} />
+                  {o.preassignment && o.status === "AVAILABLE" && preassignmentText(o.preassignment) && (
+                    <Typography sx={{ fontSize: 12, color: planningV2Colors.textSecondary }}>{preassignmentText(o.preassignment)}</Typography>
+                  )}
                 </Box>
+                {o.allowedActions.releaseInstrumentist && (
+                  <Button size="small" onClick={() => setReleasing(o)} sx={{ textTransform: "none", fontSize: 12 }}>
+                    {o.preassignment?.status === "PENDING" ? "Retirer la proposition" : "Libérer l'instrumentiste"}
+                  </Button>
+                )}
                 {o.allowedActions.reschedule && (
                   <Button size="small" onClick={() => setRescheduling(o)} sx={{ textTransform: "none", fontSize: 12 }}>Horaires</Button>
                 )}
@@ -200,6 +231,34 @@ export function FreePostDetail({ post, onEdit }: { post: FreeSchedulePostV2; onE
         </DialogActions>
       </Dialog>
 
+      <PreassignmentOfferDialog
+        post={post} open={offering} onClose={() => setOffering(false)}
+        onOffered={(res) => {
+          if (res.offered.length > 0) toast.success(`${res.offered.length} date(s) proposée(s). L'instrumentiste est prévenue.`);
+          refresh();
+        }}
+      />
+
+      <Dialog open={!!releasing} onClose={() => setReleasing(null)} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ fontSize: 16, fontWeight: 700 }}>{releasing?.preassignment?.status === "PENDING" ? "Retirer la proposition ?" : "Libérer l'instrumentiste ?"}</DialogTitle>
+        <DialogContent>
+          <Typography sx={{ fontSize: 13.5 }}>
+            {releasing?.preassignment && `${releasing.preassignment.instrumentist.name} est prévenue pour le ${formatLongDateWithDay(releasing.occurrenceDate)}. La date reste proposée aux chirurgiens.`}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setReleasing(null)} sx={{ textTransform: "none" }}>Annuler</Button>
+          <Button variant="contained" color="warning" disableElevation disabled={releaseMutation.isPending}
+            onClick={() => {
+              if (!releasing?.preassignment || releasingNow.current) return;
+              releasingNow.current = true;
+              releaseMutation.mutate(releasing.preassignment.id);
+            }} sx={{ textTransform: "none" }}>
+            Confirmer
+          </Button>
+        </DialogActions>
+      </Dialog>
+
       <RescheduleDialog
         occurrence={rescheduling}
         submitting={occurrenceMutation.isPending}
@@ -210,6 +269,13 @@ export function FreePostDetail({ post, onEdit }: { post: FreeSchedulePostV2; onE
   );
 }
 
+/** The last preassignment of a date, as the manager reads it; nothing once it has simply ended. */
+export function preassignmentText(p: PreassignmentV2): string | null {
+  if (p.status === "PENDING") return `${p.instrumentist.name} · réponse attendue avant le ${formatDeadline(p.respondBy)}`;
+  if (p.status === "ACCEPTED") return `${p.instrumentist.name} · préaffectation acceptée, libération le ${formatLongDate(p.releaseOn)} sans réservation`;
+  return p.status === "REFUSED" ? `${p.instrumentist.name} a refusé cette date` : null;
+}
+
 export function OccurrenceStatus({ occurrence: o }: { occurrence: FreePostOccurrenceV2 }) {
   if (o.status === "CLAIMED") {
     return (
@@ -217,6 +283,10 @@ export function OccurrenceStatus({ occurrence: o }: { occurrence: FreePostOccurr
         Réservée{o.reservedBy ? ` · ${o.reservedBy.name}` : ""}
       </Typography>
     );
+  }
+  if (o.status === "WITHDRAWN" && o.occupiedBy) {
+    const m = o.occupiedBy.mission;
+    return <Typography sx={{ fontSize: 12.5, color: planningV2Colors.textSecondary }}>{m ? `Non proposée · mission conservée${m.surgeon ? ` de ${m.surgeon}` : ""}` : "Non proposée · salle déjà libérée par une absence"}</Typography>;
   }
   if (o.status === "WITHDRAWN") {
     return <Typography sx={{ fontSize: 12.5, color: planningV2Colors.textSecondary }} noWrap>{o.withdrawnReason ? WITHDRAWN_LABELS[o.withdrawnReason] ?? "Retirée" : "Retirée"}</Typography>;

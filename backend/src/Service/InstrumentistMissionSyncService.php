@@ -31,6 +31,7 @@ class InstrumentistMissionSyncService
         private readonly EntityManagerInterface $em,
         private readonly MissionMapper $mapper,
         private readonly ?MissionListAnnotator $listAnnotator = null,
+        private readonly ?MissionEligibilityService $eligibility = null,
     ) {}
 
     /**
@@ -74,6 +75,10 @@ class InstrumentistMissionSyncService
         // D-156 — same server-side prestation/conflict annotation as GET /api/missions: a
         // synced item patched into a cached list must never drop its prestation summary.
         $annotations = $this->listAnnotator?->annotate(array_values($unique)) ?? [];
+        // BL-148 — same reason as in the offers list (BL-136): without it, the sync erased the warning on screen.
+        foreach ($this->eligibility !== null ? $offers : [] as $offer) {
+            $annotations[(int) $offer->getId()]['claimBlock'] = $this->eligibility->claimBlock($offer, $user);
+        }
         $missions = [];
         foreach ($unique as $id => $mission) {
             $missions[] = $this->mapper->toListDto($mission, $user, annotation: $annotations[$id] ?? null);

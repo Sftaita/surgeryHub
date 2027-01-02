@@ -81,6 +81,9 @@ class AbsenceCommunicationSiteConfigService
         if (array_key_exists('notifyColleaguesEnabled', $patch)) {
             $config->setNotifyColleaguesEnabled((bool) $patch['notifyColleaguesEnabled']);
         }
+        if (array_key_exists('announceFreePosts', $patch)) {
+            $config->setAnnounceFreePosts((bool) $patch['announceFreePosts']);
+        }
         if (array_key_exists('notifyBlockManagementEnabled', $patch)) {
             $config->setNotifyBlockManagementEnabled((bool) $patch['notifyBlockManagementEnabled']);
         }

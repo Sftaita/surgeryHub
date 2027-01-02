@@ -32,6 +32,7 @@ final class FreeSchedulePostDescriber extends AbstractGovernedDescriber
             'recurrence.anchorDate' => 'Date de référence de la rotation',
             'recurrence.weekPattern' => 'Rythme (toutes les semaines, une semaine sur deux)',
             'startDate' => 'Début', 'endDate' => 'Fin', 'status' => 'Statut',
+            'releaseLeadDays' => 'Délai de libération de l\'instrumentiste (jours)',
         ];
     }
 
@@ -45,10 +46,11 @@ final class FreeSchedulePostDescriber extends AbstractGovernedDescriber
         [$type, $summary] = match (true) {
             $c->action === GovernedChange::CREATED => [
                 ActivityEventType::FREE_SCHEDULE_POST_CREATED,
-                sprintf('%s a créé le poste libre « %s » (%s, %s, %s–%s, %s)', $actor, $post->getTitle(),
+                sprintf('%s a créé le poste libre « %s » (%s, %s, %s–%s, %s)%s', $actor, $post->getTitle(),
                     FrenchLabels::weekdays($post->getRecurrence()->getWeekdays()),
                     FrenchLabels::PERIODS[$post->getPeriod()->value] ?? $post->getPeriod()->value,
-                    $post->getStartTime()->format('H:i'), $post->getEndTime()->format('H:i'), $site),
+                    $post->getStartTime()->format('H:i'), $post->getEndTime()->format('H:i'), $site,
+                    $post->getConvertedFromPost() !== null ? sprintf(', à la suite du poste de %s', $post->getConvertedFromPost()->getSurgeon()?->getDrName() ?? '—') : ''),
             ],
             $c->changed('status') && count($c->changes) === 1 && $post->getStatus() === FreePostStatus::INACTIVE => [
                 ActivityEventType::FREE_SCHEDULE_POST_DEACTIVATED,

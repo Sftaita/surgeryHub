@@ -31,6 +31,7 @@ class MaterializeFreePostsCommand extends Command
     public function __construct(
         private readonly FreeSchedulePostRepository $posts,
         private readonly FreeSchedulePostService $service,
+        private readonly \App\Service\FreePostPreassignmentService $preassignments,
     ) {
         parent::__construct();
     }
@@ -55,10 +56,15 @@ class MaterializeFreePostsCommand extends Command
             }
         }
 
+        // D-194 (lot 04) — answers never given, engagements nobody reserved by their release day.
+        $expired = $this->preassignments->expireDue(dryRun: $dryRun);
+
         if ($rows !== []) {
             $io->table(['Poste', 'Titre', 'Site', 'Créées', 'Retirées', 'Rendues'], $rows);
         }
         $io->success(sprintf('%s%d occurrence(s) créée(s) jusqu\'au %s.', $dryRun ? '[dry-run] ' : '', $created, FreeSchedulePostService::horizonEnd()->format('d/m/Y')));
+
+        $io->writeln(sprintf('%s%d préaffectation(s) arrivée(s) à échéance.', $dryRun ? '[dry-run] ' : '', $expired));
 
         return Command::SUCCESS;
     }

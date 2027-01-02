@@ -262,7 +262,7 @@ final class FreeSchedulePostFunctionalTest extends WebTestCase
 
         $withdrawn = $this->api('POST', '/api/planning/free-post-occurrences/' . $slot . '/withdraw');
         self::assertSame('WITHDRAWN', $withdrawn['status']);
-        self::assertSame(['withdraw' => false, 'restore' => true, 'reschedule' => true], $withdrawn['allowedActions']);
+        self::assertSame(['withdraw' => false, 'restore' => true, 'reschedule' => true, 'releaseInstrumentist' => false], $withdrawn['allowedActions']);
         $this->api('POST', '/api/planning/free-post-occurrences/' . $slot . '/withdraw', null, 409);
         self::assertSame('AVAILABLE', $this->api('POST', '/api/planning/free-post-occurrences/' . $slot . '/restore')['status']);
 

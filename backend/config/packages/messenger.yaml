@@ -49,6 +49,8 @@ framework:
             App\Message\SurgeonEncodingChangedMessage:       async
             App\Message\ReleasedRoomSlotsCreatedMessage:     async
             App\Message\RoomTakeoverPriorityExpiryMessage:   async
+            App\Message\PreassignmentNotificationMessage:    async
+            App\Message\FreePostPublishedMessage:            async
 
 when@test:
     framework:

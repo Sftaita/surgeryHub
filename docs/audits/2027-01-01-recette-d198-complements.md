@@ -28,7 +28,7 @@ aux affiliations du 05, une préaffectation acceptée survivrait à une absence.
 | D-11 | Le chirurgien peut-il refuser l'instrumentiste préaffectée ? | oui, avec la fenêtre de refus existante (D-151) |
 | D-5, D-13 | Temps de déplacement entre sites ; annonce des postes libres | à trancher pour le Batch 05 |
 
-Scénario G-05 : NOT RUN tant que la fonction n'existe pas.
+Scénario G-05 : remplacé par les scénarios O-01 à O-15 (Batches 04 et 05 de D-194).
 
 ## 2. Tester les notifications push sur un appareil autorisé (L-125)
 

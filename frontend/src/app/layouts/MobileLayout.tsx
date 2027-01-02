@@ -156,7 +156,7 @@ function DownloadIcon() {
 const INSTRUMENTIST_TABS: Tab[] = [
   { key: "today", label: "Aujourd'hui", path: "/app/i/today", match: (p) => p === "/app/i" || p === "/app/i/today", icon: <HomeIcon /> },
   { key: "planning", label: "Planning", path: "/app/i/planning", match: (p) => p.startsWith("/app/i/planning"), icon: <CalendarIcon /> },
-  { key: "offers", label: "Offres", path: "/app/i/offers", match: (p) => p.startsWith("/app/i/offers"), icon: <TagIcon /> },
+  { key: "offers", label: "Offres", path: "/app/i/offers", match: (p) => p.startsWith("/app/i/offers") || p.startsWith("/app/i/preassignments"), icon: <TagIcon /> },
   // D-179 — juste après Offres (handoff Mes heures, §5 option A).
   { key: "hours", label: "Heures", railLabel: "Mes heures", path: "/app/i/hours", match: (p) => p.startsWith("/app/i/hours"), icon: <ClockIcon /> },
   { key: "absences", label: "Absences", path: "/app/i/absences", match: (p) => p.startsWith("/app/i/absences"), icon: <AbsenceIcon /> },
@@ -1098,6 +1098,9 @@ export function MobileLayout() {
     }
     if (activeTab === "absences") {
       return { title: "Absences", subtitle: "Gérez vos indisponibilités" };
+    }
+    if (pathname.startsWith("/app/i/preassignments")) {
+      return { title: "Préaffectations", subtitle: "Dates retenues sur les postes libres" };
     }
     if (activeTab === "offers") {
       const sub = offersData === undefined ? "" : offersCount === 0

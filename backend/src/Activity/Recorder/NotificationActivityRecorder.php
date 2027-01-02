@@ -86,6 +86,10 @@ class NotificationActivityRecorder
         'SURGEON_MISSION_REQUEST_CREATED'  => 'Nouvelle demande de mission',
         'ROOM_TAKEOVER_MISSION_OFFER'      => 'Salle reprise — mission disponible',
         'MISSION_REASSIGNMENT_NOTICE'      => "Changement d'instrumentiste",
+        'PREASSIGNMENT_OFFERED'            => 'Préaffectation proposée',
+        'PREASSIGNMENT_UPDATED'            => 'Préaffectation modifiée',
+        'PREASSIGNMENT_MANAGER'            => "Préaffectation d'une instrumentiste",
+        'FREE_POST_PUBLISHED'              => 'Nouveau poste libre',
         // H5b — transactional deliveries on the common low-level layer (no user notification).
         'FIRM_INVOICE_DOCUMENT'            => 'Facture firme',
         'INSTRUMENTIST_STATEMENT_DOCUMENT' => 'Décompte instrumentiste',

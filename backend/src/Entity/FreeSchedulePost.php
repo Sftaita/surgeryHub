@@ -66,6 +66,14 @@ class FreeSchedulePost
     #[ORM\Column(type: 'date_immutable', nullable: true)]
     private ?\DateTimeImmutable $endDate = null;
 
+    /** Lot 02b — le poste nominatif dont ce poste libre a pris la suite, le cas échéant. */
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(name: 'converted_from_post_id', nullable: true, onDelete: 'SET NULL')]
+    private ?SurgeonSchedulePost $convertedFromPost = null;
+
+    #[ORM\Column(type: 'smallint', options: ['default' => 14])]
+    private int $releaseLeadDays = 14;
+
     #[ORM\Column(enumType: FreePostStatus::class, length: 16)]
     private FreePostStatus $status = FreePostStatus::ACTIVE;
 
@@ -111,6 +119,13 @@ class FreeSchedulePost
 
     public function getStartDate(): \DateTimeImmutable { return $this->startDate; }
     public function setStartDate(\DateTimeImmutable $startDate): static { $this->startDate = $startDate; return $this; }
+
+    /** D-194 (lot 04) — days before a date at which its pre-assigned instrumentist is freed if nobody reserved it. */
+    public function getReleaseLeadDays(): int { return $this->releaseLeadDays; }
+    public function setReleaseLeadDays(int $days): static { $this->releaseLeadDays = $days; return $this; }
+
+    public function getConvertedFromPost(): ?SurgeonSchedulePost { return $this->convertedFromPost; }
+    public function setConvertedFromPost(?SurgeonSchedulePost $post): static { $this->convertedFromPost = $post; return $this; }
 
     public function getEndDate(): ?\DateTimeImmutable { return $this->endDate; }
     public function setEndDate(?\DateTimeImmutable $endDate): static { $this->endDate = $endDate; return $this; }

@@ -19,6 +19,8 @@ final class TakeoverResult
         public readonly TakeoverPublication $publication,
         public readonly array $payload,
         public readonly User $actor,
+        /** @var array{event: string, row: \App\Entity\FreePostPreassignment}|null D-194 (lot 04) */
+        public readonly ?array $preassignment = null,
     ) {
     }
 }

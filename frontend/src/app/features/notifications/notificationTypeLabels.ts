@@ -36,6 +36,11 @@ export const NOTIFICATION_TYPE_LABELS: Record<string, string> = {
   MISSION_REASSIGNMENT_NOTICE: "Changement d'instrumentiste sur une mission",
   // D-161 — rubrique dédiée (RoomAvailabilityNotificationsCard), hors liste générique.
   ROOM_SLOT_AVAILABLE: "Salles opératoires disponibles",
+  // D-194 (lots 04 et 05) — postes libres et préaffectations.
+  FREE_POST_PUBLISHED: "Nouveau poste libre sur votre site",
+  PREASSIGNMENT_OFFERED: "Proposition de préaffectation",
+  PREASSIGNMENT_UPDATED: "Changement sur vos préaffectations",
+  PREASSIGNMENT_MANAGER: "Préaffectations : réponses et libérations",
   ROOM_CANCELLATION_REQUESTED: "Demande d'annulation d'une salle réservée",
   ROOM_CANCELLATION_DECIDED: "Décision sur votre demande d'annulation de salle",
   // H4 (D-130) — absences avant publication (créneau habituel / planning en préparation).

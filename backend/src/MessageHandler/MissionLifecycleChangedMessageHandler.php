@@ -462,7 +462,9 @@ final class MissionLifecycleChangedMessageHandler
         $excluded = [];
         if ($fromId !== null && !$absenceDriven) {
             $removed = $this->em->find(User::class, (int) $fromId);
-            if ($removed !== null) {
+            // D-194 — she withdrew by herself: nobody has to tell her, but the pool still skips her.
+            $selfWithdrawal = ($message->payload['origin'] ?? null) === \App\Service\FreePostPreassignmentService::ORIGIN_WITHDRAWAL;
+            if ($removed !== null && !$selfWithdrawal) {
                 // D-151 — neutral wording whatever the origin (manager or surgeon refusal): her
                 // payload never carries who decided nor why.
                 $this->notify($removed, NotificationType::PLANNING_MISSION_RELEASED, MissionLifecycleNotificationFactory::ROLE_INSTRUMENTIST,

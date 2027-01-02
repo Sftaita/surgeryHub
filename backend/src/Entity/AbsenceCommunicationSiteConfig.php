@@ -31,6 +31,13 @@ class AbsenceCommunicationSiteConfig
     #[Groups(['planning:read'])]
     private bool $notifyColleaguesEnabled = false;
 
+    /** D-194 (D-13) — les chirurgiens affiliés sont informés d'un nouveau poste libre. Activé par défaut. */
+    #[ORM\Column(type: 'boolean', options: ['default' => true])]
+    private bool $announceFreePosts = true;
+
+    public function isAnnounceFreePosts(): bool { return $this->announceFreePosts; }
+    public function setAnnounceFreePosts(bool $enabled): static { $this->announceFreePosts = $enabled; return $this; }
+
     /** Lot B — inutilisé en Lot A. */
     #[ORM\Column(type: 'boolean')]
     #[Groups(['planning:read'])]

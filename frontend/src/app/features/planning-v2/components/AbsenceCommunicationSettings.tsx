@@ -48,6 +48,13 @@ export function AbsenceCommunicationSettings() {
     onError: (err) => toast.error(extractErrorV2(err)),
   });
 
+  const freePostsToggleMutation = useMutation({
+    mutationFn: (vars: { siteId: number; announceFreePosts: boolean }) =>
+      updateAbsenceCommunicationSettings(vars.siteId, { announceFreePosts: vars.announceFreePosts }),
+    onSuccess: () => { toast.success("Réglage enregistré"); invalidate(); },
+    onError: (err) => toast.error(extractErrorV2(err)),
+  });
+
   const blockManagementToggleOffMutation = useMutation({
     mutationFn: (siteId: number) => updateAbsenceCommunicationSettings(siteId, { notifyBlockManagementEnabled: false }),
     onSuccess: () => { toast.success("Réglage enregistré"); invalidate(); },
@@ -114,6 +121,23 @@ export function AbsenceCommunicationSettings() {
                   disabled={colleaguesToggleMutation.isPending}
                   onClick={() => colleaguesToggleMutation.mutate({ siteId: item.site.id, notifyColleaguesEnabled: !item.notifyColleaguesEnabled })}
                   ariaLabel={`Informer les chirurgiens du site ${item.site.name}`}
+                />
+              </Stack>
+
+              {/* D-194 (lot 05) — annonce des nouveaux postes libres */}
+              <Stack direction="row" alignItems="flex-start" spacing={1.75} sx={{ px: 2.25, py: 2, borderBottom: `1px solid ${planningV2Colors.divider}` }}>
+                <IconBadge on={item.announceFreePosts} icon={<CampaignOutlinedIcon sx={{ fontSize: 17 }} />} />
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Typography sx={{ fontSize: 13, fontWeight: 700 }}>Nouveaux postes libres</Typography>
+                  <Typography sx={{ fontSize: 12.5, color: planningV2Colors.textMuted, mt: 0.25 }}>
+                    Annonce aux chirurgiens du site chaque nouveau poste libre, une seule fois par poste.
+                  </Typography>
+                </Box>
+                <SwitchPill
+                  on={item.announceFreePosts}
+                  disabled={freePostsToggleMutation.isPending}
+                  onClick={() => freePostsToggleMutation.mutate({ siteId: item.site.id, announceFreePosts: !item.announceFreePosts })}
+                  ariaLabel={`Annoncer les nouveaux postes libres du site ${item.site.name}`}
                 />
               </Stack>
 

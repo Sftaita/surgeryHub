@@ -44,10 +44,23 @@ import type {
   FreePostPreviewInput,
   FreePostPreviewV2,
   FreePostOccurrenceV2,
+  FreePostConversionPreviewV2,
   FreePostStatus,
+  PreassignmentCandidateV2,
+  PreassignmentDateV2,
+  PreassignmentOfferResultV2,
 } from "./planningV2.types";
 
 /** Same pattern as every other page-local helper in this codebase (no shared util exists). */
+/** The server splits "x : y" into field and message: a field that is a sentence belongs to the explanation. */
+function violationMessages(violations: unknown): string | null {
+  if (!Array.isArray(violations)) return null;
+  const lines = violations
+    .filter((v): v is { field: string | null; message: string } => typeof v?.message === "string" && v.message !== "")
+    .map((v) => (v.field && /\s/.test(v.field) ? `${v.field} : ${v.message}` : v.message));
+  return lines.length > 0 ? lines.join(" ") : null;
+}
+
 export function extractErrorV2(err: unknown): string {
   const e = err as any;
   // apiClient's response interceptor already retries once via refresh-token before a 401 ever
@@ -59,6 +72,9 @@ export function extractErrorV2(err: unknown): string {
   if (e?.response?.status === 401) {
     return "Votre session a expiré. Reconnectez-vous pour enregistrer vos modifications.";
   }
+  // A 422 refusal keeps its explanation in `violations`; its root message is only "Validation failed".
+  const reasons = violationMessages(e?.response?.data?.error?.violations);
+  if (reasons) return reasons;
   // Some refusals (409 PLANNING_DRAFT_ALREADY_EXISTS, DRAFT_CONFLICTS…) carry their message at the root.
   const fromServer = e?.response?.data?.error?.message ?? e?.response?.data?.message;
   if (fromServer) return fromServer;
@@ -705,6 +721,16 @@ export async function previewFreePost(data: FreePostPreviewInput): Promise<FreeP
   return res.data;
 }
 
+export async function previewFreePostConversion(surgeonPostId: number, effectiveDate: string): Promise<FreePostConversionPreviewV2> {
+  const res = await apiClient.get(`/api/planning/surgeon-posts/${surgeonPostId}/convert-to-free-post/preview`, { params: { effectiveDate } });
+  return res.data;
+}
+
+export async function convertToFreePost(surgeonPostId: number, data: { effectiveDate: string; fingerprint: string; title: string }): Promise<FreeSchedulePostV2> {
+  const res = await apiClient.post(`/api/planning/surgeon-posts/${surgeonPostId}/convert-to-free-post`, data);
+  return res.data;
+}
+
 export async function deactivateFreePost(id: number): Promise<FreeSchedulePostV2 & { impact: FreePostImpactV2 }> {
   const res = await apiClient.post(`/api/planning/free-posts/${id}/deactivate`);
   return res.data;
@@ -718,6 +744,18 @@ export async function reactivateFreePost(id: number): Promise<FreeSchedulePostV2
 export async function getFreePostOccurrences(id: number, params?: { from?: string; to?: string }): Promise<{ items: FreePostOccurrenceV2[] }> {
   const res = await apiClient.get(`/api/planning/free-posts/${id}/occurrences`, { params });
   return res.data;
+}
+
+export async function getPreassignmentCandidates(postId: number): Promise<{ dates: PreassignmentDateV2[]; candidates: PreassignmentCandidateV2[] }> {
+  return (await apiClient.get(`/api/planning/free-posts/${postId}/preassignment-candidates`)).data;
+}
+
+export async function offerPreassignment(postId: number, data: { instrumentistId: number; occurrenceIds: number[] }): Promise<PreassignmentOfferResultV2> {
+  return (await apiClient.post(`/api/planning/free-posts/${postId}/preassignment-offers`, data)).data;
+}
+
+export async function releasePreassignment(id: number): Promise<void> {
+  await apiClient.post(`/api/planning/free-post-preassignments/${id}/release`);
 }
 
 export async function withdrawFreePostOccurrence(slotId: number): Promise<FreePostOccurrenceV2> {

@@ -6,6 +6,7 @@ use App\Entity\EncodingAnomalyReport;
 use App\Entity\Hospital;
 use App\Entity\InterventionTypeRequest;
 use App\Entity\MaterialItemRequest;
+use App\Entity\FreePostPreassignment;
 use App\Entity\Mission;
 use App\Entity\MissionPublication;
 use App\Entity\NotificationEvent;
@@ -17,6 +18,7 @@ use App\Enum\CatalogueRequestKind;
 use App\Enum\MissionStatus;
 use App\Enum\NotificationType;
 use App\Enum\PlanningAlertStatus;
+use App\Enum\PreassignmentStatus;
 use App\Enum\PublicationScope;
 use App\Enum\ReleasedRoomSlotStatus;
 use App\Service\NotificationTargetResolver;
@@ -102,6 +104,8 @@ final class NotificationPresenter
     private array $anomalyReports = [];
     /** @var array<int, ReleasedOperatingRoomSlot> */
     private array $roomSlots = [];
+    /** @var array<int, FreePostPreassignment> */
+    private array $preassignments = [];
     /** @var array<int, ?int> missionId → instrumentist targeted by its pending nominative offer */
     private array $pendingOfferTargets = [];
 
@@ -281,6 +285,13 @@ final class NotificationPresenter
                     ? self::sentence(["Votre demande d'annulation", $at ? 'pour la salle ' . $at : null, 'a été acceptée']) . ' La mission est annulée.'
                     : self::sentence(["Votre demande d'annulation", $at ? 'pour la salle ' . $at : null, 'a été refusée']) . ' Votre réservation est maintenue.',
                 'category' => 'mission',
+            ],
+            'PREASSIGNMENT_OFFERED', 'PREASSIGNMENT_UPDATED', 'PREASSIGNMENT_MANAGER', 'FREE_POST_PUBLISHED' => [
+                'title' => self::str($p, 'title') ?? 'Préaffectation',
+                'body' => implode(' — ', array_filter([self::str($p, 'siteName'), implode(' ; ', array_slice(is_array($p['dates'] ?? null) ? $p['dates'] : [], 0, 3)) ?: null, self::str($p, 'sentence')])),
+                'category' => $type === 'PREASSIGNMENT_OFFERED' ? 'offer' : ($type === 'FREE_POST_PUBLISHED' ? 'room' : 'mission'),
+                'actionLabel' => $type === 'PREASSIGNMENT_OFFERED' ? 'Répondre' : 'Ouvrir',
+                'state' => $type === 'PREASSIGNMENT_OFFERED' ? $this->preassignmentState($p, $now) : [self::STATE_INFO, null],
             ],
             'MISSION_REASSIGNMENT_NOTICE' => [
                 'title' => "Changement d'instrumentiste",
@@ -699,6 +710,18 @@ final class NotificationPresenter
     }
 
     /** @return array{0: string, 1: ?string} */
+    private function preassignmentState(array $p, \DateTimeImmutable $now): array
+    {
+        foreach (is_array($p['preassignmentIds'] ?? null) ? $p['preassignmentIds'] : [] as $id) {
+            $row = $this->preassignments[(int) $id] ?? null;
+            if ($row?->getStatus() === PreassignmentStatus::PENDING && $row->getRespondBy() > $now) {
+                return [self::STATE_ACTION_REQUIRED, 'Réponse attendue'];
+            }
+        }
+
+        return [self::STATE_DONE, 'Traitée'];
+    }
+
     private function offerState(?Mission $mission, User $recipient): array
     {
         if ($mission === null) {
@@ -829,7 +852,7 @@ final class NotificationPresenter
     /** @param list<NotificationEvent> $events */
     private function preload(array $events): void
     {
-        $missionIds = $alertIds = $surgeonRequestIds = $reportIds = $slotIds = $offerMissionIds = [];
+        $missionIds = $alertIds = $surgeonRequestIds = $reportIds = $slotIds = $preassignmentIds = $offerMissionIds = [];
         $catalogue = [CatalogueRequestKind::MATERIAL_ITEM->value => [], CatalogueRequestKind::INTERVENTION_TYPE->value => []];
 
         foreach ($events as $n) {
@@ -863,6 +886,9 @@ final class NotificationPresenter
             if ($type === 'ROOM_SLOT_AVAILABLE' && isset($p['roomSlotId'])) {
                 $slotIds[] = (int) $p['roomSlotId'];
             }
+            if ($type === 'PREASSIGNMENT_OFFERED' && is_array($p['preassignmentIds'] ?? null)) {
+                array_push($preassignmentIds, ...array_map('intval', $p['preassignmentIds']));
+            }
         }
 
         // One query per family, never one per notification: the missions (an already-referenced
@@ -892,6 +918,7 @@ final class NotificationPresenter
         $this->alerts = self::indexById($this->findByIds(PlanningAlert::class, $alertIds));
         $this->surgeonRequests = self::indexById($this->findByIds(SurgeonMissionRequest::class, $surgeonRequestIds));
         $this->anomalyReports = self::indexById($this->findByIds(EncodingAnomalyReport::class, $reportIds));
+        $this->preassignments = self::indexById($this->findByIds(FreePostPreassignment::class, $preassignmentIds));
         $this->roomSlots = self::indexById($this->findByIds(ReleasedOperatingRoomSlot::class, $slotIds));
         $this->catalogueRequests = [];
         foreach ([CatalogueRequestKind::MATERIAL_ITEM->value => MaterialItemRequest::class, CatalogueRequestKind::INTERVENTION_TYPE->value => InterventionTypeRequest::class] as $kind => $class) {
