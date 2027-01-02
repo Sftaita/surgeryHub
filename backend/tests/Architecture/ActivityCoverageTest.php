@@ -53,6 +53,7 @@ final class ActivityCoverageTest extends TestCase
         'RoomReservationCancellationRequest'  => 'AuditEvent ROOM_SLOT_CANCELLATION_REQUESTED / _REFUSED, ROOM_SLOT_RESERVATION_CANCELLED (D-194, D-2)',
         'PlanningVersion'                     => 'ActivityJournal direct — PLANNING_GENERATED / _DEPLOYED / _DRAFT_DELETED / _MODIFICATION_APPLIED (H1)',
         'PlanningDeployment'                  => 'ActivityJournal direct — PLANNING_DEPLOYED (H1)',
+        'FreePostPreassignment'               => 'AuditEvent FREE_POST_PREASSIGNMENT (offer, answer, withdrawal, release, conversion; D-194)',
         'ReleasedOperatingRoomSlot'           => 'AuditEvent ROOM_SLOT_MADE_AVAILABLE / _TAKEN_OVER / _REOPENED (D-124)',
         'SiteMembership'                      => 'UserAuditEvent USER_SITE_ADDED / USER_SITE_REMOVED (UserAuditService, instrumentist & surgeon screens since H5b)',
         'PricingRule'                         => 'AuditEvent PRICING_RULE_* (append-only versions, D-072)',

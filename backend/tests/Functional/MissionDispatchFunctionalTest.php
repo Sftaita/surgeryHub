@@ -231,6 +231,9 @@ final class MissionDispatchFunctionalTest extends WebTestCase
         self::assertSame(['code' => 'ABSENT', 'message' => 'Vous êtes en congé ce jour-là.', 'resolvable' => true], $offers[$leave]);
         self::assertArrayHasKey($free, $offers);
         self::assertNull($offers[$free]);
+        // BL-148 — the periodic sync replaces the offer on screen: it says the same thing.
+        $synced = array_column($this->body($this->api($client, $mine, 'GET', '/api/instrumentist/missions/sync'))['missions'], 'claimBlock', 'id');
+        self::assertSame([$offers[$conflict], $offers[$leave], null], [$synced[$conflict], $synced[$leave], $synced[$free]]);
         self::assertSame(409, $this->api($client, $mine, 'POST', "/api/missions/{$conflict}/claim")->getStatusCode(), 'The claim keeps its own control');
     }
 

@@ -226,7 +226,7 @@ class FreeSchedulePostController extends AbstractController
             is_string($data['title'] ?? null) ? $data['title'] : null,
             $currentUser,
         );
-        $this->announce($post);
+        // A conversion tells nobody (ADR D-194, batch 02b): the dates simply become available.
 
         return $this->json($this->serialize($post), 201);
     }
