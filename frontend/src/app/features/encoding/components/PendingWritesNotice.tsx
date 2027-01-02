@@ -84,14 +84,14 @@ export function PendingWritesNotice() {
     <>
       <PendingEntriesDialog open={list} onClose={() => setList(false)} />
       {notice && (
-        <Box role="status" data-testid="pending-writes-notice" sx={{ position: "fixed", left: 12, right: 12, bottom: "calc(84px + env(safe-area-inset-bottom))", zIndex: (t) => t.zIndex.modal + 1, maxWidth: 520, mx: "auto" }}>
+        <Box role="status" data-testid="pending-writes-notice" sx={{ position: "fixed", left: 12, right: 12, bottom: "calc(84px + env(safe-area-inset-bottom))", zIndex: (t) => t.zIndex.modal - 1 /* l'avis dure : il ne doit jamais couvrir les boutons d'une fenêtre */, maxWidth: 520, mx: "auto" }}>
           {notice}
         </Box>
       )}
       <Dialog open={leaving !== null && count + kept > 0} onClose={() => setLeaving(null)} maxWidth="xs" fullWidth>
         <DialogTitle sx={{ fontSize: 16, fontWeight: 700 }}>Se déconnecter maintenant ?</DialogTitle>
         <DialogContent>
-          <Typography sx={{ fontSize: 13.5 }}>{saisies(count + kept)}. {count + kept > 1 ? "Elles seront supprimées" : "Elle sera supprimée"} de cet appareil si vous vous déconnectez. Restez connecté pour {count + kept > 1 ? "les" : "la"} conserver.</Typography>
+          <Typography sx={{ fontSize: 13.5 }}>{saisies(count + kept)}. {kept > 0 ? `${count + kept > 1 ? "Elles seront supprimées" : "Elle sera supprimée"} de cet appareil` : count > 1 ? "Elles seront perdues" : "Elle sera perdue"} si vous vous déconnectez. Restez connecté pour {count + kept > 1 ? "les" : "la"} conserver.</Typography>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5 }}>
           <Button onClick={() => setLeaving(null)}>Rester connecté</Button>

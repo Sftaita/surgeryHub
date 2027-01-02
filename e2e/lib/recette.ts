@@ -43,7 +43,7 @@ export class App {
   /** Erreurs attendues par le scénario (expression régulière sur « 409 POST /api/… » ou sur le message). */
   allowed: RegExp[] = [];
   private contexts: BrowserContext[] = [];
-  constructor(readonly i: number, private pool: mysql.Pool, private browser: Browser, private info: TestInfo) { this.url = baseURL(i); }
+  constructor(readonly i: number, private pool: mysql.Pool, private browser: Browser, readonly info: TestInfo) { this.url = baseURL(i); }
 
   // ── Données ────────────────────────────────────────────────────────────────
   /** Dernière écriture faite par l'écran, et dernière lecture de la base, de l'API ou des e-mails par le scénario. */
