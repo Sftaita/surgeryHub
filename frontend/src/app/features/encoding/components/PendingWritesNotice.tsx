@@ -2,6 +2,8 @@ import * as React from "react";
 import { UNSAFE_DataRouterContext, useBlocker } from "react-router-dom";
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
 import { registerLeaveGuard } from "../../../ui/useUnsavedChangesGuard";
+import { erasePending, useOffline } from "../offline/runtime";
+import { PendingEntriesDialog, useDeviceNotice } from "./PendingEntries";
 import { acknowledgeIssue, useOnline, usePendingWrites, useWriteIssue, watchWriteFailures } from "../pendingWrites";
 
 const SLOW_MS = 3000;
@@ -39,6 +41,10 @@ export function PendingWritesNotice() {
   const pending = usePendingWrites();
   const issue = useWriteIssue();
   const count = pending.length;
+  const kept = useOffline().state.ops.length;
+  const device = useDeviceNotice();
+  const [list, setList] = React.useState(false);
+  const [erasing, setErasing] = React.useState(false);
   const oldest = count ? Math.min(...pending) : 0;
   const [slow, setSlow] = React.useState(false);
   const [leaving, setLeaving] = React.useState<(() => void) | null>(null);
@@ -53,13 +59,15 @@ export function PendingWritesNotice() {
   }, [oldest]);
 
   React.useEffect(() => {
-    if (count === 0) return;
+    if (count + kept === 0) return;
     return registerLeaveGuard((proceed) => setLeaving(() => proceed));
-  }, [count]);
+  }, [count, kept]);
 
   let notice: React.ReactNode = null;
   if (issue.expired > 0) {
     notice = <Alert severity="error" variant="filled" onClose={acknowledgeIssue}>Votre session a pris fin avant l&apos;envoi : {issue.expired > 1 ? `${issue.expired} saisies n'ont pas été enregistrées` : "1 saisie n'a pas été enregistrée"}. Reconnectez-vous, puis vérifiez l&apos;encodage.</Alert>;
+  } else if (issue.kept > 0) {
+    notice = <Alert severity="warning" variant="filled" onClose={acknowledgeIssue}>Votre session a pris fin. {issue.kept > 1 ? `${issue.kept} saisies sont gardées` : "1 saisie est gardée"} sur cet appareil : reconnectez-vous avec le même compte pour {issue.kept > 1 ? "les" : "l'"}{issue.kept > 1 ? " " : ""}envoyer.</Alert>;
   } else if (count > 0 && !online) {
     notice = <Alert severity="warning" variant="filled">Hors connexion : {saisies(count)}. Gardez l&apos;application ouverte, l&apos;envoi reprendra au retour du réseau.</Alert>;
   } else if (issue.unconfirmed > 0) {
@@ -68,21 +76,29 @@ export function PendingWritesNotice() {
     notice = <Alert severity="info" variant="filled">Connexion lente : {saisies(count)}. Gardez l&apos;application ouverte.</Alert>;
   }
 
+  if (notice === null && device) {
+    notice = <Alert severity={device.severity} variant="filled" action={<Button color="inherit" size="small" onClick={() => setList(true)}>Voir</Button>}>{device.text}</Alert>;
+  }
+
   return (
     <>
+      <PendingEntriesDialog open={list} onClose={() => setList(false)} />
       {notice && (
         <Box role="status" data-testid="pending-writes-notice" sx={{ position: "fixed", left: 12, right: 12, bottom: "calc(84px + env(safe-area-inset-bottom))", zIndex: (t) => t.zIndex.modal + 1, maxWidth: 520, mx: "auto" }}>
           {notice}
         </Box>
       )}
-      <Dialog open={leaving !== null && count > 0} onClose={() => setLeaving(null)} maxWidth="xs" fullWidth>
+      <Dialog open={leaving !== null && count + kept > 0} onClose={() => setLeaving(null)} maxWidth="xs" fullWidth>
         <DialogTitle sx={{ fontSize: 16, fontWeight: 700 }}>Se déconnecter maintenant ?</DialogTitle>
         <DialogContent>
-          <Typography sx={{ fontSize: 13.5 }}>{saisies(count)}. {count > 1 ? "Elles seront perdues" : "Elle sera perdue"} si vous vous déconnectez.</Typography>
+          <Typography sx={{ fontSize: 13.5 }}>{saisies(count + kept)}. {count + kept > 1 ? "Elles seront supprimées" : "Elle sera supprimée"} de cet appareil si vous vous déconnectez. Restez connecté pour {count + kept > 1 ? "les" : "la"} conserver.</Typography>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5 }}>
           <Button onClick={() => setLeaving(null)}>Rester connecté</Button>
-          <Button variant="contained" disableElevation color="error" onClick={() => { leaving?.(); setLeaving(null); }}>Se déconnecter</Button>
+          <Button variant="contained" disableElevation color="error" disabled={erasing} onClick={() => {
+            setErasing(true);
+            void erasePending().then(() => { leaving?.(); setLeaving(null); }).finally(() => setErasing(false));
+          }}>{kept > 0 ? "Supprimer et se déconnecter" : "Se déconnecter"}</Button>
         </DialogActions>
       </Dialog>
     </>

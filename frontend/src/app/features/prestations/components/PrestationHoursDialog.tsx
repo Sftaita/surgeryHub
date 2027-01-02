@@ -1,3 +1,5 @@
+import { hoursFields, withPendingPresence } from "../../encoding/offline/entries";
+import { useKeep, useOffline } from "../../encoding/offline/runtime";
 import * as React from "react";
 import { Box, Stack } from "@mui/material";
 import { encodingWriteKey } from "../../encoding/pendingWrites";
@@ -75,16 +77,19 @@ type Props = {
  * ventilation n'est calculée ici.
  */
 export default function PrestationHoursDialog({ open, onClose, anchorMissionId, prestation, onSaved, helpTopicId, managerCorrection = false }: Props) {
+  const keep = useKeep(prestation.missionIds[0]);
+  const shownPresence = withPendingPresence(prestation, useOffline().state);
+  const [keeping, setKeeping] = React.useState(false);
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [draft, setDraft] = React.useState<Draft>(() => initialDraft(prestation));
+  const [draft, setDraft] = React.useState<Draft>(() => initialDraft(shownPresence));
   const [confirmReplace, setConfirmReplace] = React.useState(false);
   const [needsReplaceConfirmation, setNeedsReplaceConfirmation] = React.useState(false);
   const [reason, setReason] = React.useState("");
 
   React.useEffect(() => {
     if (open) {
-      setDraft(initialDraft(prestation));
+      setDraft(initialDraft(shownPresence));
       setConfirmReplace(false);
       setNeedsReplaceConfirmation(prestation.ownHoursMissionIds.length > 0);
       setReason("");
@@ -95,16 +100,32 @@ export default function PrestationHoursDialog({ open, onClose, anchorMissionId, 
   const endEff = draft.end + (draft.nextDay ? 1440 : 0);
   const total = Math.max(0, endEff - draft.start);
 
+  const presenceBody = () => {
+    const day = dayjs(prestation.date).startOf("day");
+    return {
+      actualStartAt: day.add(draft.start, "minute").format(),
+      ...(draft.endUnknown ? {} : { actualEndAt: day.add(endEff, "minute").format() }),
+      expectedMissionIds: prestation.missionIds,
+      ...(confirmReplace ? { convertOwnHours: true } : {}),
+    };
+  };
+  // BL-142 — gardées sur l'appareil, puis envoyées ; une seule entrée pour toute la prestation.
+  function save() {
+    if (!keep || managerCorrection) { mutation.mutate(); return; }
+    const body = presenceBody();
+    const view = { actualStartAt: body.actualStartAt, actualEndAt: body.actualEndAt ?? shownPresence.presence?.actualEndAt ?? null, totalMinutes: draft.endUnknown ? null : total };
+    setKeeping(true);
+    keep({ missionId: prestation.missionIds[0], kind: "presence", body, version: prestation.presence?.revision ?? null, view, title: `Heures de la prestation (${prestation.size} missions)`, fields: hoursFields(view) })
+      .then(onClose, () => toast.error("Ces heures n'ont pas pu être gardées sur l'appareil. Recommencez."))
+      .finally(() => setKeeping(false));
+  }
+
   const mutation = useMutation({
     mutationKey: encodingWriteKey(anchorMissionId),
     mutationFn: () => {
-      const day = dayjs(prestation.date).startOf("day");
       return savePrestationPresence(anchorMissionId, {
-        actualStartAt: day.add(draft.start, "minute").format(),
-        ...(draft.endUnknown ? {} : { actualEndAt: day.add(endEff, "minute").format() }),
-        expectedMissionIds: prestation.missionIds,
+        ...presenceBody(),
         ...(prestation.presence ? { expectedRevision: prestation.presence.revision } : {}),
-        ...(confirmReplace ? { convertOwnHours: true } : {}),
         ...(managerCorrection ? { reason: reason.trim() } : {}),
       });
     },
@@ -130,10 +151,11 @@ export default function PrestationHoursDialog({ open, onClose, anchorMissionId, 
     },
   });
 
+  const busy = mutation.isPending || keeping;
   const blocked = (needsReplaceConfirmation && !confirmReplace) || (managerCorrection && reason.trim() === "");
 
   return (
-    <SheetModal open={open} title={managerCorrection ? "Corriger les heures communes" : "Heures de la prestation"} onClose={onClose} closeDisabled={mutation.isPending} helpTopicId={helpTopicId}>
+    <SheetModal open={open} title={managerCorrection ? "Corriger les heures communes" : "Heures de la prestation"} onClose={onClose} closeDisabled={busy} helpTopicId={helpTopicId}>
       <Box sx={{ background: "#F5F7FA", borderRadius: "12px", padding: "12px 14px", mt: "14px", fontSize: 13.5, color: GRAY_600 }}>
         <Box>
           {prestation.size} missions simultanées · prévu{" "}
@@ -155,8 +177,8 @@ export default function PrestationHoursDialog({ open, onClose, anchorMissionId, 
           value={fmtTime(draft.start)}
           onMinus={() => setDraft((d) => ({ ...d, start: Math.max(0, d.start - STEP) }))}
           onPlus={() => setDraft((d) => ({ ...d, start: Math.min(d.nextDay || d.endUnknown ? 1440 - STEP : d.end - STEP, d.start + STEP) }))}
-          minusDisabled={mutation.isPending || draft.start <= 0}
-          plusDisabled={mutation.isPending || draft.start >= (draft.nextDay || draft.endUnknown ? 1440 - STEP : draft.end - STEP)}
+          minusDisabled={busy || draft.start <= 0}
+          plusDisabled={busy || draft.start >= (draft.nextDay || draft.endUnknown ? 1440 - STEP : draft.end - STEP)}
           minusAriaLabel="Moins 15 minutes"
           plusAriaLabel="Plus 15 minutes"
         />
@@ -174,8 +196,8 @@ export default function PrestationHoursDialog({ open, onClose, anchorMissionId, 
               value={fmtTime(draft.end) + (draft.nextDay ? " (+1j)" : "")}
               onMinus={() => setDraft((d) => ({ ...d, end: Math.max(d.nextDay ? 0 : d.start + STEP, d.end - STEP) }))}
               onPlus={() => setDraft((d) => ({ ...d, end: Math.min(1440 - STEP, d.end + STEP) }))}
-              minusDisabled={mutation.isPending || draft.end <= (draft.nextDay ? 0 : draft.start + STEP)}
-              plusDisabled={mutation.isPending || draft.end >= 1440 - STEP}
+              minusDisabled={busy || draft.end <= (draft.nextDay ? 0 : draft.start + STEP)}
+              plusDisabled={busy || draft.end >= 1440 - STEP}
               minusAriaLabel="Moins 15 minutes"
               plusAriaLabel="Plus 15 minutes"
             />
@@ -230,8 +252,8 @@ export default function PrestationHoursDialog({ open, onClose, anchorMissionId, 
       <Box
         component="button"
         type="button"
-        onClick={() => mutation.mutate()}
-        disabled={mutation.isPending || blocked}
+        onClick={() => save()}
+        disabled={busy || blocked}
         sx={{
           mt: "16px", width: "100%", height: 52, border: "none", borderRadius: "12px",
           background: GREEN_700, color: "#fff", fontFamily: "inherit", fontSize: 15, fontWeight: 700,
@@ -240,13 +262,13 @@ export default function PrestationHoursDialog({ open, onClose, anchorMissionId, 
           "&:disabled": { opacity: 0.6, cursor: "default", boxShadow: "none" },
         }}
       >
-        {mutation.isPending ? "…" : managerCorrection ? "Corriger les heures communes" : "Enregistrer les heures"}
+        {busy ? "…" : managerCorrection ? "Corriger les heures communes" : "Enregistrer les heures"}
       </Box>
       <Box
         component="button"
         type="button"
         onClick={onClose}
-        disabled={mutation.isPending}
+        disabled={busy}
         sx={{ mt: "8px", width: "100%", height: 44, border: "none", background: "transparent", color: GRAY_500, fontFamily: "inherit", fontSize: 14, fontWeight: 600, cursor: "pointer" }}
       >
         Annuler

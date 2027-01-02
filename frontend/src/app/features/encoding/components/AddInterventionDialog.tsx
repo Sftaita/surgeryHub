@@ -354,6 +354,11 @@ export default function AddInterventionDialog({
             </Box>
           </Box>
 
+          {firmId != null && offeringsQuery.data === undefined && offeringsQuery.fetchStatus === "paused" && (
+            <Box role="note" sx={{ mt: "12px", fontSize: 13, color: "#8A5300", lineHeight: 1.5 }}>
+              Hors connexion : toutes les interventions sont affichées. Au retour du réseau, ouvrez celle-ci pour répondre aux questions propres à la firme, s&apos;il y en a.
+            </Box>
+          )}
           {proposedFirmName === null && (
             <Box sx={{ mt: "16px" }}>
               <SearchablePicker

@@ -18667,6 +18667,12 @@ d'un seuil, l'API répond `429` avec le temps d'attente : 30 s, puis 1, 2, 5 et 
   adresse IPv6 compte pour son réseau `/64`.
 - **Journal.** Un avertissement `auth.throttled` à chaque attente : règle, nombre d'essais, durée, adresse,
   empreinte du compte. Jamais l'e-mail ni le mot de passe.
+- **Journal borné et alerte (BL-146, 2027-01-01).** Écrit tout de suite, par un canal dédié. Une ligne par attente
+  ouverte, jamais par essai refusé, et 100 au plus par heure. À la 20e attente d'une même heure, puis à la 200e, la
+  2 000e et la 20 000e, l'événement `auth.attack_suspected` part au niveau erreur : il crée une alerte Sentry.
+- **Sentry ne reçoit aucun secret (BL-146).** Le filtre de D-140 ne couvrait que les erreurs, pas les mesures de
+  performance (10 % des requêtes), ni les routes d'invitation et de changement de mot de passe. Il couvre désormais
+  les deux, aucun corps de requête n'est lu, le jeton est retiré des adresses et les traces n'ont plus d'arguments.
 
 **Limites acceptées.** Pendant une attaque distribuée, la personne visée attend jusqu'à 15 minutes sur un appareil
 **neuf** ; `app:auth:unlock <e-mail>` lève cette attente. Une adresse qui dépasse 40 échecs ralentit aussi les
@@ -18723,5 +18729,19 @@ Aucune validation finale d'un encodage non synchronisé.
 - La version des heures est une empreinte de leur valeur : aucune colonne ajoutée.
 - La table `client_operation` ne contient aucun contenu d'encodage : une empreinte et des identifiants, 30 jours.
 - Sans ces en-têtes, le comportement est inchangé : les écrans déjà ouverts continuent de fonctionner.
+
+**Lots 2 à 4, appareil (2027-01-02).**
+
+- Les saisies de l'encodage sont écrites sur l'appareil, puis envoyées dans l'ordre, par un seul onglet à la fois :
+  interventions, matériel, demandes au catalogue, heures, et heures communes d'une journée multi-salles.
+- L'écran marque « Sur cet appareil » ce que le serveur n'a pas confirmé. La validation attend, et le serveur la
+  refuse s'il lui manque une saisie.
+- Une saisie refusée, en conflit ou de plus de 7 jours reste lisible jusqu'à ce que la personne la supprime. Elle n'est
+  jamais supprimée seule. Après 5 jours, l'avis donne la date limite.
+- Une base par compte ; avant chaque envoi, l'identité de la session est comparée à celle de la file.
+- Réglage `ENCODING_OFFLINE_ENABLED`, désactivé par défaut. Désactivé, plus rien n'est gardé, mais les saisies déjà
+  sur un appareil partent quand même.
+
+Recette : scénarios P-01 à P-14. Reste à faire avec un vrai téléphone : iPhone et Android.
 
 **Repli.** Migration additive `Version20270102110000`, aucune valeur d'énumération. L'ancien code ignore la table.

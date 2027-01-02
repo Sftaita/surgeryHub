@@ -2435,6 +2435,9 @@ email/push mentionnant le motif et l'explication.
 
 Retourne le profil de l'utilisateur connecté, adapté à son rôle.
 
+`encodingOfflineEnabled` (BL-142) : `true` si l'appareil doit garder les saisies d'encodage jusqu'à leur confirmation.
+Réglage serveur `ENCODING_OFFLINE_ENABLED` (`0` par défaut), et instrumentistes seulement.
+
 **Réponse — 200 (instrumentiste) :**
 
 ```json
@@ -7154,8 +7157,9 @@ Deux en-têtes facultatifs, sur les écritures des routes qui portent `missionId
 | `409 ENCODING_PENDING_OPERATIONS` | Saisies manquantes, listées dans `missingOperationIds` |
 
 Une saisie refusée ne laisse aucune trace : elle peut être corrigée puis renvoyée avec le même identifiant. Les
-identifiants sont gardés 30 jours. Les heures d'une prestation de plusieurs missions ont leur propre `revision` et ne
-sont pas concernées.
+identifiants sont gardés 30 jours. Les heures communes d'une prestation (`PUT …/prestation/presence`) acceptent aussi
+`X-Operation-Id` ; leur version reste `expectedRevision`, où `0` veut dire « aucune présence connue ». La soumission
+d'une prestation peut exiger des saisies de toutes ses missions. Seules les saisies de la personne connectée comptent.
 
 ### `POST /api/missions/{id}/execution/remind`
 

@@ -1,3 +1,4 @@
+import { requiredOperations, submittedOperations, useOffline } from "../../encoding/offline/runtime";
 import * as React from "react";
 import { Box } from "@mui/material";
 import { NETWORK_FAILURE_MESSAGE, isNetworkFailure, usePendingWrites } from "../../encoding/pendingWrites";
@@ -154,12 +155,15 @@ export default function SubmitDialog({ open, mission, onClose, onSubmitted, help
   const requiresComment = !isLoading && mission.type === "BLOCK" && materialLineCount === 0;
   const canSubmit = !requiresComment || comment.trim() !== "";
 
-  const unsent = usePendingWrites().length;
+  const { state: device } = useOffline();
+  const kept = device.ops.filter((o) => o.missionId === mission.id);
+  const unsent = usePendingWrites().length + kept.length;
 
   const mutation = useMutation({
     networkMode: "always", // jamais différée : hors connexion, elle échoue tout de suite
-    mutationFn: () => submitMission(mission.id, { noMaterial: materialLineCount === 0, comment: comment.trim() }),
+    mutationFn: async () => submitMission(mission.id, { noMaterial: materialLineCount === 0, comment: comment.trim() }, await requiredOperations([mission.id])),
     onSuccess: () => {
+      void submittedOperations([mission.id]);
       // D-172 — activité sans instrumentiste : on soumet au manager, rien n'est clôturé.
       toast.success(withoutInstrumentist
         ? "Encodage soumis au manager pour validation."
@@ -242,7 +246,7 @@ export default function SubmitDialog({ open, mission, onClose, onSubmitted, help
 
       {unsent > 0 && (
         <Box role="alert" sx={{ mt: "14px", fontSize: 13, fontWeight: 600, color: "#8A5300", lineHeight: 1.5 }}>
-          {unsent > 1 ? `${unsent} saisies ne sont` : "1 saisie n'est"} pas encore enregistrée{unsent > 1 ? "s" : ""} : la validation sera possible ensuite.
+          {unsent > 1 ? `${unsent} saisies ne sont` : "1 saisie n'est"} pas encore enregistrée{unsent > 1 ? "s" : ""} : {kept.some((o) => o.state !== "waiting") ? "ouvrez « Voir » et décidez pour chacune, puis validez." : "la validation sera possible ensuite."}
         </Box>
       )}
 

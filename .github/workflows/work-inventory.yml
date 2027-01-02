@@ -45,6 +45,7 @@ jobs:
           git config --global user.email ci@surgicalhub.test
           git config --global user.name ci
           node --test deploy/work-inventory/tests/inventory.test.mjs deploy/work-inventory/tests/backlog-check.test.mjs
+          bash deploy/tests/free-posts-check.sh
       - name: Instantané du dernier audit de main
         uses: actions/cache/restore@v4
         with:

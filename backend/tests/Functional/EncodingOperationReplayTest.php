@@ -324,6 +324,12 @@ final class EncodingOperationReplayTest extends WebTestCase
         self::assertSame([$lost], json_decode((string) $refused->getContent(), true)['error']['missingOperationIds']);
         self::assertSame('ENCODING_IN_PROGRESS', $this->get($client, $token, "/api/missions/$id")['status']);
 
+        // L'adresse qu'utilise l'application.
+        $legacy = $this->write($client, $token, 'POST', "/api/missions/$id/submit", ['noMaterial' => true, 'comment' => 'Sans matériel'], ['X-Required-Operations' => "$sent,$lost"]);
+        self::assertSame([409, 'ENCODING_PENDING_OPERATIONS'], [$legacy->getStatusCode(), $this->errorCode($legacy)]);
+        self::assertSame('ENCODING_IN_PROGRESS', $this->get($client, $token, "/api/missions/$id")['status']);
+        self::assertFalse($this->get($client, $token, '/api/me')['encodingOfflineEnabled'], 'désactivé par défaut');
+
         $complete = $this->write($client, $token, 'POST', "/api/missions/$id/encoding/complete", ['comment' => 'Sans matériel'], ['X-Required-Operations' => $sent]);
         self::assertSame(200, $complete->getStatusCode(), (string) $complete->getContent());
     }

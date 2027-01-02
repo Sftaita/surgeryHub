@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { apiClient } from "../api/apiClient";
 import { AUTH_STORAGE_KEY, clearAuth, readAuth, writeAuth } from "./authStorage";
 import { loginRequest, logoutRequest } from "./authApi";
-import { forgetSessionData, reportExpiredSession } from "../features/encoding/pendingWrites";
+import { acknowledgeKept, forgetSessionData, reportExpiredSession } from "../features/encoding/pendingWrites";
+import { startOffline, stopOffline } from "../features/encoding/offline/runtime";
 import { SESSION_EXPIRED_EVENT } from "./sessionExpiredEvent";
 import { detachCurrentPushSubscription } from "../features/push/pushSubscriptionClient";
 
@@ -18,6 +19,8 @@ type User = {
   lastname?: string | null;
   profilePictureUrl?: string | null;
   instrumentistOnboardingCompleted?: boolean;
+  /** BL-142 — entries of an encoding are kept on the device until the server confirms them. */
+  encodingOfflineEnabled?: boolean;
 };
 
 type AuthState =
@@ -167,6 +170,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       forgetSessionData();
     }
   }, [state.status]);
+
+  // BL-142 — the entries kept on this device follow the person, never the device.
+  const nurseId = state.status === "authenticated" && state.user.role === "INSTRUMENTIST" ? state.user.id : null;
+  const keepsEntries = state.status === "authenticated" && state.user.encodingOfflineEnabled === true;
+  useEffect(() => {
+    if (nurseId === null) { stopOffline(); return; }
+    acknowledgeKept();
+    void startOffline(nurseId, keepsEntries);
+  }, [nurseId, keepsEntries]);
 
   /**
    * LOGIN

@@ -85,11 +85,11 @@ class ClientOperationStore implements ResetInterface
      * @param list<string> $ids
      * @return list<string> ceux que le serveur n'a jamais appliqués pour cette personne et cette mission
      */
-    public function missing(array $ids, int $userId, int $missionId): array
+    public function missing(array $ids, int $userId): array
     {
         $known = $ids === [] ? [] : $this->connection->fetchFirstColumn(
-            'SELECT id FROM client_operation WHERE id IN (?) AND user_id = ? AND mission_id = ?',
-            [$ids, $userId, $missionId],
+            'SELECT id FROM client_operation WHERE id IN (?) AND user_id = ?',
+            [$ids, $userId],
             [ArrayParameterType::STRING],
         );
 

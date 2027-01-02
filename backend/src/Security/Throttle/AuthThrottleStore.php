@@ -67,6 +67,21 @@ class AuthThrottleStore
         });
     }
 
+    /**
+     * BL-146 — rank, within the current hour, of a wait that just opened: atomic, every PHP process counts together.
+     * One row per hour, removed with the others.
+     */
+    public function rankOfWait(): int
+    {
+        $now = $this->clock->now()->setTimezone(new \DateTimeZone('UTC'));
+        $this->connection->executeStatement(
+            'INSERT INTO auth_throttle (bucket, attempts, last_attempt_at) VALUES (?, LAST_INSERT_ID(1), ?) ON DUPLICATE KEY UPDATE attempts = LAST_INSERT_ID(attempts + 1), last_attempt_at = VALUES(last_attempt_at)',
+            ['waits:' . $now->format('Y-m-d\TH'), $now->format(self::FORMAT)],
+        );
+
+        return (int) $this->connection->fetchOne('SELECT LAST_INSERT_ID()');
+    }
+
     /** The attempt was legitimate: it no longer counts. */
     public function release(string $bucket): void
     {

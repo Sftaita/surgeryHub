@@ -36,7 +36,9 @@ RUN { \
     echo 'opcache.max_accelerated_files=20000'; \
     echo 'opcache.validate_timestamps=0'; \
     echo 'opcache.preload_user=www-data'; \
-    } > /usr/local/etc/php/conf.d/opcache-prod.ini
+    } > /usr/local/etc/php/conf.d/opcache-prod.ini \
+    # BL-146 — une trace d'erreur n'emporte jamais les valeurs passées aux fonctions (mot de passe, jeton).
+    && echo 'zend.exception_ignore_args=1' > /usr/local/etc/php/conf.d/secrets-prod.ini
 
 # ── Layer 5: Composer 2 ──────────────────────────────────────────────────────
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer

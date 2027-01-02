@@ -1,7 +1,7 @@
-# Encodage hors connexion — architecture proposée (BL-142, phase B)
+# Encodage hors connexion — architecture validée (BL-142, phase B)
 
-**Statut : proposition du 2027-01-01, à valider. Rien n'est développé.** La phase A (prévenir) est livrée dans une
-PR séparée.
+**Statut : lots 1 à 4 développés le 2027-01-02, réglage désactivé, non déployés.** Décisions B-1 à B-5 validées par
+l'utilisateur le 2027-01-01, selon les recommandations. Le lot 5 (ouverture sans réseau) est reporté (B-5).
 
 ## But
 
@@ -26,7 +26,7 @@ sans rien créer.
   Conservation : 30 jours.
 - Même identifiant avec un contenu différent, ou un autre utilisateur : refus `409`.
 - Sans en-tête, rien ne change : les anciennes versions ouvertes continuent de fonctionner.
-- Les heures n'ont pas de numéro de version aujourd'hui. Il faut en ajouter un pour détecter un conflit.
+- La version des heures est une empreinte de leur valeur ; celle des heures communes, leur `revision`.
 - La soumission envoie la liste des identifiants de la mission. Le serveur refuse s'il lui en manque un.
 
 ## Appareil
@@ -55,7 +55,16 @@ sans rien créer.
 - Pas de chiffrement local : la clé serait sur le même appareil et ne protégerait que peu. La protection vient du
   verrouillage du téléphone, d'un contenu réduit et d'une durée courte.
 
-## Décisions à prendre
+## Limites connues
+
+- Sans réseau, les questions propres à une firme ne sont pas chargées : l'écran d'ajout le dit, et elles se complètent
+  au retour du réseau.
+- Les compteurs calculés par le serveur ne bougent qu'à son retour.
+- Ouvrir l'application sans réseau n'est pas possible (B-5) : la file part à la prochaine ouverture avec réseau.
+- Une soumission contrôle au plus 200 saisies.
+- Effacer les données du navigateur efface la file ; aucun avertissement n'est alors possible.
+
+## Décisions validées le 2027-01-01
 
 | | Question | Options | Recommandation |
 |---|---|---|---|

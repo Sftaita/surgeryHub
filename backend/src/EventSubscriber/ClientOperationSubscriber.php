@@ -46,7 +46,8 @@ final class ClientOperationSubscriber implements EventSubscriberInterface
     public function onController(ControllerEvent $event): void
     {
         $request = $event->getRequest();
-        $missionId = (int) $request->attributes->get('missionId', 0);
+        // La soumission historique nomme ce paramètre « id ».
+        $missionId = (int) ($request->attributes->get('missionId') ?? ($request->attributes->get('_route') === 'api_missions_submit' ? $request->attributes->get('id') : 0));
         $user = $this->security->getUser();
         if (!$event->isMainRequest() || $missionId <= 0 || $request->isMethodSafe() || !$user instanceof User) {
             return;
@@ -54,7 +55,7 @@ final class ClientOperationSubscriber implements EventSubscriberInterface
         $this->operations->reset();
 
         $required = self::ids((string) $request->headers->get(self::REQUIRED_HEADER, ''));
-        $missing = $this->operations->missing($required, (int) $user->getId(), $missionId);
+        $missing = $this->operations->missing($required, (int) $user->getId());
         if ($missing !== []) {
             throw new PendingOperationsException($missing);
         }
