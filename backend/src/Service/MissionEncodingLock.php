@@ -3,6 +3,7 @@
 namespace App\Service;
 
 use App\Entity\Mission;
+use App\Service\Operation\ClientOperationStore;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
@@ -27,7 +28,11 @@ final class MissionEncodingLock
 {
     public const CONFLICT_MESSAGE = "La mission a été modifiée entre-temps (encodage soumis, validé, rouvert ou réaffecté) : rien n'a été enregistré. Rechargez-la avant de recommencer.";
 
-    public function __construct(private readonly EntityManagerInterface $em) {}
+    public function __construct(
+        private readonly EntityManagerInterface $em,
+        // BL-142 — optional only so plain unit tests can build the lock; always autowired.
+        private readonly ?ClientOperationStore $operations = null,
+    ) {}
 
     /**
      * @template T
@@ -49,6 +54,8 @@ final class MissionEncodingLock
                 $verify();
             }
             $result = $change(); // flushes its own writes, inside this transaction
+            // BL-142 — the write and the identifier the device gave it, together or not at all.
+            $this->operations?->recordInTransaction($result);
             if ($ownsTransaction) {
                 $connection->commit();
             }

@@ -17,6 +17,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 use Symfony\Component\Routing\Attribute\Route;
@@ -33,6 +34,7 @@ final class MeController extends AbstractController
         private readonly ProfilePictureStorage $profilePictureStorage,
         private readonly ValidatorInterface $validator,
         private readonly NotificationPreferenceResolver $preferenceResolver,
+        #[Autowire('%env(bool:ENCODING_OFFLINE_ENABLED)%')] private readonly bool $encodingOfflineEnabled = false,
     ) {
     }
 
@@ -303,6 +305,7 @@ final class MeController extends AbstractController
             sites: $sites,
             activeSiteId: $activeSiteId,
             instrumentistOnboardingCompleted: $user->getInstrumentistOnboardingCompletedAt() !== null,
+            encodingOfflineEnabled: $this->encodingOfflineEnabled && $role === 'INSTRUMENTIST',
         );
     }
 

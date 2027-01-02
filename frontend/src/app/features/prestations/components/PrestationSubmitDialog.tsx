@@ -1,3 +1,4 @@
+import { requiredOperations, submittedOperations, useOffline } from "../../encoding/offline/runtime";
 import * as React from "react";
 import { Box } from "@mui/material";
 import { usePendingWrites } from "../../encoding/pendingWrites";
@@ -50,15 +51,18 @@ export default function PrestationSubmitDialog({ open, onClose, anchorMissionId,
   const justificationRequired = prestation.noMaterialJustificationRequired;
   const { interventionCount, materialLineCount } = prestation.encoding;
 
-  const unsent = usePendingWrites().length;
+  const { state: device } = useOffline();
+  const kept = device.ops.filter((o) => prestation.missionIds.includes(o.missionId));
+  const unsent = usePendingWrites().length + kept.length;
 
   const mutation = useMutation({
     networkMode: "always", // jamais différée : hors connexion, elle échoue tout de suite
-    mutationFn: () => submitPrestation(anchorMissionId, {
+    mutationFn: async () => submitPrestation(anchorMissionId, {
       fingerprint: prestation.fingerprint,
       ...(comment.trim() !== "" ? { noMaterialComment: comment.trim() } : {}),
-    }),
+    }, await requiredOperations(prestation.missionIds)),
     onSuccess: (view) => {
+      void submittedOperations(prestation.missionIds);
       queryClient.setQueryData(["prestation", anchorMissionId], view);
       view.missionIds.forEach((id) => {
         void queryClient.invalidateQueries({ queryKey: ["mission", id] });
@@ -122,7 +126,7 @@ export default function PrestationSubmitDialog({ open, onClose, anchorMissionId,
 
       {unsent > 0 && (
         <Box role="alert" sx={{ mt: "14px", fontSize: 13, fontWeight: 600, color: "#8A5300", lineHeight: 1.5 }}>
-          {unsent > 1 ? `${unsent} saisies ne sont` : "1 saisie n'est"} pas encore enregistrée{unsent > 1 ? "s" : ""} : la validation sera possible ensuite.
+          {unsent > 1 ? `${unsent} saisies ne sont` : "1 saisie n'est"} pas encore enregistrée{unsent > 1 ? "s" : ""} : {kept.some((o) => o.state !== "waiting") ? "ouvrez « Voir » et décidez pour chacune, puis validez." : "la validation sera possible ensuite."}
         </Box>
       )}
 

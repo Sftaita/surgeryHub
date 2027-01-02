@@ -20,5 +20,7 @@ final class MeResponse
         public array $sites,
         public ?int $activeSiteId,
         public bool $instrumentistOnboardingCompleted,
+        /** BL-142 — les saisies d'encodage sont gardées sur l'appareil jusqu'à leur confirmation. */
+        public bool $encodingOfflineEnabled = false,
     ) {}
 }

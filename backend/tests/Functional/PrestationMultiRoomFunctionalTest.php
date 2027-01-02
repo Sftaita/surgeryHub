@@ -88,11 +88,18 @@ final class PrestationMultiRoomFunctionalTest extends WebTestCase
         self::assertSame(409, $res->getStatusCode());
         self::assertSame('PRESTATION_CHANGED', $this->body($res)['error']['code']);
 
-        // One real presence for the whole prestation.
-        $res = $this->api($this->client, $sophieToken, 'PUT', "/api/missions/{$b}/prestation/presence", [
-            'actualStartAt' => $this->at($this->day, '07:45'), 'actualEndAt' => $this->at($this->day, '18:00'),
-            'expectedMissionIds' => [$a, $b],
-        ]);
+        // One real presence for the whole prestation. BL-142: the answer is lost, the same entry comes back.
+        $uri  = "/api/missions/{$b}/prestation/presence";
+        $body = json_encode(['actualStartAt' => $this->at($this->day, '07:45'), 'actualEndAt' => $this->at($this->day, '18:00'), 'expectedMissionIds' => [$a, $b], 'expectedRevision' => 0]);
+        $server = ['HTTP_AUTHORIZATION' => 'Bearer ' . $sophieToken, 'CONTENT_TYPE' => 'application/json', 'HTTP_X_OPERATION_ID' => sprintf('%s-4b1d-8c2e-%s', bin2hex(random_bytes(4)) . '-' . bin2hex(random_bytes(2)), bin2hex(random_bytes(6)))];
+        $this->client->request('PUT', $uri, server: $server, content: $body);
+        $res = $this->client->getResponse();
+        $revision = $this->body($res)['presence']['revision'];
+        $this->client->request('PUT', $uri, server: $server, content: $body);
+        self::assertTrue($this->body($this->client->getResponse())['replayed']);
+        self::assertSame($revision, $this->body($this->api($this->client, $sophieToken, 'GET', "/api/missions/{$a}/prestation"))['presence']['revision'], 'recorded once');
+        $stale = $this->api($this->client, $sophieToken, 'PUT', $uri, json_decode($body, true));
+        self::assertSame([409, 'PRESENCE_REVISION_CHANGED'], [$stale->getStatusCode(), $this->body($stale)['error']['code']]);
         self::assertSame(200, $res->getStatusCode(), (string) $res->getContent());
         $view = $this->body($res);
         self::assertSame(615, $view['presence']['totalMinutes']);

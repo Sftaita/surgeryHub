@@ -43,7 +43,7 @@ export class App {
   /** Erreurs attendues par le scénario (expression régulière sur « 409 POST /api/… » ou sur le message). */
   allowed: RegExp[] = [];
   private contexts: BrowserContext[] = [];
-  constructor(readonly i: number, private pool: mysql.Pool, private browser: Browser, private info: TestInfo) { this.url = baseURL(i); }
+  constructor(readonly i: number, private pool: mysql.Pool, private browser: Browser, readonly info: TestInfo) { this.url = baseURL(i); }
 
   // ── Données ────────────────────────────────────────────────────────────────
   /** Dernière écriture faite par l'écran, et dernière lecture de la base, de l'API ou des e-mails par le scénario. */
@@ -175,7 +175,7 @@ const test = base.extend<{ app: App }, { pool: mysql.Pool }>({
 type Meta = { id: string; role: string; pre?: string; expected: string; tags?: string[]; timeout?: number };
 const MODULES: Record<string, string> = {
   A: "Construction du planning", B: "Éditeur de construction", C: "Postes ponctuels", D: "Brouillons et persistance", E: "Conflits et règles métier", F: "Absences et remplacements",
-  G: "Postes libres D-194", H: "Publication et planning publié", I: "Notifications et e-mails", J: "PDF et exports", K: "Rôles et permissions", L: "Régression générale", M: "Interface et ergonomie", N: "Vérifications prioritaires (PR #139)", X: "Scénarios combinés",
+  G: "Postes libres D-194", H: "Publication et planning publié", I: "Notifications et e-mails", J: "PDF et exports", K: "Rôles et permissions", L: "Régression générale", M: "Interface et ergonomie", N: "Vérifications prioritaires (PR #139)", P: "Encodage hors connexion (BL-142)", X: "Scénarios combinés",
 };
 const annotate = (m: Meta) => ({ annotation: Object.entries({ id: m.id, module: MODULES[m.id[0]], role: m.role, pre: m.pre ?? "Données de base de la recette", expected: m.expected }).map(([k, v]) => ({ type: `r:${k}`, description: v })), tag: (m.tags ?? []).map((t) => `@${t}`) });
 /** Un scénario de recette = une ligne du rapport. */

@@ -315,11 +315,12 @@ export type SubmitMissionBody = {
 export async function submitMission(
   id: number,
   body: SubmitMissionBody,
+  headers: Record<string, string> = {},
 ): Promise<Mission> {
   const { data } = await apiClient.post<Mission>(`/api/missions/${id}/submit`, {
     noMaterial: body.noMaterial,
     comment: body.comment ?? "",
-  });
+  }, ...(Object.keys(headers).length ? [{ headers }] : []));
   return data;
 }
 
@@ -439,6 +440,8 @@ export interface MissionExecutionInfo {
   effectiveDurationMinutes: number;
   effectiveDurationSource: string;
   disputes: MissionExecutionDispute[];
+  /** BL-142 — empreinte des heures, renvoyée en If-Match. */
+  version?: string;
   /**
    * D-156 — présence réelle commune (prestation multi-salles). actualDurationMinutes est
    * alors la part imputée à cette mission ; les horaires réels sont ceux de la présence.

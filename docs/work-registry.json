@@ -1918,6 +1918,35 @@
       "pendingOps": [],
       "nextAction": "Déployé le 2027-01-01 (v2027.01.01-prod-2, f6173de0). Aucune.",
       "lastReviewed": "2027-01-01"
+    },
+    {
+      "id": "D-201",
+      "title": "Encodage conservé sur l’appareil — BL-142 phase B",
+      "description": "Une saisie faite sans réseau est gardée sur l’appareil puis envoyée une seule fois. Partie serveur, file sur l’appareil, conflits, session expirée et déconnexion, derrière un réglage désactivé.",
+      "kind": "feature",
+      "priority": "P2",
+      "userImpact": "Aucun tant que ENCODING_OFFLINE_ENABLED reste désactivé.",
+      "status": "developpe",
+      "statusSince": "2027-01-01",
+      "refs": {
+        "decision": "D-201",
+        "branches": [
+          "feat/bl-142b-1-operations",
+          "feat/bl-142b-2-appareil"
+        ],
+        "prs": [],
+        "commits": []
+      },
+      "pendingOps": [
+        {
+          "type": "validation",
+          "status": "en-attente",
+          "validation": "utilisateur",
+          "description": "Accord avant fusion et déploiement (migration additive Version20270102110000)."
+        }
+      ],
+      "nextAction": "Accord de l’utilisateur, essai sur téléphone réel, puis activation.",
+      "lastReviewed": "2027-01-01"
     }
   ]
 }

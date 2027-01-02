@@ -108,8 +108,9 @@ export async function savePrestationPresence(
 export async function submitPrestation(
   missionId: number,
   body: { fingerprint: string; noMaterialComment?: string },
+  headers: Record<string, string> = {},
 ): Promise<PrestationView> {
-  const { data } = await apiClient.post<PrestationView>(`/api/missions/${missionId}/prestation/submit`, body);
+  const { data } = await apiClient.post<PrestationView>(`/api/missions/${missionId}/prestation/submit`, body, ...(Object.keys(headers).length ? [{ headers }] : []));
   return data;
 }
 

@@ -1,3 +1,5 @@
+import { withPendingHours } from "../../features/encoding/offline/entries";
+import { useOffline } from "../../features/encoding/offline/runtime";
 import * as React from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -178,11 +180,12 @@ export function MissionDetailContent({ missionId, embedded = false, onCloseEmbed
 
   // Même query key que MissionEncodingPage.tsx (lecture) et EditServiceHoursDialog.tsx
   // (mutation) — une seule source de vérité pour les heures prestées.
-  const { data: execution } = useQuery({
+  const { data: serverExecution } = useQuery({
     queryKey: ["mission-execution", missionId],
     queryFn: () => getMissionExecution(missionId),
     enabled: Number.isFinite(missionId) && missionId > 0 && !!mission && !isEndedAssignment,
   });
+  const execution = withPendingHours(serverExecution, missionId, useOffline().state); // BL-142
 
   // D-155 — déclarer l'activité réalisée sans instrumentiste (droit servi par le backend),
   // puis encoder depuis l'espace chirurgien.

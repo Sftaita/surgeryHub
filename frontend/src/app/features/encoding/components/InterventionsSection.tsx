@@ -41,6 +41,9 @@ import MaterialWizard, { type MaterialTarget } from "./MaterialWizard";
 import EditMaterialLineDialog from "./EditMaterialLineDialog";
 import MaterialItemRequestDialog from "./MaterialItemRequestDialog";
 import { EncodingProgress } from "./EncodingProgress";
+import { changedIntervention, interventionFields, lineFields, marks, newDraft, newIntervention, newLine, newRequest, type Mark } from "../offline/entries";
+import { newTempId, type NewOp } from "../offline/outbox";
+import { useKeep, useOffline } from "../offline/runtime";
 import { scrollElementToTop } from "../utils/cardScroll";
 import { representativePresence, type RepresentativePresenceDisplay, type RepresentativePresenceTone } from "../representativePresence";
 
@@ -155,6 +158,19 @@ function initials(name: string): string {
  *  un id négatif = placeholder local, pas encore confirmé par le serveur. */
 function isPending(id: number): boolean {
   return id < 0;
+}
+
+/** BL-142 — ce qui n'est encore que sur l'appareil ne ressemble jamais à ce qui est enregistré. */
+function DeviceMark({ mark, dark }: { mark?: Mark; dark?: boolean }) {
+  if (!mark) return null;
+  return (
+    <Box component="span" data-testid="device-mark" data-state={mark} sx={{
+      display: "inline-flex", alignItems: "center", height: 19, px: "8px", ml: dark ? "8px" : 0, borderRadius: "999px", verticalAlign: "middle",
+      background: mark === "attention" ? "#FDE8E8" : AMBER_100, color: mark === "attention" ? "#9B1C1C" : GRAY_950, fontSize: 10.5, fontWeight: 800, whiteSpace: "nowrap",
+    }}>
+      {mark === "attention" ? "À vérifier" : "Sur cet appareil"}
+    </Box>
+  );
 }
 
 /** `intervention-{id}` / `draft-{id}`, `-temp-` pour les entrées optimistes — jamais
@@ -282,9 +298,11 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
   // brouillon existant (rechargement de page) — les lignes déjà enregistrées ne portent
   // jamais le badge.
   const [newLineIds, setNewLineIds] = React.useState<Set<number>>(new Set());
+  const { state: device } = useOffline();
+  const waitsOnDevice = device.ops.length > 0;
   // D-172 — le pied dit l'action réellement offerte : « Soumettre l'encodage » (chirurgien) n'est
   // jamais une validation.
-  const readyText = submitLabel === "Valider"
+  const readyText = waitsOnDevice ? "Des saisies attendent encore sur cet appareil : la validation sera possible ensuite." : submitLabel === "Valider"
     ? "Tout est encodé. Vous pouvez valider la mission."
     : `Tout est encodé. Vous pouvez ${submitLabel.charAt(0).toLowerCase()}${submitLabel.slice(1)} au manager.`;
 
@@ -316,9 +334,13 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
   const writeScope = { id: `mission-encoding-writes-${missionId}` };
   const entriesRef = React.useRef(entries);
   entriesRef.current = entries;
+  // BL-142 (phase B) — null : rien n'est gardé sur l'appareil, l'écran écrit directement.
+  const keep = useKeep(missionId);
+  const keeps = keep !== null;
+  // Ce que la personne voit : avec les saisies de l'appareil, que le cache du serveur ne connaît pas.
   const currentEntries = React.useCallback(
-    () => queryClient.getQueryData<MissionEncodingResponse>(encodingKey)?.entries ?? entriesRef.current,
-    [queryClient, encodingKey],
+    () => (keeps ? entriesRef.current : queryClient.getQueryData<MissionEncodingResponse>(encodingKey)?.entries ?? entriesRef.current),
+    [queryClient, encodingKey, keeps],
   );
   // Complément D-156 — mission qui porte un élément existant (liste unifiée) : jamais une autre.
   const missionOfEntry = React.useCallback(
@@ -377,24 +399,7 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
       const previous = queryClient.getQueryData(encodingKey);
       setOpenAddIntervention(false);
       const tempId = -Date.now();
-      const type = (catalog?.interventionTypes ?? []).find((t) => t.id === body.interventionTypeId) ?? null;
-      const firm = body.primaryFirmId != null ? (catalog?.firms ?? []).find((f) => f.id === body.primaryFirmId) ?? null : null;
-      const optimistic: MissionEncodingInterventionEntry = {
-        kind: "INTERVENTION",
-        id: tempId,
-        requestId: null,
-        orderIndex: body.orderIndex,
-        label: type?.label ?? "",
-        interventionType: type,
-        firm: firm ? { id: firm.id, name: firm.name } : null,
-        requestedFirmNameSnapshot: null,
-        status: "CATALOGUED",
-        readOnly: false,
-        materialLines: [],
-        materialItemRequests: [],
-        representativePresent: body.representativePresent ?? null,
-        withoutFirm: body.withoutFirm === true,
-      };
+      const optimistic = newIntervention(tempId, body, catalog);
       setEncodingCache((current) => ({ ...current, entries: [...(current.entries ?? []), optimistic] }));
       return { previous, tempId };
     },
@@ -455,29 +460,7 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
       const previous = queryClient.getQueryData(encodingKey);
       setOpenAddIntervention(false);
       const tempId = -Date.now();
-      const firm = body.requestedFirmId != null ? (catalog?.firms ?? []).find((f) => f.id === body.requestedFirmId) ?? null : null;
-      setEncodingCache((current) => ({
-        ...current,
-        entries: [
-          ...(current.entries ?? []),
-          {
-            kind: "DRAFT",
-            id: tempId,
-            requestId: tempId,
-            orderIndex: (current.entries ?? []).length,
-            label: body.label,
-            interventionType: null,
-            firm: firm ? { id: firm.id, name: firm.name } : null,
-            requestedFirmNameSnapshot: firm?.name ?? null,
-            proposedFirmName: body.proposedFirmName ?? null,
-            withoutFirm: body.withoutFirm === true,
-            status: "OPEN",
-            readOnly: false,
-            materialLines: [],
-            materialItemRequests: [],
-          },
-        ],
-      }));
+      setEncodingCache((current) => ({ ...current, entries: [...(current.entries ?? []), newDraft(tempId, body, (current.entries ?? []).length, catalog)] }));
       return { previous, tempId };
     },
     onSuccess: (created, _body, ctx) => {
@@ -522,27 +505,11 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
       const targetKind: MaterialTarget["kind"] = body.missionInterventionId != null ? "INTERVENTION" : "DRAFT";
       const targetId = (body.missionInterventionId ?? body.interventionDraftId)!;
       const tempId = -Date.now();
-      const item = (catalog?.items ?? []).find((i) => i.id === body.itemId) ?? null;
-      if (item) {
+      const line = newLine(tempId, body, catalog);
+      if (line) {
         setEncodingCache((current) => ({
           ...current,
-          entries: (current.entries ?? []).map((e) => {
-            if (e.kind !== targetKind || e.id !== targetId) return e;
-            return {
-              ...e,
-              materialLines: [
-                ...(e.materialLines ?? []),
-                {
-                  id: tempId,
-                  missionInterventionId: targetKind === "INTERVENTION" ? targetId : null,
-                  interventionDraftId: targetKind === "DRAFT" ? targetId : null,
-                  item: { id: item.id, label: item.label, referenceCode: item.referenceCode, unit: item.unit, isImplant: item.isImplant, firm: { id: item.firm.id, name: item.firm.name } },
-                  quantity: body.quantity,
-                  comment: body.comment ?? "",
-                },
-              ],
-            };
-          }),
+          entries: (current.entries ?? []).map((e) => (e.kind === targetKind && e.id === targetId ? { ...e, materialLines: [...(e.materialLines ?? []), line] } : e)),
         }));
       }
       return { previous, tempId, targetKind, targetId };
@@ -658,18 +625,7 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
         ...current,
         entries: (current.entries ?? []).map((e) => {
           if (e.kind !== targetKind || e.id !== targetId) return e;
-          return {
-            ...e,
-            materialItemRequests: [
-              ...(e.materialItemRequests ?? []),
-              {
-                id: tempId, label: body.label, referenceCode: body.referenceCode ?? "", comment: body.comment ?? "",
-                proposedFirm: body.firmId != null ? (catalog?.firms ?? []).find((f) => f.id === body.firmId) ?? null : null,
-                proposedFirmName: body.proposedFirmName ?? null,
-                quantity: body.quantity,
-              },
-            ],
-          };
+          return { ...e, materialItemRequests: [...(e.materialItemRequests ?? []), newRequest(tempId, body, catalog)] };
         }),
       }));
       return { previous, tempId, targetKind, targetId };
@@ -698,7 +654,83 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
     },
   });
 
+  // BL-142 (phase B) — l'écriture est gardée sur l'appareil, puis envoyée : l'écran n'attend pas le réseau.
+  const marked = React.useMemo(() => marks(device), [device]);
+  const [keeping, setKeeping] = React.useState(false);
+  const store = (op: NewOp, close: () => void) => {
+    setKeeping(true);
+    keep!(op).then(close, () => toast.error("Cette saisie n'a pas pu être gardée sur l'appareil. Recommencez.")).finally(() => setKeeping(false));
+  };
+  const entry = (id: number) => currentEntries().find((e): e is MissionEncodingInterventionEntry => e.kind === "INTERVENTION" && e.id === id);
+  const lineOf = (id: number) => currentEntries().flatMap((e) => e.materialLines ?? []).find((l) => l.id === id);
+
+  function createIntervention(body: CreateInterventionBody) {
+    if (!keep) { createInterventionMutation.mutate(body); return; }
+    const tempId = newTempId();
+    const view = newIntervention(tempId, body, catalog);
+    store({ missionId, kind: "intervention.create", tempId, body, view, title: `Nouvelle intervention : ${view.label}`, fields: interventionFields(view) }, () => setOpenAddIntervention(false));
+  }
+  function patchIntervention(args: { interventionId: number; body: PatchInterventionBody }) {
+    const current = entry(args.interventionId);
+    if (!keep || !current) { patchInterventionMutation.mutate(args); return; }
+    const view = changedIntervention(args.body, catalog);
+    store({
+      missionId: current.missionId ?? missionId, kind: "intervention.patch", targetId: current.id, body: args.body, version: current.version ?? null,
+      view, title: `Intervention modifiée : ${current.label}`, fields: interventionFields({ ...current, ...view }),
+    }, () => setEditIntervention(null));
+  }
+  function deleteIntervention(id: number) {
+    const current = entry(id);
+    if (!keep || !current) { deleteInterventionMutation.mutate(id); return; }
+    store({
+      missionId: current.missionId ?? missionId, kind: "intervention.delete", targetId: id, version: current.version ?? null,
+      title: `Intervention supprimée : ${current.label}`, fields: interventionFields(current),
+    }, () => setDeleteInterventionTarget(null));
+  }
+  function createDraft(body: CreateInterventionTypeRequestBody) {
+    if (!keep) { createDraftMutation.mutate(body); return; }
+    const tempId = newTempId();
+    const view = newDraft(tempId, body, currentEntries().length, catalog);
+    store({
+      missionId, kind: "draft.create", tempId, body, view, title: `Demande d'intervention : ${body.label}`,
+      fields: [["Intervention", body.label], ["Firme", view.firm?.name ?? view.proposedFirmName ?? "Aucune firme"], ["Commentaire", body.comment ?? "—"]],
+    }, () => setOpenAddIntervention(false));
+  }
+  function createLine(body: CreateMaterialLineBody) {
+    const tempId = newTempId();
+    const view = newLine(tempId, body, catalog);
+    if (!keep || !view) { createLineMutation.mutate(body); return; }
+    store({ missionId: missionOfAttachment(body), kind: "line.create", tempId, body, view, title: `Matériel ajouté : ${view.item.label}`, fields: lineFields(view) }, () => { setOpenAddMaterial(false); setPreferredTarget(null); });
+  }
+  function patchLine(args: { lineId: number; body: PatchMaterialLineBody }) {
+    const current = lineOf(args.lineId);
+    if (!keep || !current) { patchLineMutation.mutate(args); return; }
+    const next = { ...current, quantity: args.body.quantity ?? current.quantity, comment: args.body.comment ?? current.comment };
+    store({
+      missionId: missionOfLine(args.lineId), kind: "line.patch", targetId: args.lineId, body: { ...args.body }, version: current.version ?? null,
+      view: { quantity: next.quantity, comment: next.comment }, title: `Matériel modifié : ${current.item.label}`, fields: lineFields(next),
+    }, () => setEditLineTarget(null));
+  }
+  function deleteLine(line: EncodingMaterialLine) {
+    const current = lineOf(line.id) ?? line;
+    if (!keep) { deleteLineMutation.mutate({ lineId: line.id, expectedVersion: current.version ?? null }); return; }
+    store({
+      missionId: missionOfLine(line.id), kind: "line.delete", targetId: line.id, version: current.version ?? null,
+      title: `Matériel supprimé : ${current.item.label}`, fields: lineFields(current),
+    }, () => setDeleteLineTarget(null));
+  }
+  function createRequest(body: CreateMaterialItemRequestBody) {
+    if (!keep) { createRequestMutation.mutate(body); return; }
+    const tempId = newTempId();
+    const view = newRequest(tempId, body, catalog);
+    store({
+      missionId: missionOfAttachment(body), kind: "request.create", tempId, body, view, title: `Matériel absent du catalogue : ${body.label}`,
+      fields: [["Matériel", body.label], ["Quantité", body.quantity], ["Firme", view.proposedFirm?.name ?? view.proposedFirmName ?? "—"], ["Commentaire", body.comment ?? "—"]],
+    }, () => setOpenRequestDialog(false));
+  }
+
   const isBusy =
+    keeping ||
     createInterventionMutation.isPending || patchInterventionMutation.isPending ||
     deleteInterventionMutation.isPending || createLineMutation.isPending ||
     patchLineMutation.isPending || deleteLineMutation.isPending || createRequestMutation.isPending ||
@@ -738,7 +770,7 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
     const current = parseFloat(line.quantity) || 0;
     const next = Math.max(1, current + delta);
     if (next === current) return;
-    patchLineMutation.mutate({ lineId: line.id, body: { quantity: String(next) } });
+    patchLine({ lineId: line.id, body: { quantity: String(next) } });
   }
 
   // Numérotation chronologique AVANT inversion (DOCUMENTATION §1) : la carte du haut
@@ -839,12 +871,13 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
                     readOnly={!!readOnly}
                     isBusy={isBusy}
                     newLineIds={newLineIds}
+                    marked={marked}
                     legacy={legacy}
                     onBumpQty={bumpQty}
                     onOpenEditLine={(line) => setEditLineTarget({ line })}
                     onDeleteLine={(line) => setDeleteLineTarget({ line })}
                     onAddMaterial={() => { setPreferredTarget(entryTarget(entry)); setOpenAddMaterial(true); }}
-                    onAddSuggested={(itemId) => createLineMutation.mutate({ missionInterventionId: entry.id, itemId, quantity: "1" })}
+                    onAddSuggested={(itemId) => createLine({ missionInterventionId: entry.id, itemId, quantity: "1" })}
                     onEditIntervention={() => setEditIntervention(entry as MissionEncodingInterventionEntry)}
                     onDeleteIntervention={() => setDeleteInterventionTarget(entry as MissionEncodingInterventionEntry)}
                   />
@@ -901,14 +934,14 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
       {/* Dialogs */}
       <AddInterventionDialog
         open={openAddIntervention}
-        loadingIntervention={createInterventionMutation.isPending}
-        loadingDraft={createDraftMutation.isPending}
+        loadingIntervention={createInterventionMutation.isPending || keeping}
+        loadingDraft={createDraftMutation.isPending || keeping}
         interventionTypes={catalog?.interventionTypes ?? []}
         firms={catalog?.firms ?? []}
         existingCount={sorted.length}
         onClose={() => (isBusy ? null : setOpenAddIntervention(false))}
-        onSubmit={(values) => createInterventionMutation.mutate(values)}
-        onSubmitDraft={(values: DraftSubmitValues) => createDraftMutation.mutate(values)}
+        onSubmit={(values) => createIntervention(values)}
+        onSubmitDraft={(values: DraftSubmitValues) => createDraft(values)}
         managerCorrection={managerCorrection}
         missionId={missionId}
         surgeonId={surgeonId}
@@ -916,14 +949,14 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
 
       <EditInterventionDialog
         open={!!editIntervention}
-        loading={patchInterventionMutation.isPending}
+        loading={patchInterventionMutation.isPending || keeping}
         intervention={editIntervention}
         interventionTypes={catalog?.interventionTypes ?? []}
         firms={catalog?.firms ?? []}
         onClose={() => (isBusy ? null : setEditIntervention(null))}
         onSubmit={(values) => {
           if (!editIntervention) return;
-          patchInterventionMutation.mutate({ interventionId: editIntervention.id, body: values });
+          patchIntervention({ interventionId: editIntervention.id, body: values });
         }}
         managerCorrection={managerCorrection}
         missionId={missionId}
@@ -932,17 +965,17 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
 
       <ConfirmDeleteDialog
         open={!!deleteInterventionTarget}
-        loading={deleteInterventionMutation.isPending}
+        loading={deleteInterventionMutation.isPending || keeping}
         title="Supprimer l'intervention ?"
         message={deleteInterventionTarget ? interventionDeletionMessage(deleteInterventionTarget) : ""}
         onClose={() => (isBusy ? null : setDeleteInterventionTarget(null))}
-        onConfirm={() => { if (!deleteInterventionTarget) return; deleteInterventionMutation.mutate(deleteInterventionTarget.id); }}
+        onConfirm={() => { if (!deleteInterventionTarget) return; deleteIntervention(deleteInterventionTarget.id); }}
         helpTopicId="mission-encoding"
       />
 
       <ConfirmChoiceChangeDialog
         open={!!choiceChangeConfirm}
-        loading={patchInterventionMutation.isPending}
+        loading={patchInterventionMutation.isPending || keeping}
         message={choiceChangeConfirm?.message ?? ""}
         onClose={() => (isBusy ? null : setChoiceChangeConfirm(null))}
         onConfirm={() => {
@@ -956,12 +989,12 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
 
       <MaterialWizard
         open={openAddMaterial}
-        loading={createLineMutation.isPending}
+        loading={createLineMutation.isPending || keeping}
         target={preferredTarget}
         catalog={catalog}
         recentFirmIds={recentFirmIds(sorted)}
         onClose={() => (isBusy ? null : setOpenAddMaterial(false))}
-        onSubmit={(values) => createLineMutation.mutate(values)}
+        onSubmit={(values) => createLine(values)}
         onNotFound={(target, firm) => {
           setPreferredRequestTarget(target ?? preferredTarget);
           setPreferredRequestFirm(firm);
@@ -971,12 +1004,12 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
 
       <EditMaterialLineDialog
         open={!!editLineTarget}
-        loading={patchLineMutation.isPending}
+        loading={patchLineMutation.isPending || keeping}
         line={editLineTarget?.line ?? null}
         onClose={() => (isBusy ? null : setEditLineTarget(null))}
         onSubmit={(values: PatchMaterialLineBody) => {
           if (!editLineTarget) return;
-          patchLineMutation.mutate({
+          patchLine({
             lineId: editLineTarget.line.id,
             body: {
               quantity: values.quantity != null ? String(values.quantity) : undefined,
@@ -993,23 +1026,23 @@ export default function InterventionsSection({ missionId, canEdit, entries, lega
 
       <ConfirmDeleteDialog
         open={!!deleteLineTarget}
-        loading={deleteLineMutation.isPending}
+        loading={deleteLineMutation.isPending || keeping}
         title="Supprimer le matériel ?"
         message={deleteLineTarget ? `${deleteLineTarget.line.item.label} (${deleteLineTarget.line.item.firm.name})` : ""}
         onClose={() => (isBusy ? null : setDeleteLineTarget(null))}
-        onConfirm={() => { if (!deleteLineTarget) return; deleteLineMutation.mutate({ lineId: deleteLineTarget.line.id, expectedVersion: lineVersion(deleteLineTarget.line.id) ?? deleteLineTarget.line.version ?? null }); }}
+        onConfirm={() => { if (!deleteLineTarget) return; deleteLine(deleteLineTarget.line); }}
         helpTopicId="mission-encoding"
       />
 
       <MaterialItemRequestDialog
         open={openRequestDialog}
-        loading={createRequestMutation.isPending}
+        loading={createRequestMutation.isPending || keeping}
         entries={sorted}
         preferredTarget={preferredRequestTarget}
         firms={catalog?.firms ?? []}
         preferredFirm={preferredRequestFirm}
         onClose={() => (isBusy ? null : setOpenRequestDialog(false))}
-        onSubmit={(values) => createRequestMutation.mutate(values)}
+        onSubmit={(values) => createRequest(values)}
       />
     </>
   );
@@ -1062,6 +1095,7 @@ type EntryCardProps = {
   readOnly: boolean;
   isBusy: boolean;
   newLineIds: Set<number>;
+  marked: Map<string, Mark>;
   legacy?: EncodingIntervention;
   onBumpQty: (line: EncodingMaterialLine, delta: number) => void;
   onOpenEditLine: (line: EncodingMaterialLine) => void;
@@ -1073,7 +1107,7 @@ type EntryCardProps = {
 };
 
 function EntryCard({
-  entry, index, open, onToggle, editableHere, canAdd, readOnly, isBusy, newLineIds, legacy,
+  entry, index, open, onToggle, editableHere, canAdd, readOnly, isBusy, newLineIds, marked, legacy,
   onBumpQty, onOpenEditLine, onDeleteLine, onAddMaterial, onAddSuggested, onEditIntervention, onDeleteIntervention,
 }: EntryCardProps) {
   const lines = entry.materialLines ?? [];
@@ -1147,7 +1181,8 @@ function EntryCard({
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Box sx={{ fontSize: 15.5, fontWeight: 700, lineHeight: 1.3, color: "#fff", textWrap: "pretty", "@media (min-width:600px)": { fontSize: 16 }, "@media (min-width:900px)": { fontSize: 16.5 }, "@media (min-width:1280px)": { fontSize: 17 } }}>
             {entry.label}
-            {isPending(entry.id) && (
+            <DeviceMark mark={marked.get(`${entry.kind === "INTERVENTION" ? "intervention" : "draft"}:${entry.id}`)} dark />
+            {isPending(entry.id) && !marked.has(`${entry.kind === "INTERVENTION" ? "intervention" : "draft"}:${entry.id}`) && (
               <Box component="span" sx={{ ml: "8px", fontSize: 11.5, fontWeight: 600, fontStyle: "italic", color: "rgba(255,255,255,.6)" }}>
                 Enregistrement…
               </Box>
@@ -1204,6 +1239,7 @@ function EntryCard({
                 editable={editableHere}
                 busy={isBusy}
                 isNew={newLineIds.has(l.id)}
+                mark={marked.get(`line:${l.id}`)}
                 tabIndex={open ? 0 : -1}
                 onInc={() => onBumpQty(l, 1)}
                 onDec={() => onBumpQty(l, -1)}
@@ -1213,7 +1249,7 @@ function EntryCard({
             ))}
 
             {requests.map((req) => (
-              <MaterialRequestRow key={req.id} label={req.label} referenceCode={req.referenceCode} comment={req.comment} firmName={req.proposedFirm?.name ?? req.proposedFirmName ?? null} quantity={req.quantity ?? null} pending={isPending(req.id)} />
+              <MaterialRequestRow key={req.id} label={req.label} referenceCode={req.referenceCode} comment={req.comment} firmName={req.proposedFirm?.name ?? req.proposedFirmName ?? null} quantity={req.quantity ?? null} pending={isPending(req.id) && !marked.has(`request:${req.id}`)} mark={marked.get(`request:${req.id}`)} />
             ))}
 
             {unusedSuggested.map((sm) => (
@@ -1307,6 +1343,7 @@ type MaterialLineRowProps = {
   editable: boolean;
   busy: boolean;
   isNew: boolean;
+  mark?: Mark;
   tabIndex: number;
   onInc: () => void;
   onDec: () => void;
@@ -1357,7 +1394,7 @@ function PresencePill({ presence }: { presence: RepresentativePresenceDisplay })
   );
 }
 
-function MaterialLineRow({ line, editable, busy, isNew, tabIndex, onInc, onDec, onEdit, onRemove }: MaterialLineRowProps) {
+function MaterialLineRow({ line, editable, busy, isNew, mark, tabIndex, onInc, onDec, onEdit, onRemove }: MaterialLineRowProps) {
   const qtyNum = parseFloat(line.quantity) || 0;
   const name = line.item?.label ?? "—";
   const firmName = line.item?.firm?.name ?? "—";
@@ -1387,6 +1424,7 @@ function MaterialLineRow({ line, editable, busy, isNew, tabIndex, onInc, onDec, 
               Implant
             </Box>
           )}
+          <DeviceMark mark={mark} />
           {isNew && (
             <Box sx={{ display: "inline-flex", alignItems: "center", height: 19, px: "8px", borderRadius: "999px", background: GREEN_100, color: GREEN_800, fontSize: 10.5, fontWeight: 800, letterSpacing: ".03em", textTransform: "uppercase" }}>
               Nouveau
@@ -1471,7 +1509,7 @@ function MaterialLineRow({ line, editable, busy, isNew, tabIndex, onInc, onDec, 
 // Demande hors catalogue ("À préciser") et matériel suggéré (Lot 6)
 // ─────────────────────────────────────────────────────────────────────────
 
-function MaterialRequestRow({ label, referenceCode, comment, firmName, quantity, pending }: { label: string; referenceCode: string; comment?: string | null; firmName?: string | null; quantity?: string | null; pending: boolean }) {
+function MaterialRequestRow({ label, referenceCode, comment, firmName, quantity, pending, mark }: { mark?: Mark; label: string; referenceCode: string; comment?: string | null; firmName?: string | null; quantity?: string | null; pending: boolean }) {
   const details = [firmName, quantity ? `Qté ${formatRequestQuantity(quantity)}` : null, referenceCode ? `Réf : ${referenceCode}` : null].filter(Boolean).join(" · ");
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: "12px", padding: "13px 0", borderBottom: "1px solid", borderColor: GRAY_150 }}>
@@ -1480,6 +1518,7 @@ function MaterialRequestRow({ label, referenceCode, comment, firmName, quantity,
         {details && <Box sx={{ mt: "3px", fontSize: 12, color: GRAY_500 }}>{details}</Box>}
         {comment && <Box sx={{ mt: "3px", fontSize: 12.5, color: GRAY_500, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{comment}</Box>}
       </Box>
+      <DeviceMark mark={mark} />
       {pending ? (
         <Box sx={{ flexShrink: 0, fontSize: 11, fontWeight: 600, fontStyle: "italic", color: GRAY_500 }}>Enregistrement…</Box>
       ) : (

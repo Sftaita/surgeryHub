@@ -1,3 +1,5 @@
+import { withPending, withPendingHours, withPendingPresence } from "../../features/encoding/offline/entries";
+import { useOffline } from "../../features/encoding/offline/runtime";
 import * as React from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -62,7 +64,8 @@ export default function MissionEncodingPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const unsent = usePendingWrites().length;
+  const { state: device } = useOffline();
+  const unsent = usePendingWrites().length + device.ops.length;
   const [openSubmit, setOpenSubmit] = React.useState(false);
   const [openEditHours, setOpenEditHours] = React.useState(false);
   // Aucun timestamp de sauvegarde n'existe côté backend (MissionEncodingResponse
@@ -125,14 +128,14 @@ export default function MissionEncodingPage() {
   // Même query key que EditServiceHoursDialog.tsx (mutation) et le tiroir mission manager
   // (lecture) — une seule source de vérité pour les heures prestées, jamais un champ
   // dérivé de ["mission", missionId] (voir formatExecutionHours()).
-  const { data: execution } = useQuery({
+  const { data: serverExecution } = useQuery({
     queryKey: ["mission-execution", missionId],
     queryFn: () => getMissionExecution(missionId),
     enabled: isValidId && !!mission,
   });
 
   const {
-    data: encoding,
+    data: serverEncoding,
     isLoading: isEncodingLoading,
     error: encodingError,
   } = useQuery({
@@ -140,6 +143,11 @@ export default function MissionEncodingPage() {
     queryFn: () => (isPrestation ? fetchPrestationEncoding(missionId) : fetchMissionEncoding(missionId)),
     enabled: isValidId && !!mission && !isPrestationLoading && (!!canEncoding || canView),
   });
+
+  // BL-142 — données du serveur, complétées par ce qui attend encore sur cet appareil.
+  const encoding = React.useMemo(() => serverEncoding && withPending(serverEncoding, device), [serverEncoding, device]);
+  const execution = withPendingHours(serverExecution, missionId, device);
+  const savedAt = Math.max(lastSavedAt?.getTime() ?? 0, device.confirmedAt ?? 0);
 
   if (!isValidId) return <Typography>Identifiant invalide</Typography>;
   if (isMissionLoading) return <CircularProgress />;
@@ -209,7 +217,7 @@ export default function MissionEncodingPage() {
         typeLabel={missionTypeLabel(mission.type)}
         onBack={handleBack}
         helpTopicId="mission-encoding"
-        savedAt={unsent > 0 ? null : lastSavedAt}
+        savedAt={unsent > 0 || savedAt === 0 ? null : new Date(savedAt)}
         title={isPrestation ? "Prestation multi-salles" : undefined}
       />
 
@@ -222,6 +230,8 @@ export default function MissionEncodingPage() {
           "@media (min-width:900px)": { maxWidth: 720 },
           "@media (min-width:1280px)": { maxWidth: 760, gap: "22px" },
           "@media (max-height:480px) and (orientation:landscape)": { gap: "14px" },
+          // BL-142 — l'avis reste affiché : la fin de page doit pouvoir passer au-dessus.
+          ...(device.ops.length > 0 ? { pb: "150px !important" } : {}),
         }}
       >
         <MissionReadOnlyCard
@@ -257,7 +267,7 @@ export default function MissionEncodingPage() {
             aucune touche de vert — le vert n'appartient qu'aux interventions (zone 2). */}
         {isPrestation && prestation ? (
           <PrestationPanel
-            prestation={prestation}
+            prestation={withPendingPresence(prestation, device)}
             canEditHours={canEditHours}
             onEditHours={() => setOpenEditHours(true)}
           />

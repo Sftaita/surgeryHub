@@ -12,6 +12,7 @@ use App\Enum\AuditEventType;
 use App\Enum\FinancialCalculationStatus;
 use App\Enum\HoursSource;
 use App\Exception\PrestationConflictException;
+use App\Service\Operation\ClientOperationStore;
 use App\Service\AuditService;
 use App\Service\MissionExecutionService;
 use Doctrine\DBAL\LockMode;
@@ -43,6 +44,8 @@ final class WorkedPresenceService
         private readonly PrestationGroupResolver $groups,
         private readonly MissionExecutionService $executions,
         private readonly AuditService $audit,
+        // BL-142 — optional only so plain unit tests can build the service; always autowired.
+        private readonly ?ClientOperationStore $operations = null,
     ) {}
 
     /**
@@ -75,7 +78,7 @@ final class WorkedPresenceService
             throw new UnprocessableEntityHttpException("L'heure de fin doit être postérieure à l'heure de début.");
         }
 
-        return $this->em->wrapInTransaction(function () use ($anchor, $actor, $actualStartAt, $actualEndAt, $expectedMissionIds, $expectedRevision, $convertOwnHours, $reason): ?WorkedPresence {
+        $write = function () use ($anchor, $actor, $actualStartAt, $actualEndAt, $expectedMissionIds, $expectedRevision, $convertOwnHours, $reason): ?WorkedPresence {
             $group = $this->lockedGroup($anchor);
             $this->assertExpectedComposition($group, $expectedMissionIds);
 
@@ -196,6 +199,14 @@ final class WorkedPresenceService
                 }
             }
             $this->em->flush();
+
+            return $presence;
+        };
+
+        return $this->em->wrapInTransaction(function () use ($write): ?WorkedPresence {
+            $presence = $write();
+            // BL-142 — les heures et l'identifiant donné par l'appareil, ensemble ou pas du tout.
+            $this->operations?->recordInTransaction($presence);
 
             return $presence;
         });

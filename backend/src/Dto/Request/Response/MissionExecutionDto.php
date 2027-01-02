@@ -32,5 +32,7 @@ final class MissionExecutionDto
         public readonly ?array $presence = null,
         /** @var list<int> D-156 — missions de la prestation dynamique (seule = [missionId]). */
         public readonly array $prestationMissionIds = [],
+        /** BL-142 — version des heures, renvoyée en If-Match à la modification. */
+        public readonly string $version = '0',
     ) {}
 }

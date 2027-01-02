@@ -3,6 +3,8 @@ import { Box, Stack } from "@mui/material";
 import { NETWORK_FAILURE_MESSAGE, encodingWriteKey, isNetworkFailure } from "../../encoding/pendingWrites";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
+import { hoursFields, withPendingHours } from "../../encoding/offline/entries";
+import { useKeep, useOffline } from "../../encoding/offline/runtime";
 
 import type { Mission } from "../api/missions.types";
 import { updateMissionExecution, type MissionExecutionInfo } from "../api/missions.api";
@@ -135,7 +137,11 @@ export default function EditServiceHoursDialog({ open, onClose, mission, onSaved
 
   // Même cache que les pages qui affichent les heures (voir executionKey plus bas) — lu à
   // chaque ouverture, donc toujours la dernière valeur sauvegardée (ou optimiste).
-  const readExecution = () => queryClient.getQueryData<MissionExecutionInfo>(["mission-execution", mission.id]);
+  const keep = useKeep(mission.id);
+  const { state: device } = useOffline();
+  const [keeping, setKeeping] = React.useState(false);
+  // Avec les heures qui attendent encore sur cet appareil (BL-142).
+  const readExecution = () => withPendingHours(queryClient.getQueryData<MissionExecutionInfo>(["mission-execution", mission.id]), mission.id, device);
   const [draft, setDraft] = React.useState<HoursDraft>(() => initialDraft(mission, readExecution()));
 
   React.useEffect(() => {
@@ -156,6 +162,22 @@ export default function EditServiceHoursDialog({ open, onClose, mission, onSaved
   // manager) doit lire ce même cache pour rester synchronisée avec cette mutation.
   const executionKey = React.useMemo(() => ["mission-execution", mission.id] as const, [mission.id]);
 
+  const optimisticExecution = (body: { actualStartAt: string; actualEndAt?: string; hoursSource: string }, previous: MissionExecutionInfo | undefined): MissionExecutionInfo => {
+    const complete = body.actualEndAt !== undefined;
+    return {
+      missionId: mission.id,
+      hasExecutionRecord: true,
+      actualStartAt: body.actualStartAt,
+      actualEndAt: body.actualEndAt ?? previous?.actualEndAt ?? null,
+      actualDurationMinutes: complete ? totalMinutes : previous?.actualDurationMinutes ?? null,
+      hoursSource: body.hoursSource,
+      effectiveDurationMinutes: complete ? totalMinutes : previous?.effectiveDurationMinutes ?? 0,
+      effectiveDurationSource: complete ? "ACTUAL_TIMES" : previous?.effectiveDurationSource ?? "PLANNED",
+      disputes: previous?.disputes ?? [],
+      version: previous?.version,
+    };
+  };
+
   const mutation = useMutation({
     mutationKey: encodingWriteKey(mission.id),
     mutationFn: (body: { actualStartAt: string; actualEndAt?: string; hoursSource: string }) =>
@@ -169,18 +191,7 @@ export default function EditServiceHoursDialog({ open, onClose, mission, onSaved
       // vide (première saisie sur cette mission, jamais consultée depuis ce point d'entrée) :
       // un merge partiel sur `undefined` laisserait `hasExecutionRecord` absent et la carte
       // retomberait sur "Non renseigné" malgré la saisie.
-      const complete = body.actualEndAt !== undefined;
-      const optimistic: MissionExecutionInfo = {
-        missionId: mission.id,
-        hasExecutionRecord: true,
-        actualStartAt: body.actualStartAt,
-        actualEndAt: body.actualEndAt ?? previous?.actualEndAt ?? null,
-        actualDurationMinutes: complete ? totalMinutes : previous?.actualDurationMinutes ?? null,
-        hoursSource: body.hoursSource,
-        effectiveDurationMinutes: complete ? totalMinutes : previous?.effectiveDurationMinutes ?? 0,
-        effectiveDurationSource: complete ? "ACTUAL_TIMES" : previous?.effectiveDurationSource ?? "PLANNED",
-        disputes: previous?.disputes ?? [],
-      };
+      const optimistic = optimisticExecution(body, previous);
       queryClient.setQueryData<MissionExecutionInfo>(executionKey, optimistic);
       onClose();
       return { previous };
@@ -203,16 +214,23 @@ export default function EditServiceHoursDialog({ open, onClose, mission, onSaved
   function handleSave() {
     // D-143 / D-146 bis — début et fin réels ; la durée est dérivée par le serveur (fin −
     // début), jamais envoyée séparément. « Fin pas encore connue » n'envoie que le début.
-    mutation.mutate({ ...toActualBody(mission, draft), hoursSource });
+    const body = { ...toActualBody(mission, draft), hoursSource };
+    if (!keep) { mutation.mutate(body); return; }
+    const view = optimisticExecution(body, readExecution());
+    setKeeping(true);
+    keep({ missionId: mission.id, kind: "hours", body, version: view.version ?? null, view, title: "Heures prestées", fields: hoursFields(view) })
+      .then(onClose, () => toast.error("Ces heures n'ont pas pu être gardées sur l'appareil. Recommencez."))
+      .finally(() => setKeeping(false));
   }
 
+  const busy = mutation.isPending || keeping;
   const plannedLabel =
     mission.startAt && mission.endAt
       ? `${dayjs(mission.startAt).format("HH[h]mm")} → ${dayjs(mission.endAt).format("HH[h]mm")}`
       : "—";
 
   return (
-    <SheetModal open={open} title={title} onClose={onClose} closeDisabled={mutation.isPending} helpTopicId={helpTopicId}>
+    <SheetModal open={open} title={title} onClose={onClose} closeDisabled={busy} helpTopicId={helpTopicId}>
       <Box sx={{ display: "flex", alignItems: "center", gap: "10px", background: "#F5F7FA", borderRadius: "12px", padding: "12px 14px", mt: "14px" }}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={GRAY_500} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
           <rect x="3" y="4" width="18" height="17" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" />
@@ -228,8 +246,8 @@ export default function EditServiceHoursDialog({ open, onClose, mission, onSaved
           value={fmtTime(draft.start)}
           onMinus={() => setDraft((d) => ({ ...d, start: Math.max(0, d.start - STEP) }))}
           onPlus={() => setDraft((d) => ({ ...d, start: Math.min(d.nextDay || d.endUnknown ? 1440 - STEP : d.end - STEP, d.start + STEP) }))}
-          minusDisabled={mutation.isPending || draft.start <= 0}
-          plusDisabled={mutation.isPending || draft.start >= (draft.nextDay || draft.endUnknown ? 1440 - STEP : draft.end - STEP)}
+          minusDisabled={busy || draft.start <= 0}
+          plusDisabled={busy || draft.start >= (draft.nextDay || draft.endUnknown ? 1440 - STEP : draft.end - STEP)}
           minusAriaLabel="Moins 15 minutes"
           plusAriaLabel="Plus 15 minutes"
         />
@@ -252,8 +270,8 @@ export default function EditServiceHoursDialog({ open, onClose, mission, onSaved
           value={fmtTime(draft.end) + (draft.nextDay ? " (+1j)" : "")}
           onMinus={() => setDraft((d) => ({ ...d, end: Math.max(d.nextDay ? 0 : d.start + STEP, d.end - STEP) }))}
           onPlus={() => setDraft((d) => ({ ...d, end: Math.min(1440 - STEP, d.end + STEP) }))}
-          minusDisabled={mutation.isPending || draft.end <= (draft.nextDay ? 0 : draft.start + STEP)}
-          plusDisabled={mutation.isPending || draft.end >= 1440 - STEP}
+          minusDisabled={busy || draft.end <= (draft.nextDay ? 0 : draft.start + STEP)}
+          plusDisabled={busy || draft.end >= 1440 - STEP}
           minusAriaLabel="Moins 15 minutes"
           plusAriaLabel="Plus 15 minutes"
         />
@@ -291,7 +309,7 @@ export default function EditServiceHoursDialog({ open, onClose, mission, onSaved
         component="button"
         type="button"
         onClick={handleSave}
-        disabled={mutation.isPending}
+        disabled={busy}
         sx={{
           mt: "16px", width: "100%", height: 52, border: "none", borderRadius: "12px",
           background: GREEN_700, color: "#fff", fontFamily: "inherit", fontSize: 15, fontWeight: 700,
@@ -300,13 +318,13 @@ export default function EditServiceHoursDialog({ open, onClose, mission, onSaved
           "&:disabled": { opacity: 0.6, cursor: "default", boxShadow: "none" },
         }}
       >
-        {mutation.isPending ? "…" : "Enregistrer les heures"}
+        {busy ? "…" : "Enregistrer les heures"}
       </Box>
       <Box
         component="button"
         type="button"
         onClick={onClose}
-        disabled={mutation.isPending}
+        disabled={busy}
         sx={{ mt: "8px", width: "100%", height: 44, border: "none", background: "transparent", color: GRAY_500, fontFamily: "inherit", fontSize: 14, fontWeight: 600, cursor: "pointer" }}
       >
         Annuler

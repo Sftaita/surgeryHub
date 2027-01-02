@@ -2435,6 +2435,9 @@ email/push mentionnant le motif et l'explication.
 
 Retourne le profil de l'utilisateur connecté, adapté à son rôle.
 
+`encodingOfflineEnabled` (BL-142) : `true` si l'appareil doit garder les saisies d'encodage jusqu'à leur confirmation.
+Réglage serveur `ENCODING_OFFLINE_ENABLED` (`0` par défaut), et instrumentistes seulement.
+
 **Réponse — 200 (instrumentiste) :**
 
 ```json
@@ -7133,6 +7136,30 @@ de `MissionExecution` (voir §"Correction de sécurité" dans architecture.md). 
 |---|---|
 | `403` | Non autorisé |
 | `422` | `actualEndAt ≤ actualStartAt`, ou durée contradictoire |
+
+**Version des heures (BL-142) :** le `GET` et le `PATCH` renvoient `version` (`"0"` tant qu'aucune heure n'est
+déclarée). Renvoyée en `If-Match`, elle fait refuser une saisie si les heures ont changé entre-temps :
+`409 ENCODING_CONCURRENT_MODIFICATION`. Sans `If-Match`, rien ne change.
+
+### Saisies d'encodage renvoyées après une coupure (BL-142, phase B)
+
+Deux en-têtes facultatifs, sur les écritures des routes qui portent `missionId` :
+
+| En-tête | Effet |
+|---|---|
+| `X-Operation-Id` : un UUID choisi par l'appareil | La saisie et son identifiant sont enregistrés ensemble. Renvoyée, elle n'est pas réexécutée : `200 {"replayed": true, "id": <élément créé ou null>}` |
+| `X-Required-Operations` : UUID séparés par des virgules, 200 au plus | Refus si le serveur n'a pas reçu l'une de ces saisies. À joindre à la soumission |
+
+| Code | Description |
+|---|---|
+| `400` | Identifiant qui n'est pas un UUID, ou trop d'identifiants |
+| `409 OPERATION_ID_REUSED` | Identifiant déjà employé par une autre personne, pour une autre mission ou un autre contenu |
+| `409 ENCODING_PENDING_OPERATIONS` | Saisies manquantes, listées dans `missingOperationIds` |
+
+Une saisie refusée ne laisse aucune trace : elle peut être corrigée puis renvoyée avec le même identifiant. Les
+identifiants sont gardés 30 jours. Les heures communes d'une prestation (`PUT …/prestation/presence`) acceptent aussi
+`X-Operation-Id` ; leur version reste `expectedRevision`, où `0` veut dire « aucune présence connue ». La soumission
+d'une prestation peut exiger des saisies de toutes ses missions. Seules les saisies de la personne connectée comptent.
 
 ### `POST /api/missions/{id}/execution/remind`
 
